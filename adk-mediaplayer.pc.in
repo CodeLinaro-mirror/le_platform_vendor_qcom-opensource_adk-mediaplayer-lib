@@ -1,0 +1,11 @@
+Name: adk-mediaplayer
+Description: QTI ADK MediaPlayer Library
+Version: @PROJECT_VERSION@
+
+Requires: 
+
+prefix=@CMAKE_INSTALL_PREFIX@
+includedir=@CMAKE_INSTALL_FULL_INCLUDEDIR@
+libdir=@CMAKE_INSTALL_FULL_LIBDIR@
+Libs: -L${libdir} -ladk-mediaplayer
+Cflags: -I${includedir}

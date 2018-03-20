@@ -1,0 +1,19 @@
+Language: Cpp
+BasedOnStyle: Google
+
+AccessModifierOffset: -3
+AlignAfterOpenBracket: DontAlign
+AlignOperands: false
+AllowShortFunctionsOnASingleLine: InlineOnly
+AllowShortIfStatementsOnASingleLine: false
+AllowShortLoopsOnASingleLine: false
+BreakBeforeBinaryOperators: NonAssignment
+BreakConstructorInitializersBeforeComma: true
+BreakStringLiterals: false
+ColumnLimit: 0
+IndentPPDirectives: AfterHash
+PointerAlignment: Right
+Standard: Cpp11
+
+IndentWidth: 4
+TabWidth: 4

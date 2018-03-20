@@ -1,0 +1,20 @@
+cmake_minimum_required(VERSION 3.1)
+
+set(SOURCES mediaplayer.cpp)
+
+# Load settings for PkgConfig
+find_package(PkgConfig REQUIRED)
+find_package(Threads)
+
+# Check for the presence of GStreamer
+pkg_check_modules(GST REQUIRED gstreamer-1.0)
+
+include_directories(${CMAKE_SOURCE_DIR}/include)
+
+add_library(adk-mediaplayer SHARED ${SOURCES})
+
+target_link_libraries(adk-mediaplayer Threads::Threads ${GST_LIBRARIES})
+target_include_directories(adk-mediaplayer PUBLIC ${GST_INCLUDE_DIRS})
+target_compile_options(adk-mediaplayer PUBLIC ${GST_CFLAGS_OTHER})
+
+install (TARGETS adk-mediaplayer LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})

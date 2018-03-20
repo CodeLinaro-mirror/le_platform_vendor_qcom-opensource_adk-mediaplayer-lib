@@ -1,0 +1,288 @@
+/*
+ * Copyright (c) 2018, The Linux Foundation. All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *     * Redistributions of source code must retain the above copyright
+ *       notice, this list of conditions and the following disclaimer.
+ *     * Redistributions in binary form must reproduce the above
+ *       copyright notice, this list of conditions and the following
+ *       disclaimer in the documentation and/or other materials provided
+ *       with the distribution.
+ *     * Neither the name of The Linux Foundation nor the names of its
+ *       contributors may be used to endorse or promote products derived
+ *       from this software without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED "AS IS" AND ANY EXPRESS OR IMPLIED
+ * WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS
+ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR
+ * BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+ * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
+ * OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
+ * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+
+#include <condition_variable>
+#include <mutex>
+
+#include <adk/mediaplayer.h>
+#include "gtest/gtest.h"
+
+#define LOCAL_MEDIA_FILE_SHORT "file:///usr/share/sounds/alsa/Front_Center.wav"
+#define LOCAL_MEDIA_FILE_LONG "file://" DATA_PATH "/audio.ogg"
+#define BAD_LOCAL_MEDIA_FILE "file:///dev/zero"
+
+using namespace std::placeholders;
+
+class MediaPlayerTest : public ::testing::Test {
+ public:
+    bool WaitForObserver() {
+        cond.wait(lock);
+
+        return true;
+    }
+
+    void OnError(adk::MediaPlayer::ErrorType error_type G_GNUC_UNUSED,
+        std::string error_msg G_GNUC_UNUSED, std::string debug_msg G_GNUC_UNUSED) {
+        onErrorCalled = true;
+        cond.notify_one();
+    }
+
+    void OnAsyncDone(void) {
+        onAsyncDoneCalled = true;
+        cond.notify_one();
+    }
+
+    void OnEndOfStream(void) {
+        onEndOfStreamCalled = true;
+        cond.notify_one();
+    }
+
+    void OnStateChanged(adk::MediaPlayer::State new_state) {
+        onStateChangedCalled = true;
+        current_state = new_state;
+
+        cond.notify_one();
+    }
+
+    bool onErrorCalled = false, onAsyncDoneCalled = false, onEndOfStreamCalled = false, onStateChangedCalled = false;
+    adk::MediaPlayer::State current_state;
+
+ protected:
+    virtual void SetUp() {
+        lock = std::unique_lock<std::mutex>(mutex);
+    }
+
+    virtual void TearDown() {
+    }
+
+ private:
+    std::mutex mutex;
+    std::unique_lock<std::mutex> lock;
+    std::condition_variable cond;
+};
+
+TEST_F(MediaPlayerTest, CreationTest) {
+    auto player = adk::MediaPlayer::create();
+
+    ASSERT_NE(nullptr, player);
+}
+
+TEST_F(MediaPlayerTest, SetUri) {
+    auto player = adk::MediaPlayer::create();
+
+    // Valid URI
+    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+
+    EXPECT_TRUE(player->SetUri(BAD_LOCAL_MEDIA_FILE));
+
+    // Invalid URI
+    EXPECT_FALSE(player->SetUri(""));
+}
+
+TEST_F(MediaPlayerTest, Play) {
+    auto player = adk::MediaPlayer::create();
+    auto res = adk::MediaPlayer::Failure;
+
+    auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
+    auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+
+    player->SetOnErrorCb(onError);
+    player->SetOnAsyncDoneCb(onAsyncDone);
+
+    // No URI is set
+    EXPECT_EQ(adk::MediaPlayer::Failure, player->Play());
+
+    // Local file is set as URI
+    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+    res = player->Play();
+    EXPECT_TRUE(res == adk::MediaPlayer::Success || res == adk::MediaPlayer::Async);
+    if (res == adk::MediaPlayer::Async) {
+        EXPECT_TRUE(WaitForObserver());
+        EXPECT_TRUE(onAsyncDoneCalled);
+        onAsyncDoneCalled = false;
+    }
+
+    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_LONG));
+    res = player->Play();
+    EXPECT_TRUE(res == adk::MediaPlayer::Success || res == adk::MediaPlayer::Async);
+    if (res == adk::MediaPlayer::Async) {
+        EXPECT_TRUE(WaitForObserver());
+        EXPECT_TRUE(onAsyncDoneCalled);
+        onAsyncDoneCalled = false;
+    }
+
+    // While playback
+    res = player->Play();
+    EXPECT_TRUE(res == adk::MediaPlayer::Success || res == adk::MediaPlayer::Async);
+
+    // Bad file as URI
+    EXPECT_TRUE(player->SetUri(BAD_LOCAL_MEDIA_FILE));
+    res = player->Play();
+    EXPECT_TRUE(res == adk::MediaPlayer::Failure || res == adk::MediaPlayer::Async);
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onErrorCalled);
+    onErrorCalled = false;
+}
+
+TEST_F(MediaPlayerTest, Pause) {
+    auto player = adk::MediaPlayer::create();
+
+    auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
+    auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+
+    player->SetOnErrorCb(onError);
+    player->SetOnAsyncDoneCb(onAsyncDone);
+
+    // No URI is set
+    EXPECT_EQ(adk::MediaPlayer::Failure, player->Pause());
+
+    // While Playback
+    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+    player->Play();
+    auto res = player->Pause();
+    EXPECT_TRUE(res == adk::MediaPlayer::Success || res == adk::MediaPlayer::Async);
+    if (res == adk::MediaPlayer::Async) {
+        EXPECT_TRUE(WaitForObserver());
+        EXPECT_TRUE(onAsyncDoneCalled);
+        onAsyncDoneCalled = false;
+    }
+}
+
+TEST_F(MediaPlayerTest, Stop) {
+    auto player = adk::MediaPlayer::create();
+
+    // No URI is set
+    EXPECT_EQ(adk::MediaPlayer::Success, player->Stop());
+
+    // While Playback
+    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+    player->Play();
+    EXPECT_EQ(adk::MediaPlayer::Success, player->Stop());
+}
+
+TEST_F(MediaPlayerTest, GetDuration) {
+    auto player = adk::MediaPlayer::create();
+
+    auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
+    auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+
+    player->SetOnErrorCb(onError);
+    player->SetOnAsyncDoneCb(onAsyncDone);
+
+    // No URI is set
+    EXPECT_EQ(0, (player->GetDuration()).count());
+
+    // No Playback
+    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+    EXPECT_EQ(0, (player->GetDuration()).count());
+
+    // While Playback
+    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+    auto res = player->Play();
+    if (res == adk::MediaPlayer::Async) {
+        EXPECT_TRUE(WaitForObserver());
+        EXPECT_TRUE(onAsyncDoneCalled);
+        onAsyncDoneCalled = false;
+    }
+    ASSERT_NE(0, (player->GetDuration()).count());
+}
+
+TEST_F(MediaPlayerTest, GetPosition) {
+    auto player = adk::MediaPlayer::create();
+
+    auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
+    auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+    auto onStateChanged = std::bind(std::mem_fn(&MediaPlayerTest::OnStateChanged), this, _1);
+
+    player->SetOnErrorCb(onError);
+    player->SetOnAsyncDoneCb(onAsyncDone);
+    player->SetOnStateChangedCb(onStateChanged);
+
+    // No URI is set
+    EXPECT_EQ(0, (player->GetPosition()).count());
+
+    // No Playback
+    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+    EXPECT_EQ(0, (player->GetPosition()).count());
+
+    // While Playback
+    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+    auto res = player->Play();
+    if (res == adk::MediaPlayer::Async) {
+        EXPECT_TRUE(WaitForObserver());
+        EXPECT_TRUE(onAsyncDoneCalled);
+        EXPECT_TRUE(onStateChangedCalled);
+        onAsyncDoneCalled = false;
+        onStateChangedCalled = false;
+    }
+
+    EXPECT_EQ(current_state, adk::MediaPlayer::State::Playing);
+
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    std::chrono::duration<double> position = player->GetPosition();
+    EXPECT_TRUE(position.count() > 0.5 && position.count() < 1.5);
+}
+
+TEST_F(MediaPlayerTest, Seek) {
+    auto player = adk::MediaPlayer::create();
+
+    auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
+    auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+
+    player->SetOnErrorCb(onError);
+    player->SetOnAsyncDoneCb(onAsyncDone);
+
+    // No URI is set
+    EXPECT_TRUE(player->Seek(std::chrono::seconds(10)) == adk::MediaPlayer::Failure);
+
+    // Beyond Duration
+    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+    auto res = player->Play();
+    if (res == adk::MediaPlayer::Async) {
+        EXPECT_TRUE(WaitForObserver());
+        EXPECT_TRUE(onAsyncDoneCalled);
+        onAsyncDoneCalled = false;
+    }
+    EXPECT_TRUE(player->Seek(std::chrono::seconds(3)) == adk::MediaPlayer::Failure);
+
+    // While Playback
+    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_LONG));
+    res = player->Play();
+    if (res == adk::MediaPlayer::Async) {
+        EXPECT_TRUE(WaitForObserver());
+        EXPECT_TRUE(onAsyncDoneCalled);
+        onAsyncDoneCalled = false;
+    }
+    EXPECT_TRUE(player->Seek(std::chrono::seconds(100)) == adk::MediaPlayer::Success);
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onAsyncDoneCalled);
+    onAsyncDoneCalled = false;
+    std::chrono::duration<double> position = player->GetPosition();
+    EXPECT_TRUE(position.count() > 99 && position.count() < 101);
+}
