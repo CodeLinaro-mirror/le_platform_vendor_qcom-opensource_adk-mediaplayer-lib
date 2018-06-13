@@ -29,6 +29,8 @@
 
 #include <gst/gst.h>
 
+#include <glib-unix.h>
+#include <systemd/sd-bus.h>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -46,6 +48,10 @@ struct MediaPlayerPrivate {
 
     GMainLoop *main_loop;
     GMainContext *thread_main_context;
+
+    sd_bus_slot *slot;
+    sd_bus *d_bus;
+    GSource *source;
 
     std::function<void(MediaPlayer::ErrorType error_type, std::string error_msg, std::string debug_msg)> onError;
     std::function<void(void)> onAsyncDone;
@@ -138,6 +144,17 @@ static gboolean MainloopIsRunning(MediaPlayerPrivate *priv) {
     return FALSE;
 }
 
+static gboolean ProcessDBusRequest(gint fd G_GNUC_UNUSED, GIOCondition cond G_GNUC_UNUSED, MediaPlayerPrivate *priv) {
+    // Process requests
+    int r = sd_bus_process(priv->d_bus, NULL);
+
+    if (r < 0 && priv->onError) {
+        priv->onError(MediaPlayer::GENERAL, strerror(-r), NULL);
+    }
+
+    return TRUE;
+}
+
 static void MainloopThread(std::shared_ptr<MediaPlayerPrivate> priv) {
     g_main_context_push_thread_default(priv->thread_main_context);
 
@@ -175,7 +192,66 @@ static const char *enum_to_string(MediaPlayer::StreamType type) {
     }
 }
 
-std::unique_ptr<MediaPlayer> MediaPlayer::create(StreamType type) {
+// The vtable of our little object, implements the org.mpris.MediaPlayer2 interface
+static const sd_bus_vtable root_mediaplayer_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_VTABLE_END};
+
+// The vtable of our little object, implements the org.mpris.MediaPlayer2.Player interface
+static const sd_bus_vtable mediaplayer_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_VTABLE_END};
+
+static void DBusInit(std::string app_name, std::shared_ptr<MediaPlayerPrivate> priv, std::unique_ptr<MediaPlayer> &player) {
+    int res;
+
+    // Connect to the user bus this time
+    if (sd_bus_open_user(&priv->d_bus) < 0) {
+        goto error;
+    }
+
+    res = sd_bus_add_object_vtable(priv->d_bus,
+        &priv->slot,
+        "/org/mpris/MediaPlayer2",  // object path
+        "org.mpris.MediaPlayer2",   // interface name
+        root_mediaplayer_vtable,
+        NULL);
+
+    if (res < 0) {
+        goto error;
+    }
+
+    res = sd_bus_add_object_vtable(priv->d_bus,
+        &priv->slot,
+        "/org/mpris/MediaPlayer2",        // object path
+        "org.mpris.MediaPlayer2.Player",  // interface name
+        mediaplayer_vtable,
+        player.get());
+
+    if (res < 0) {
+        goto error;
+    }
+
+    // Take a well-known service name so that clients can find us
+    if (sd_bus_request_name(priv->d_bus, ("org.mpris.MediaPlayer2." + app_name).c_str(), 0) < 0) {
+        goto error;
+    }
+
+    priv->source = g_unix_fd_source_new(sd_bus_get_fd(priv->d_bus), G_IO_IN);
+    g_source_set_callback(priv->source, (GSourceFunc)ProcessDBusRequest, priv.get(), NULL);
+    g_source_attach(priv->source, priv->thread_main_context);
+
+    return;
+
+error:
+    if (priv->slot)
+        sd_bus_slot_unref(priv->slot);
+    sd_bus_unref(priv->d_bus);
+
+    return;
+}
+
+std::unique_ptr<MediaPlayer> MediaPlayer::create(std::string app_name, StreamType type) {
     std::unique_ptr<MediaPlayer> player(new MediaPlayer());
 
     // Technically this needs to be called just once, but repeated calls will
@@ -206,6 +282,8 @@ std::unique_ptr<MediaPlayer> MediaPlayer::create(StreamType type) {
     // Wait until the thread is actually created
     player->priv_->cond.wait(lock);
 
+    DBusInit(app_name, player->priv_, player);
+
     if (player->priv_->pipeline) {
         return player;
     } else {
@@ -221,6 +299,11 @@ MediaPlayer::~MediaPlayer() {
 
     g_main_loop_unref(priv_->main_loop);
     g_main_context_unref(priv_->thread_main_context);
+
+    sd_bus_slot_unref(priv_->slot);
+    sd_bus_flush_close_unref(priv_->d_bus);
+    g_source_destroy(priv_->source);
+    g_source_unref(priv_->source);
 
     if (priv_->pipeline) {
         gst_element_set_state(GST_ELEMENT(priv_->pipeline), GST_STATE_NULL);

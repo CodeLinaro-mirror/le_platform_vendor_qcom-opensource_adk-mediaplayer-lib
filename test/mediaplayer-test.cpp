@@ -34,6 +34,7 @@
 #include <glib.h>
 
 #include <adk/mediaplayer.h>
+#include <systemd/sd-bus.h>
 #include "gtest/gtest.h"
 
 #define LOCAL_MEDIA_FILE_SHORT "file:///usr/share/sounds/alsa/Front_Center.wav"
@@ -91,13 +92,13 @@ class MediaPlayerTest : public ::testing::Test {
 };
 
 TEST_F(MediaPlayerTest, CreationTest) {
-    auto player = adk::MediaPlayer::create();
+    auto player = adk::MediaPlayer::create("test-app-create");
 
     ASSERT_NE(nullptr, player);
 }
 
 TEST_F(MediaPlayerTest, SetUri) {
-    auto player = adk::MediaPlayer::create();
+    auto player = adk::MediaPlayer::create("test-app-set-uri");
 
     // Valid URI
     EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
@@ -109,7 +110,7 @@ TEST_F(MediaPlayerTest, SetUri) {
 }
 
 TEST_F(MediaPlayerTest, Play) {
-    auto player = adk::MediaPlayer::create();
+    auto player = adk::MediaPlayer::create("test-app-play");
     auto res = adk::MediaPlayer::Failure;
 
     auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
@@ -154,7 +155,7 @@ TEST_F(MediaPlayerTest, Play) {
 }
 
 TEST_F(MediaPlayerTest, Pause) {
-    auto player = adk::MediaPlayer::create();
+    auto player = adk::MediaPlayer::create("test-app-pause");
 
     auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
     auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
@@ -178,7 +179,7 @@ TEST_F(MediaPlayerTest, Pause) {
 }
 
 TEST_F(MediaPlayerTest, Stop) {
-    auto player = adk::MediaPlayer::create();
+    auto player = adk::MediaPlayer::create("test-app-stop");
 
     // No URI is set
     EXPECT_EQ(adk::MediaPlayer::Success, player->Stop());
@@ -190,7 +191,7 @@ TEST_F(MediaPlayerTest, Stop) {
 }
 
 TEST_F(MediaPlayerTest, GetDuration) {
-    auto player = adk::MediaPlayer::create();
+    auto player = adk::MediaPlayer::create("test-app-get-duration");
 
     auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
     auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
@@ -217,7 +218,7 @@ TEST_F(MediaPlayerTest, GetDuration) {
 }
 
 TEST_F(MediaPlayerTest, GetPosition) {
-    auto player = adk::MediaPlayer::create();
+    auto player = adk::MediaPlayer::create("test-app-get-position");
 
     auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
     auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
@@ -247,7 +248,7 @@ TEST_F(MediaPlayerTest, GetPosition) {
 }
 
 TEST_F(MediaPlayerTest, Seek) {
-    auto player = adk::MediaPlayer::create();
+    auto player = adk::MediaPlayer::create("test-app-seek");
 
     auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
     auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
@@ -285,7 +286,7 @@ TEST_F(MediaPlayerTest, Seek) {
 }
 
 TEST_F(MediaPlayerTest, GetState) {
-    auto player = adk::MediaPlayer::create();
+    auto player = adk::MediaPlayer::create("test-app-state");
 
     auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
 
@@ -317,4 +318,41 @@ TEST_F(MediaPlayerTest, GetState) {
     res = player->Stop();
     EXPECT_EQ(adk::MediaPlayer::Success, res);
     EXPECT_EQ(adk::MediaPlayer::State::Stopped, player->GetState());
+}
+
+class MPRISTest : public ::testing::Test {
+ public:
+    sd_bus_message *m = NULL;
+    sd_bus *bus;
+    const char *read_msg;
+
+ protected:
+    virtual void SetUp() {
+        int r = sd_bus_open_user(&bus);
+        if (r < 0) {
+            return;
+        }
+    }
+
+    virtual void TearDown() {
+        sd_bus_flush_close_unref(bus);
+    }
+};
+
+TEST_F(MPRISTest, CreationTest_MPRIS) {
+    auto player = adk::MediaPlayer::create("MPRIS-creation-test");
+
+    /* Issue the method call and store the respons message in m */
+    int r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-creation-test", /* service to contact */
+        "/org/mpris/MediaPlayer2",                    /* object path */
+        "org.freedesktop.DBus.Introspectable",        /* interface name */
+        "Introspect",                                 /* method name */
+        NULL,                                         /* object to return error in */
+        &m,                                           /* return message on success */
+        NULL);                                        /* input signature */
+
+    EXPECT_GT(r, 0);
+
+    sd_bus_message_unref(m);
 }
