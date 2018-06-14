@@ -75,6 +75,12 @@ static MediaPlayer::State StateToEnum(GstState state) {
     }
 }
 
+static void StateChanged(MediaPlayerPrivate *priv, MediaPlayer::State state) {
+    if (priv->onStateChanged) {
+        priv->onStateChanged(state);
+    }
+}
+
 static gboolean BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *msg, gpointer data) {
     auto priv = (MediaPlayerPrivate *)data;
 
@@ -101,6 +107,8 @@ static gboolean BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *msg, gpointer
         }
 
         case GST_MESSAGE_EOS: {
+            StateChanged(priv, MediaPlayer::State::Stopped);
+
             if (priv->onEndOfStream)
                 priv->onEndOfStream();
             break;
@@ -111,15 +119,23 @@ static gboolean BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *msg, gpointer
                 GstState new_state, pending_state;
                 gst_message_parse_state_changed(msg, NULL, &new_state, &pending_state);
 
-                if (priv->onStateChanged) {
-                    // pipeline doesn't send send GST_MESSAGE_STATE_CHANGED when changing to NULL from READY
-                    // So, we need to tackle that case explicitly.
-                    if (pending_state == GST_STATE_NULL) {
-                        priv->onStateChanged(StateToEnum(pending_state));
-                    }
+                if (pending_state == GST_STATE_VOID_PENDING) {
+                    switch (new_state) {
+                        case GST_STATE_PLAYING:
+                            StateChanged(priv, MediaPlayer::State::Playing);
+                            break;
 
-                    if ((pending_state == GST_STATE_VOID_PENDING) && (new_state != GST_STATE_READY)) {
-                        priv->onStateChanged(StateToEnum(new_state));
+                        case GST_STATE_PAUSED:
+                            StateChanged(priv, MediaPlayer::State::Paused);
+                            break;
+
+                        case GST_STATE_NULL:
+
+                        case GST_STATE_READY:
+
+                        default:
+                            // We don't handle these here
+                            break;
                     }
                 }
             }
@@ -234,6 +250,18 @@ static int method_play_pause(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd
     return sd_bus_reply_method_return(m, NULL);
 }
 
+static int method_stop(sd_bus_message *m, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
+    MediaPlayer *player = static_cast<MediaPlayer *>(userdata);
+
+    MediaPlayer::Result res = player->Stop();
+
+    if (res == MediaPlayer::Failure) {
+        return -1;
+    }
+
+    return sd_bus_reply_method_return(m, NULL);
+}
+
 // The vtable of our little object, implements the org.mpris.MediaPlayer2 interface
 static const sd_bus_vtable root_mediaplayer_vtable[] = {
     SD_BUS_VTABLE_START(0),
@@ -245,6 +273,7 @@ static const sd_bus_vtable mediaplayer_vtable[] = {
     SD_BUS_METHOD("Play", NULL, NULL, method_play, 0),
     SD_BUS_METHOD("Pause", NULL, NULL, method_pause, 0),
     SD_BUS_METHOD("PlayPause", NULL, NULL, method_play_pause, 0),
+    SD_BUS_METHOD("Stop", NULL, NULL, method_stop, 0),
     SD_BUS_VTABLE_END};
 
 static void DBusInit(std::string app_name, std::shared_ptr<MediaPlayerPrivate> priv, std::unique_ptr<MediaPlayer> &player) {
@@ -414,6 +443,9 @@ MediaPlayer::Result MediaPlayer::Pause() {
 
 MediaPlayer::Result MediaPlayer::Stop() {
     auto ret = gst_element_set_state(GST_ELEMENT(priv_->pipeline), GST_STATE_NULL);
+
+    StateChanged(priv_.get(), MediaPlayer::State::Stopped);
+
     auto res = GstToMediaPlayerResult(ret);
 
     return res;
