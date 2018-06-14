@@ -322,12 +322,29 @@ TEST_F(MediaPlayerTest, GetState) {
 
 class MPRISTest : public ::testing::Test {
  public:
+    bool WaitForObserver() {
+        cond.wait(lock);
+
+        return true;
+    }
+
+    void OnStateChanged(adk::MediaPlayer::State new_state) {
+        onStateChangedCalled = true;
+        current_state = new_state;
+
+        cond.notify_one();
+    }
+
+    bool onStateChangedCalled = false;
+    adk::MediaPlayer::State current_state;
     sd_bus_message *m = NULL;
     sd_bus *bus;
     const char *read_msg;
 
  protected:
     virtual void SetUp() {
+        lock = std::unique_lock<std::mutex>(mutex);
+
         int r = sd_bus_open_user(&bus);
         if (r < 0) {
             return;
@@ -337,6 +354,11 @@ class MPRISTest : public ::testing::Test {
     virtual void TearDown() {
         sd_bus_flush_close_unref(bus);
     }
+
+ private:
+    std::mutex mutex;
+    std::unique_lock<std::mutex> lock;
+    std::condition_variable cond;
 };
 
 TEST_F(MPRISTest, CreationTest_MPRIS) {
@@ -353,6 +375,34 @@ TEST_F(MPRISTest, CreationTest_MPRIS) {
         NULL);                                        /* input signature */
 
     EXPECT_GT(r, 0);
+
+    sd_bus_message_unref(m);
+}
+
+TEST_F(MPRISTest, PlayTest_MPRIS) {
+    auto player = adk::MediaPlayer::create("MPRIS-play-test");
+
+    auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
+    player->SetOnStateChangedCb(onStateChanged);
+
+    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_LONG));
+
+    int r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-play-test",
+        "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player",
+        "Play",
+        NULL,
+        &m,
+        NULL);
+
+    EXPECT_GT(r, 0);
+
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onStateChangedCalled);
+    onStateChangedCalled = false;
+
+    EXPECT_EQ(current_state, adk::MediaPlayer::State::Playing);
 
     sd_bus_message_unref(m);
 }
