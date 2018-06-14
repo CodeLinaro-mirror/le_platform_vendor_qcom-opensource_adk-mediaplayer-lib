@@ -731,3 +731,64 @@ TEST_F(MPRISTest, PlaybackStatusTest_MPRIS) {
 
     EXPECT_EQ(strcmp(playback_status, "Playing"), 0);
 }
+
+TEST_F(MPRISTest, PositionTest_MPRIS) {
+    auto player = adk::MediaPlayer::create("MPRIS-position-test");
+
+    int r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-position-test",
+        "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player",
+        "OpenUri",
+        NULL,
+        &m,
+        "s",
+        LOCAL_MEDIA_FILE_LONG);
+
+    EXPECT_GT(r, 0);
+
+    sd_bus_message_unref(m);
+
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-position-test",
+        "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player",
+        "Play",
+        NULL,
+        &m,
+        NULL);
+
+    EXPECT_GT(r, 0);
+
+    sd_bus_message_unref(m);
+
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-position-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "Position");
+
+    EXPECT_GT(r, 0);
+
+    int64_t p;
+
+    r = sd_bus_message_enter_container(m, 'v', "x");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'x', &p);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    std::chrono::duration<double> position = std::chrono::microseconds(p);
+
+    EXPECT_TRUE(position.count() > 1 && position.count() < 3);
+}
