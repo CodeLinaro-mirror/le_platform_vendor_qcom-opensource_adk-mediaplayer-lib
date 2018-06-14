@@ -79,6 +79,9 @@ static void StateChanged(MediaPlayerPrivate *priv, MediaPlayer::State state) {
     if (priv->onStateChanged) {
         priv->onStateChanged(state);
     }
+
+    sd_bus_emit_properties_changed(priv->d_bus, "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player", "PlaybackStatus", NULL);
 }
 
 static gboolean BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *msg, gpointer data) {
@@ -303,6 +306,35 @@ static int method_seek(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_e
     return sd_bus_reply_method_return(m, NULL);
 }
 
+static int property_get_playback_status(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata G_GNUC_UNUSED,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    MediaPlayer *player = static_cast<MediaPlayer *>(userdata);
+
+    const char *state;
+
+    switch (player->GetState()) {
+        case MediaPlayer::State::Playing:
+            state = "Playing";
+            break;
+
+        case MediaPlayer::State::Paused:
+            state = "Paused";
+            break;
+
+        case MediaPlayer::State::Stopped:
+            state = "Stopped";
+            break;
+    }
+
+    return sd_bus_message_append(reply, "s", state);
+}
+
 // The vtable of our little object, implements the org.mpris.MediaPlayer2 interface
 static const sd_bus_vtable root_mediaplayer_vtable[] = {
     SD_BUS_VTABLE_START(0),
@@ -317,6 +349,7 @@ static const sd_bus_vtable mediaplayer_vtable[] = {
     SD_BUS_METHOD("Stop", NULL, NULL, method_stop, 0),
     SD_BUS_METHOD("OpenUri", "s", NULL, method_open_uri, 0),
     SD_BUS_METHOD("Seek", "x", NULL, method_seek, 0),
+    SD_BUS_PROPERTY("PlaybackStatus", "s", property_get_playback_status, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_VTABLE_END};
 
 static void DBusInit(std::string app_name, std::shared_ptr<MediaPlayerPrivate> priv, std::unique_ptr<MediaPlayer> &player) {

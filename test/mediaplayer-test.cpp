@@ -335,7 +335,15 @@ class MPRISTest : public ::testing::Test {
         cond.notify_one();
     }
 
-    bool onStateChangedCalled = false;
+    static int properties_changed_cb(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *err G_GNUC_UNUSED) {
+        MPRISTest *mpris_test = (MPRISTest *)userdata;
+
+        mpris_test->onPropertiesChanged = true;
+
+        return 1;
+    }
+
+    bool onStateChangedCalled = false, onPropertiesChanged = false;
     adk::MediaPlayer::State current_state;
     sd_bus_message *m = NULL;
     sd_bus *bus;
@@ -655,4 +663,71 @@ TEST_F(MPRISTest, SeekTest_MPRIS) {
 
     std::chrono::duration<double> position = player->GetPosition();
     EXPECT_TRUE(position.count() > 11 && position.count() < 13);
+}
+
+TEST_F(MPRISTest, PlaybackStatusTest_MPRIS) {
+    int r;
+    auto player = adk::MediaPlayer::create("MPRIS-playbackstatus-test");
+
+    auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
+    player->SetOnStateChangedCb(onStateChanged);
+
+    std::string rule;
+    rule = "type='signal',";
+    rule += "sender='org.mpris.MediaPlayer2.MPRIS-playbackstatus-test',";
+    rule += "interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'";
+
+    int ret = sd_bus_add_match(bus, NULL, rule.c_str(), properties_changed_cb, this);
+    EXPECT_GT(ret, 0);
+
+    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_LONG));
+
+    auto res = player->Play();
+    EXPECT_TRUE(res == adk::MediaPlayer::Success || res == adk::MediaPlayer::Async);
+
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onStateChangedCalled);
+    onStateChangedCalled = false;
+
+    for (;;) {
+        r = sd_bus_process(bus, NULL);
+        if ((r < 0) || (r > 0 && onPropertiesChanged == true))
+            break;
+
+        if (r > 0)
+            continue;
+
+        r = sd_bus_wait(bus, (uint64_t)-1);
+        if (r < 0)
+            break;
+    }
+
+    EXPECT_TRUE(onPropertiesChanged);
+    onPropertiesChanged = false;
+
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-playbackstatus-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "PlaybackStatus");
+
+    EXPECT_GT(r, 0);
+
+    const char *playback_status;
+
+    r = sd_bus_message_enter_container(m, 'v', "s");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 's', &playback_status);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(strcmp(playback_status, "Playing"), 0);
 }
