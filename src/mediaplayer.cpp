@@ -204,6 +204,18 @@ static int method_play(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_e
     return sd_bus_reply_method_return(m, NULL);
 }
 
+static int method_pause(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
+    MediaPlayer *player = static_cast<MediaPlayer *>(userdata);
+
+    MediaPlayer::Result res = player->Pause();
+
+    if (res == MediaPlayer::Failure) {
+        return -1;
+    }
+
+    return sd_bus_reply_method_return(m, NULL);
+}
+
 // The vtable of our little object, implements the org.mpris.MediaPlayer2 interface
 static const sd_bus_vtable root_mediaplayer_vtable[] = {
     SD_BUS_VTABLE_START(0),
@@ -213,6 +225,7 @@ static const sd_bus_vtable root_mediaplayer_vtable[] = {
 static const sd_bus_vtable mediaplayer_vtable[] = {
     SD_BUS_VTABLE_START(0),
     SD_BUS_METHOD("Play", NULL, NULL, method_play, 0),
+    SD_BUS_METHOD("Pause", NULL, NULL, method_pause, 0),
     SD_BUS_VTABLE_END};
 
 static void DBusInit(std::string app_name, std::shared_ptr<MediaPlayerPrivate> priv, std::unique_ptr<MediaPlayer> &player) {
