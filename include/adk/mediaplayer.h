@@ -74,6 +74,8 @@ class MediaPlayer {
     bool SetSource(std::string uri);
     bool SetSource(MediaInfo info, std::function<void(size_t size)> needDataCb);
 
+    bool Next();
+    bool Previous();
     Result Play();
     Result Pause();
     Result Stop();
@@ -91,6 +93,8 @@ class MediaPlayer {
     void SetOnEndOfStreamCb(std::function<void(void)> onEndOfStreamCb);
     void SetOnAsyncDoneCb(std::function<void(void)> onAsyncDoneCb);
     void SetOnStateChangedCb(std::function<void(State new_state)> onStateChangedCb);
+    void SetNextCb(std::function<void(void)> onNextCb);
+    void SetPreviousCb(std::function<void(void)> onPreviousCb);
 
  private:
     MediaPlayer();

@@ -379,6 +379,14 @@ class MPRISTest : public ::testing::Test {
         cond.notify_one();
     }
 
+    void OnNext(void) {
+        onNextCalled = true;
+    }
+
+    void OnPrevious(void) {
+        onPreviousCalled = true;
+    }
+
     static int properties_changed_cb(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *err G_GNUC_UNUSED) {
         MPRISTest *mpris_test = (MPRISTest *)userdata;
 
@@ -387,7 +395,7 @@ class MPRISTest : public ::testing::Test {
         return 1;
     }
 
-    bool onStateChangedCalled = false, onPropertiesChanged = false;
+    bool onStateChangedCalled = false, onPropertiesChanged = false, onNextCalled = false, onPreviousCalled = false;
     adk::MediaPlayer::State current_state;
     sd_bus_message *m = NULL;
     sd_bus *bus;
@@ -429,6 +437,48 @@ TEST_F(MPRISTest, CreationTest_MPRIS) {
     EXPECT_GT(r, 0);
 
     sd_bus_message_unref(m);
+}
+
+TEST_F(MPRISTest, NextPreviousTest_MPRIS) {
+    auto player = adk::MediaPlayer::Create("MPRIS-next-previous-test");
+
+    auto onNext = std::bind(std::mem_fn(&MPRISTest::OnNext), this);
+    auto onPrevious = std::bind(std::mem_fn(&MPRISTest::OnPrevious), this);
+
+    player->SetNextCb(onNext);
+    player->SetPreviousCb(onPrevious);
+
+    int r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-next-previous-test",
+        "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player",
+        "Next",
+        NULL,
+        &m,
+        NULL);
+
+    EXPECT_GT(r, 0);
+
+    sd_bus_message_unref(m);
+
+    EXPECT_TRUE(onNextCalled);
+    onNextCalled = false;
+
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-next-previous-test",
+        "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player",
+        "Previous",
+        NULL,
+        &m,
+        NULL);
+
+    EXPECT_GT(r, 0);
+
+    sd_bus_message_unref(m);
+
+    EXPECT_TRUE(onPreviousCalled);
+    onPreviousCalled = false;
 }
 
 TEST_F(MPRISTest, PlayTest_MPRIS) {

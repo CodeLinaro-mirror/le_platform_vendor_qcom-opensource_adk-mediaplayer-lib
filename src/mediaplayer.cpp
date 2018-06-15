@@ -60,8 +60,9 @@ struct MediaPlayerPrivate {
     std::function<void(void)> onAsyncDone;
     std::function<void(void)> onEndOfStream;
     std::function<void(MediaPlayer::State new_state)> onStateChanged;
-
     std::function<void(size_t size)> needData;
+    std::function<void(void)> onNext;
+    std::function<void(void)> onPrevious;
 };
 
 static MediaPlayer::State StateToEnum(GstState state) {
@@ -216,6 +217,22 @@ static const char *enum_to_string(MediaPlayer::StreamType type) {
     }
 }
 
+static int method_next(sd_bus_message *m, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
+    MediaPlayer *player = static_cast<MediaPlayer *>(userdata);
+
+    player->Next();
+
+    return sd_bus_reply_method_return(m, NULL);
+}
+
+static int method_previous(sd_bus_message *m, void *userdata G_GNUC_UNUSED, sd_bus_error *ret_error G_GNUC_UNUSED) {
+    MediaPlayer *player = static_cast<MediaPlayer *>(userdata);
+
+    player->Previous();
+
+    return sd_bus_reply_method_return(m, NULL);
+}
+
 static int method_play(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
     MediaPlayer *player = static_cast<MediaPlayer *>(userdata);
 
@@ -363,6 +380,8 @@ static const sd_bus_vtable root_mediaplayer_vtable[] = {
 // The vtable of our little object, implements the org.mpris.MediaPlayer2.Player interface
 static const sd_bus_vtable mediaplayer_vtable[] = {
     SD_BUS_VTABLE_START(0),
+    SD_BUS_METHOD("Next", NULL, NULL, method_next, 0),
+    SD_BUS_METHOD("Previous", NULL, NULL, method_previous, 0),
     SD_BUS_METHOD("Play", NULL, NULL, method_play, 0),
     SD_BUS_METHOD("Pause", NULL, NULL, method_pause, 0),
     SD_BUS_METHOD("PlayPause", NULL, NULL, method_play_pause, 0),
@@ -603,6 +622,24 @@ bool MediaPlayer::PushEndOfStream() {
     return GstFlowReturnToMediaPlayerResult(ret);
 }
 
+bool MediaPlayer::Next() {
+    if (priv_->onNext) {
+        priv_->onNext();
+        return true;
+    }
+
+    return false;
+}
+
+bool MediaPlayer::Previous() {
+    if (priv_->onPrevious) {
+        priv_->onPrevious();
+        return true;
+    }
+
+    return false;
+}
+
 MediaPlayer::Result MediaPlayer::Play() {
     auto ret = gst_element_set_state(GST_ELEMENT(priv_->pipeline), GST_STATE_PLAYING);
     auto res = GstToMediaPlayerResult(ret);
@@ -681,6 +718,14 @@ void MediaPlayer::SetOnEndOfStreamCb(std::function<void(void)> onEndOfStreamCb) 
 
 void MediaPlayer::SetOnStateChangedCb(std::function<void(State new_state)> onStateChangedCb) {
     priv_->onStateChanged = onStateChangedCb;
+}
+
+void MediaPlayer::SetNextCb(std::function<void(void)> onNextCb) {
+    priv_->onNext = onNextCb;
+}
+
+void MediaPlayer::SetPreviousCb(std::function<void(void)> onPreviousCb) {
+    priv_->onPrevious = onPreviousCb;
 }
 
 }  // namespace adk
