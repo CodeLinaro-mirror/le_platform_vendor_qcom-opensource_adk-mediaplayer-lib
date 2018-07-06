@@ -67,29 +67,21 @@ class MediaPlayer {
     enum ErrorType { GENERAL };
 
     static std::unique_ptr<MediaPlayer> create(StreamType type = Music);
-
     ~MediaPlayer();
 
     bool SetUri(std::string uri);
 
     Result Play();
-
     Result Pause();
-
     Result Stop();
 
     std::chrono::nanoseconds GetDuration();
-
     std::chrono::nanoseconds GetPosition();
-
     Result Seek(std::chrono::nanoseconds position);
 
     void SetOnErrorCb(std::function<void(ErrorType error_type, std::string error_msg, std::string debug_msg)> onErrorCb);
-
     void SetOnEndOfStreamCb(std::function<void(void)> onEndOfStreamCb);
-
     void SetOnAsyncDoneCb(std::function<void(void)> onAsyncDoneCb);
-
     void SetOnStateChangedCb(std::function<void(State new_state)> onStateChangedCb);
 
  private:
