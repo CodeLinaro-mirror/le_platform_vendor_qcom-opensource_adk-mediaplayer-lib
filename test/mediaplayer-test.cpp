@@ -240,10 +240,12 @@ TEST_F(MediaPlayerTest, GetPosition) {
     if (res == adk::MediaPlayer::Async) {
         EXPECT_TRUE(WaitForObserver());
         EXPECT_TRUE(onAsyncDoneCalled);
-        EXPECT_TRUE(onStateChangedCalled);
         onAsyncDoneCalled = false;
-        onStateChangedCalled = false;
     }
+
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onStateChangedCalled);
+    onStateChangedCalled = false;
 
     EXPECT_EQ(current_state, adk::MediaPlayer::State::Playing);
 
