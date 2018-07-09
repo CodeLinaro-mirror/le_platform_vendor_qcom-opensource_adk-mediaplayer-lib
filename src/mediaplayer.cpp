@@ -324,6 +324,13 @@ MediaPlayer::Result MediaPlayer::Seek(std::chrono::nanoseconds position) {
     return MediaPlayer::Failure;
 }
 
+MediaPlayer::State MediaPlayer::GetState() {
+    GstState current_state;
+    gst_element_get_state(GST_ELEMENT(priv_->pipeline), &current_state, NULL, GST_CLOCK_TIME_NONE);
+
+    return StateToEnum(current_state);
+}
+
 void MediaPlayer::SetOnErrorCb(std::function<void(ErrorType error_type, std::string error_msg, std::string debug_msg)> onErrorCb) {
     priv_->onError = onErrorCb;
 }

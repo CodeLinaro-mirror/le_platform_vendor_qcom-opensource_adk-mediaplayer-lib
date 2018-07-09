@@ -289,3 +289,38 @@ TEST_F(MediaPlayerTest, Seek) {
     std::chrono::duration<double> position = player->GetPosition();
     EXPECT_TRUE(position.count() > 99 && position.count() < 101);
 }
+
+TEST_F(MediaPlayerTest, GetState) {
+    auto player = adk::MediaPlayer::create();
+
+    auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+
+    player->SetOnAsyncDoneCb(onAsyncDone);
+
+    // No URI is set
+    EXPECT_EQ(adk::MediaPlayer::State::Stopped, player->GetState());
+
+    // While Playback
+    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+    auto res = player->Play();
+    EXPECT_TRUE(res == adk::MediaPlayer::Success || res == adk::MediaPlayer::Async);
+    if (res == adk::MediaPlayer::Async) {
+        EXPECT_TRUE(WaitForObserver());
+        EXPECT_TRUE(onAsyncDoneCalled);
+        onAsyncDoneCalled = false;
+    }
+    EXPECT_EQ(adk::MediaPlayer::State::Playing, player->GetState());
+
+    res = player->Pause();
+    EXPECT_TRUE(res == adk::MediaPlayer::Success || res == adk::MediaPlayer::Async);
+    if (res == adk::MediaPlayer::Async) {
+        EXPECT_TRUE(WaitForObserver());
+        EXPECT_TRUE(onAsyncDoneCalled);
+        onAsyncDoneCalled = false;
+    }
+    EXPECT_EQ(adk::MediaPlayer::State::Paused, player->GetState());
+
+    res = player->Stop();
+    EXPECT_EQ(adk::MediaPlayer::Success, res);
+    EXPECT_EQ(adk::MediaPlayer::State::Stopped, player->GetState());
+}

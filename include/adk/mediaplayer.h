@@ -76,6 +76,8 @@ class MediaPlayer {
     std::chrono::nanoseconds GetPosition();
     Result Seek(std::chrono::nanoseconds position);
 
+    State GetState();
+
     void SetOnErrorCb(std::function<void(ErrorType error_type, std::string error_msg, std::string debug_msg)> onErrorCb);
     void SetOnEndOfStreamCb(std::function<void(void)> onEndOfStreamCb);
     void SetOnAsyncDoneCb(std::function<void(void)> onAsyncDoneCb);
