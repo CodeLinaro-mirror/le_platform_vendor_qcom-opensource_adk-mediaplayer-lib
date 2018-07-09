@@ -29,6 +29,9 @@
 
 #include <condition_variable>
 #include <mutex>
+#include <thread>
+
+#include <glib.h>
 
 #include <adk/mediaplayer.h>
 #include "gtest/gtest.h"

@@ -27,8 +27,11 @@
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+#include <gst/gst.h>
+
 #include <condition_variable>
 #include <mutex>
+#include <thread>
 
 #include <adk/mediaplayer.h>
 

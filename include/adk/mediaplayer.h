@@ -30,13 +30,10 @@
 #ifndef _MEDIAPLAYERLIB__H
 #define _MEDIAPLAYERLIB__H
 
-#include <gst/gst.h>
-
 #include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
-#include <thread>
 
 namespace adk {
 typedef struct MediaPlayerPrivate MediaPlayerPrivate;

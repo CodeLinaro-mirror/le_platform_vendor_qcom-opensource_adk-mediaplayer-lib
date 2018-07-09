@@ -32,6 +32,8 @@
 #include <cstring>
 #include <iostream>
 
+#include <glib.h>
+
 const char *commands[] = {"play", "pause", "stop", "getduration",
     "getposition", "seek", "quit", "help", NULL};
 
