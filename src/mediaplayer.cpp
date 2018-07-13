@@ -27,6 +27,7 @@
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+#include <gst/app/gstappsrc.h>
 #include <gst/gst.h>
 
 #include <glib-unix.h>
@@ -41,6 +42,8 @@ namespace adk {
 
 struct MediaPlayerPrivate {
     GstPipeline *pipeline;
+    GstAppSrc *appsrc;
+    GstCaps *caps;
 
     std::thread thread;
     std::mutex mutex;
@@ -57,6 +60,8 @@ struct MediaPlayerPrivate {
     std::function<void(void)> onAsyncDone;
     std::function<void(void)> onEndOfStream;
     std::function<void(MediaPlayer::State new_state)> onStateChanged;
+
+    std::function<void(size_t size)> needData;
 };
 
 static MediaPlayer::State StateToEnum(GstState state) {
@@ -153,7 +158,7 @@ static gboolean BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *msg, gpointer
 }
 
 MediaPlayer::MediaPlayer()
-    : priv_(new MediaPlayerPrivate()) {
+    : priv_(new MediaPlayerPrivate()), isSetSourceBufferFeedDone_(false) {
 }
 
 static gboolean MainloopIsRunning(MediaPlayerPrivate *priv) {
@@ -274,7 +279,7 @@ static int method_open_uri(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_b
         return r;
     }
 
-    if (player->SetUri(uri) == false) {
+    if (player->SetSource(uri) == false) {
         return -1;
     }
 
@@ -417,6 +422,51 @@ error:
     return;
 }
 
+static MediaPlayer::Result GstToMediaPlayerResult(GstStateChangeReturn ret) {
+    auto res = MediaPlayer::Failure;
+
+    switch (ret) {
+        case GST_STATE_CHANGE_SUCCESS:
+            res = MediaPlayer::Success;
+            break;
+
+        case GST_STATE_CHANGE_ASYNC:
+            res = MediaPlayer::Async;
+            break;
+
+        case GST_STATE_CHANGE_FAILURE:
+            res = MediaPlayer::Failure;
+            break;
+
+        case GST_STATE_CHANGE_NO_PREROLL:
+            res = MediaPlayer::Success;
+            break;
+    }
+
+    return res;
+}
+
+static bool GstFlowReturnToMediaPlayerResult(GstFlowReturn ret) {
+    auto res = MediaPlayer::Failure;
+
+    switch (ret) {
+        case GST_FLOW_CUSTOM_SUCCESS_2:
+        case GST_FLOW_CUSTOM_SUCCESS_1:
+        case GST_FLOW_CUSTOM_SUCCESS:
+        case GST_FLOW_OK:
+            res = MediaPlayer::Success;
+            break;
+
+        case GST_FLOW_ERROR:
+        case GST_FLOW_NOT_SUPPORTED:
+        default:
+            res = MediaPlayer::Failure;
+            break;
+    }
+
+    return res;
+}
+
 std::unique_ptr<MediaPlayer> MediaPlayer::Create(std::string app_name, StreamType type) {
     std::unique_ptr<MediaPlayer> player(new MediaPlayer());
 
@@ -477,7 +527,33 @@ MediaPlayer::~MediaPlayer() {
     }
 }
 
-bool MediaPlayer::SetUri(std::string uri) {
+static void cb_need_data(GstAppSrc *src G_GNUC_UNUSED, guint size, gpointer user_data) {
+    auto priv = static_cast<MediaPlayerPrivate *>(user_data);
+
+    if (priv->needData) {
+        priv->needData(size);
+    }
+}
+
+static void source_setup(GstElement *pipeline G_GNUC_UNUSED, GstElement *source, gpointer user_data) {
+    auto priv = static_cast<MediaPlayerPrivate *>(user_data);
+    GstAppSrcCallbacks appSrcCbs;
+
+    /* Configure appsrc with caps */
+    priv->appsrc = GST_APP_SRC(source);
+    gst_app_src_set_caps(priv->appsrc, priv->caps);
+    gst_caps_unref(priv->caps);
+    priv->caps = NULL;
+
+    /* Set up Callbacks */
+    appSrcCbs.need_data = cb_need_data;
+    gst_app_src_set_callbacks(priv->appsrc, &appSrcCbs, priv, NULL);
+}
+
+bool MediaPlayer::SetSource(std::string uri) {
+    if (isSetSourceBufferFeedDone_) {
+        return false;
+    }
     if (!gst_uri_is_valid(uri.c_str()))
         return false;
 
@@ -491,32 +567,40 @@ bool MediaPlayer::SetUri(std::string uri) {
     return false;
 }
 
-static MediaPlayer::Result GstToMediaPlayerResult(GstStateChangeReturn ret) {
-    auto res = MediaPlayer::Failure;
+bool MediaPlayer::SetSource(MediaInfo info, std::function<void(size_t size)> appsrcNeedDataCb) {
+    priv_->caps = gst_caps_from_string(info.format.c_str());
+    if (!priv_->caps)
+        return false;
 
-    switch (ret) {
-        case GST_STATE_CHANGE_SUCCESS: {
-            res = MediaPlayer::Success;
-            break;
-        }
+    priv_->needData = appsrcNeedDataCb;
 
-        case GST_STATE_CHANGE_ASYNC: {
-            res = MediaPlayer::Async;
-            break;
-        }
+    /* set appsrc to playbin */
+    g_object_set(priv_->pipeline, "uri", "appsrc://", NULL);
 
-        case GST_STATE_CHANGE_FAILURE: {
-            res = MediaPlayer::Failure;
-            break;
-        }
+    isSetSourceBufferFeedDone_ = true;
+    g_signal_connect(priv_->pipeline, "source-setup", G_CALLBACK(source_setup), priv_.get());
 
-        case GST_STATE_CHANGE_NO_PREROLL: {
-            res = MediaPlayer::Success;
-            break;
-        }
+    auto ret = gst_element_set_state(GST_ELEMENT(priv_->pipeline), GST_STATE_READY);
+    if (ret == GST_STATE_CHANGE_SUCCESS) {
+        return true;
     }
 
-    return res;
+    return false;
+}
+
+bool MediaPlayer::PushBuffer(void *data, size_t size) {
+    auto gst_buffer = gst_buffer_new_and_alloc(size);
+    gst_buffer_fill(gst_buffer, 0, data, size);
+
+    auto ret = gst_app_src_push_buffer(GST_APP_SRC(priv_->appsrc), gst_buffer);
+
+    return GstFlowReturnToMediaPlayerResult(ret);
+}
+
+bool MediaPlayer::PushEndOfStream() {
+    auto ret = gst_app_src_end_of_stream(GST_APP_SRC(priv_->appsrc));
+
+    return GstFlowReturnToMediaPlayerResult(ret);
 }
 
 MediaPlayer::Result MediaPlayer::Play() {

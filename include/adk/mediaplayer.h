@@ -65,13 +65,21 @@ class MediaPlayer {
 
     static std::unique_ptr<MediaPlayer> Create(std::string app_name, StreamType type = Music);
 
+    struct MediaInfo {
+        std::string format;
+    };
+
     ~MediaPlayer();
 
-    bool SetUri(std::string uri);
+    bool SetSource(std::string uri);
+    bool SetSource(MediaInfo info, std::function<void(size_t size)> needDataCb);
 
     Result Play();
     Result Pause();
     Result Stop();
+
+    bool PushBuffer(void *data, size_t size);
+    bool PushEndOfStream();
 
     std::chrono::nanoseconds GetDuration();
     std::chrono::nanoseconds GetPosition();
@@ -88,6 +96,7 @@ class MediaPlayer {
     MediaPlayer();
 
     std::shared_ptr<MediaPlayerPrivate> priv_;
+    bool isSetSourceBufferFeedDone_;
 };
 }  // namespace adk
 

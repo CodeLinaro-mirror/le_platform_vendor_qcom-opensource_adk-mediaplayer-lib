@@ -28,6 +28,7 @@
  */
 
 #include <condition_variable>
+#include <cstdint>
 #include <mutex>
 #include <thread>
 
@@ -97,16 +98,16 @@ TEST_F(MediaPlayerTest, CreationTest) {
     ASSERT_NE(nullptr, player);
 }
 
-TEST_F(MediaPlayerTest, SetUri) {
+TEST_F(MediaPlayerTest, SetSource) {
     auto player = adk::MediaPlayer::Create("test-app-set-uri");
 
     // Valid URI
-    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_SHORT));
 
-    EXPECT_TRUE(player->SetUri(BAD_LOCAL_MEDIA_FILE));
+    EXPECT_TRUE(player->SetSource(BAD_LOCAL_MEDIA_FILE));
 
     // Invalid URI
-    EXPECT_FALSE(player->SetUri(""));
+    EXPECT_FALSE(player->SetSource(""));
 }
 
 TEST_F(MediaPlayerTest, Play) {
@@ -123,7 +124,7 @@ TEST_F(MediaPlayerTest, Play) {
     EXPECT_EQ(adk::MediaPlayer::Failure, player->Play());
 
     // Local file is set as URI
-    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_SHORT));
     res = player->Play();
     EXPECT_TRUE(res == adk::MediaPlayer::Success || res == adk::MediaPlayer::Async);
     if (res == adk::MediaPlayer::Async) {
@@ -132,7 +133,7 @@ TEST_F(MediaPlayerTest, Play) {
         onAsyncDoneCalled = false;
     }
 
-    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_LONG));
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
     res = player->Play();
     EXPECT_TRUE(res == adk::MediaPlayer::Success || res == adk::MediaPlayer::Async);
     if (res == adk::MediaPlayer::Async) {
@@ -146,7 +147,7 @@ TEST_F(MediaPlayerTest, Play) {
     EXPECT_TRUE(res == adk::MediaPlayer::Success || res == adk::MediaPlayer::Async);
 
     // Bad file as URI
-    EXPECT_TRUE(player->SetUri(BAD_LOCAL_MEDIA_FILE));
+    EXPECT_TRUE(player->SetSource(BAD_LOCAL_MEDIA_FILE));
     res = player->Play();
     EXPECT_TRUE(res == adk::MediaPlayer::Failure || res == adk::MediaPlayer::Async);
     EXPECT_TRUE(WaitForObserver());
@@ -167,7 +168,7 @@ TEST_F(MediaPlayerTest, Pause) {
     EXPECT_EQ(adk::MediaPlayer::Failure, player->Pause());
 
     // While Playback
-    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_SHORT));
     player->Play();
     auto res = player->Pause();
     EXPECT_TRUE(res == adk::MediaPlayer::Success || res == adk::MediaPlayer::Async);
@@ -185,7 +186,7 @@ TEST_F(MediaPlayerTest, Stop) {
     EXPECT_EQ(adk::MediaPlayer::Success, player->Stop());
 
     // While Playback
-    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_SHORT));
     player->Play();
     EXPECT_EQ(adk::MediaPlayer::Success, player->Stop());
 }
@@ -203,11 +204,11 @@ TEST_F(MediaPlayerTest, GetDuration) {
     EXPECT_EQ(0, (player->GetDuration()).count());
 
     // No Playback
-    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_SHORT));
     EXPECT_EQ(0, (player->GetDuration()).count());
 
     // While Playback
-    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_SHORT));
     auto res = player->Play();
     if (res == adk::MediaPlayer::Async) {
         EXPECT_TRUE(WaitForObserver());
@@ -230,11 +231,11 @@ TEST_F(MediaPlayerTest, GetPosition) {
     EXPECT_EQ(0, (player->GetPosition()).count());
 
     // No Playback
-    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_SHORT));
     EXPECT_EQ(0, (player->GetPosition()).count());
 
     // While Playback
-    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_SHORT));
     auto res = player->Play();
     if (res == adk::MediaPlayer::Async) {
         EXPECT_TRUE(WaitForObserver());
@@ -260,7 +261,7 @@ TEST_F(MediaPlayerTest, Seek) {
     EXPECT_TRUE(player->Seek(std::chrono::seconds(10)) == adk::MediaPlayer::Failure);
 
     // Beyond Duration
-    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_SHORT));
     auto res = player->Play();
     if (res == adk::MediaPlayer::Async) {
         EXPECT_TRUE(WaitForObserver());
@@ -270,7 +271,7 @@ TEST_F(MediaPlayerTest, Seek) {
     EXPECT_TRUE(player->Seek(std::chrono::seconds(3)) == adk::MediaPlayer::Failure);
 
     // While Playback
-    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_LONG));
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
     res = player->Play();
     if (res == adk::MediaPlayer::Async) {
         EXPECT_TRUE(WaitForObserver());
@@ -296,7 +297,7 @@ TEST_F(MediaPlayerTest, GetState) {
     EXPECT_EQ(adk::MediaPlayer::State::Stopped, player->GetState());
 
     // While Playback
-    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_SHORT));
     auto res = player->Play();
     EXPECT_TRUE(res == adk::MediaPlayer::Success || res == adk::MediaPlayer::Async);
     if (res == adk::MediaPlayer::Async) {
@@ -318,6 +319,49 @@ TEST_F(MediaPlayerTest, GetState) {
     res = player->Stop();
     EXPECT_EQ(adk::MediaPlayer::Success, res);
     EXPECT_EQ(adk::MediaPlayer::State::Stopped, player->GetState());
+}
+
+#define SIZE 88200
+TEST_F(MediaPlayerTest, PlayBuffer) {
+    auto player = adk::MediaPlayer::Create("test-app-play-buffer");
+    auto EndOfStream = std::bind(std::mem_fn(&MediaPlayerTest::OnEndOfStream), this);
+    player->SetOnEndOfStreamCb(EndOfStream);
+
+    int16_t buffer[SIZE];
+    long index;
+    int i;
+    int16_t amp = 0.5 * 32767;
+    for (i = 0; i < SIZE; i++) {
+        buffer[i] = (int16_t)(amp * sin((440.0 * (2 * M_PI) * (double)i) / 44100.0));
+    }
+
+    adk::MediaPlayer::MediaInfo info = {
+        .format =
+            "audio/x-raw, channels=(int)1, rate=(int)44100, "
+            "format=(string)S16LE, layout=(string)interleaved"};
+    auto res = player->SetSource(info, [&](size_t size) {
+        int samples = size / 2;
+
+        if (index < SIZE) {
+#if 0
+            if ((SIZE - index) < samples) {
+                samples = SIZE - index;
+            }
+#else
+            samples = MIN(samples, SIZE - index);
+#endif
+            player->PushBuffer(buffer + index, samples);
+            index += samples;
+        } else {
+            player->PushEndOfStream();
+        }
+    });
+    EXPECT_TRUE(res);
+
+    res = player->Play();
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onEndOfStreamCalled);
+    onEndOfStreamCalled = false;
 }
 
 class MPRISTest : public ::testing::Test {
@@ -393,7 +437,7 @@ TEST_F(MPRISTest, PlayTest_MPRIS) {
     auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
     player->SetOnStateChangedCb(onStateChanged);
 
-    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_LONG));
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
 
     int r = sd_bus_call_method(bus,
         "org.mpris.MediaPlayer2.MPRIS-play-test",
@@ -421,7 +465,7 @@ TEST_F(MPRISTest, PauseTest_MPRIS) {
     auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
     player->SetOnStateChangedCb(onStateChanged);
 
-    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_LONG));
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
 
     int r = sd_bus_call_method(bus,
         "org.mpris.MediaPlayer2.MPRIS-pause-test",
@@ -468,7 +512,7 @@ TEST_F(MPRISTest, PlayPauseTest_MPRIS) {
     auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
     player->SetOnStateChangedCb(onStateChanged);
 
-    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_LONG));
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
 
     int r = sd_bus_call_method(bus,
         "org.mpris.MediaPlayer2.MPRIS-playpause-test",
@@ -534,7 +578,7 @@ TEST_F(MPRISTest, StopTest_MPRIS) {
     auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
     player->SetOnStateChangedCb(onStateChanged);
 
-    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_LONG));
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
 
     int r = sd_bus_call_method(bus,
         "org.mpris.MediaPlayer2.MPRIS-test-stop",
@@ -680,7 +724,7 @@ TEST_F(MPRISTest, PlaybackStatusTest_MPRIS) {
     int ret = sd_bus_add_match(bus, NULL, rule.c_str(), properties_changed_cb, this);
     EXPECT_GT(ret, 0);
 
-    EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_LONG));
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
 
     auto res = player->Play();
     EXPECT_TRUE(res == adk::MediaPlayer::Success || res == adk::MediaPlayer::Async);

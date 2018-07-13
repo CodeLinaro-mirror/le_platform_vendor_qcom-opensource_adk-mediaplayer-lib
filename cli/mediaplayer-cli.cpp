@@ -29,6 +29,8 @@
 
 #include "mediaplayer-cli.h"
 #include <chrono>
+#include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <iostream>
 
@@ -86,7 +88,7 @@ static gint64 ToNanoSec(std::string arg) {
 bool FrontEnd::HandleInput(std::string cmd, std::string arg) {
     if (cmd == "play") {
         if (arg != "\0") {
-            player_->SetUri(arg);
+            player_->SetSource(arg);
         }
 
         player_->Play();
