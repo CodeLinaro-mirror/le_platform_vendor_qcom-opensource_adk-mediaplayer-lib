@@ -16,6 +16,8 @@ endif()
 add_subdirectory(${GTEST_DIR} ${CMAKE_BINARY_DIR}/googletest EXCLUDE_FROM_ALL)
 include_directories(${CMAKE_SOURCE_DIR}/include)
 
+link_directories(${GST_LIBRARY_DIRS} ${SYSTEMD_LIBRARY_DIRS})
+
 add_executable(mediaplayer-test ${SOURCES})
 add_test(NAME mediaplayer-test COMMAND mediaplayer-test)
 

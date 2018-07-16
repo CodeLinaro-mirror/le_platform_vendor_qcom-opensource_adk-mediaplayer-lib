@@ -12,6 +12,8 @@ pkg_check_modules(SYSTEMD REQUIRED libsystemd)
 
 include_directories(${CMAKE_SOURCE_DIR}/include)
 
+link_directories(${GST_LIBRARY_DIRS} ${SYSTEMD_LIBRARY_DIRS})
+
 add_library(adk-mediaplayer SHARED ${SOURCES})
 
 target_link_libraries(adk-mediaplayer Threads::Threads ${GST_LIBRARIES} ${SYSTEMD_LIBRARIES})
