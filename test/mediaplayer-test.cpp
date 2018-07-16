@@ -700,6 +700,9 @@ TEST_F(MPRISTest, SeekTest_MPRIS) {
     auto player = adk::MediaPlayer::Create("MPRIS-seek-test");
 
     auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
+    auto onNext = std::bind(std::mem_fn(&MPRISTest::OnNext), this);
+
+    player->SetNextCb(onNext);
     player->SetOnStateChangedCb(onStateChanged);
 
     int r = sd_bus_call_method(bus,
@@ -737,6 +740,7 @@ TEST_F(MPRISTest, SeekTest_MPRIS) {
 
     std::this_thread::sleep_for(std::chrono::seconds(2));
 
+    // when seeked time is within duration
     r = sd_bus_call_method(bus,
         "org.mpris.MediaPlayer2.MPRIS-seek-test",
         "/org/mpris/MediaPlayer2",
@@ -757,6 +761,48 @@ TEST_F(MPRISTest, SeekTest_MPRIS) {
 
     std::chrono::duration<double> position = player->GetPosition();
     EXPECT_TRUE(position.count() > 11 && position.count() < 13);
+
+    // when seeked time is before duration
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-seek-test",
+        "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player",
+        "Seek",
+        NULL,
+        &m,
+        "x",
+        -20000000);
+
+    EXPECT_GT(r, 0);
+
+    sd_bus_message_unref(m);
+
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onStateChangedCalled);
+    onStateChangedCalled = false;
+
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+
+    position = player->GetPosition();
+    EXPECT_TRUE(position.count() > 1 && position.count() < 3);
+
+    // when seeked time is beyond duration
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-seek-test",
+        "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player",
+        "Seek",
+        NULL,
+        &m,
+        "x",
+        2000000000);
+
+    EXPECT_GT(r, 0);
+
+    sd_bus_message_unref(m);
+
+    EXPECT_TRUE(onNextCalled);
+    onNextCalled = false;
 }
 
 TEST_F(MPRISTest, PlaybackStatusTest_MPRIS) {

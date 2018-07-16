@@ -319,8 +319,21 @@ static int method_seek(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_e
 
     time = player->GetPosition() + std::chrono::microseconds(t);
 
-    if (time <= player->GetDuration()) {
+    // when seeked time is within duration
+    if (time <= player->GetDuration() && time >= std::chrono::nanoseconds(0)) {
         if (player->Seek(time) == MediaPlayer::Failure) {
+            return -1;
+        }
+    }
+
+    // when seeked time is beyond duration
+    if (time > player->GetDuration()) {
+        player->Next();
+    }
+
+    // when seeked time is before duration
+    if (time < std::chrono::nanoseconds(0)) {
+        if (player->Seek(std::chrono::nanoseconds(0)) == MediaPlayer::Failure) {
             return -1;
         }
     }
