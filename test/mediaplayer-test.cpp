@@ -92,13 +92,13 @@ class MediaPlayerTest : public ::testing::Test {
 };
 
 TEST_F(MediaPlayerTest, CreationTest) {
-    auto player = adk::MediaPlayer::create("test-app-create");
+    auto player = adk::MediaPlayer::Create("test-app-create");
 
     ASSERT_NE(nullptr, player);
 }
 
 TEST_F(MediaPlayerTest, SetUri) {
-    auto player = adk::MediaPlayer::create("test-app-set-uri");
+    auto player = adk::MediaPlayer::Create("test-app-set-uri");
 
     // Valid URI
     EXPECT_TRUE(player->SetUri(LOCAL_MEDIA_FILE_SHORT));
@@ -110,7 +110,7 @@ TEST_F(MediaPlayerTest, SetUri) {
 }
 
 TEST_F(MediaPlayerTest, Play) {
-    auto player = adk::MediaPlayer::create("test-app-play");
+    auto player = adk::MediaPlayer::Create("test-app-play");
     auto res = adk::MediaPlayer::Failure;
 
     auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
@@ -155,7 +155,7 @@ TEST_F(MediaPlayerTest, Play) {
 }
 
 TEST_F(MediaPlayerTest, Pause) {
-    auto player = adk::MediaPlayer::create("test-app-pause");
+    auto player = adk::MediaPlayer::Create("test-app-pause");
 
     auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
     auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
@@ -179,7 +179,7 @@ TEST_F(MediaPlayerTest, Pause) {
 }
 
 TEST_F(MediaPlayerTest, Stop) {
-    auto player = adk::MediaPlayer::create("test-app-stop");
+    auto player = adk::MediaPlayer::Create("test-app-stop");
 
     // No URI is set
     EXPECT_EQ(adk::MediaPlayer::Success, player->Stop());
@@ -191,7 +191,7 @@ TEST_F(MediaPlayerTest, Stop) {
 }
 
 TEST_F(MediaPlayerTest, GetDuration) {
-    auto player = adk::MediaPlayer::create("test-app-get-duration");
+    auto player = adk::MediaPlayer::Create("test-app-get-duration");
 
     auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
     auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
@@ -218,7 +218,7 @@ TEST_F(MediaPlayerTest, GetDuration) {
 }
 
 TEST_F(MediaPlayerTest, GetPosition) {
-    auto player = adk::MediaPlayer::create("test-app-get-position");
+    auto player = adk::MediaPlayer::Create("test-app-get-position");
 
     auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
     auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
@@ -248,7 +248,7 @@ TEST_F(MediaPlayerTest, GetPosition) {
 }
 
 TEST_F(MediaPlayerTest, Seek) {
-    auto player = adk::MediaPlayer::create("test-app-seek");
+    auto player = adk::MediaPlayer::Create("test-app-seek");
 
     auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
     auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
@@ -286,7 +286,7 @@ TEST_F(MediaPlayerTest, Seek) {
 }
 
 TEST_F(MediaPlayerTest, GetState) {
-    auto player = adk::MediaPlayer::create("test-app-state");
+    auto player = adk::MediaPlayer::Create("test-app-state");
 
     auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
 
@@ -370,7 +370,7 @@ class MPRISTest : public ::testing::Test {
 };
 
 TEST_F(MPRISTest, CreationTest_MPRIS) {
-    auto player = adk::MediaPlayer::create("MPRIS-creation-test");
+    auto player = adk::MediaPlayer::Create("MPRIS-creation-test");
 
     /* Issue the method call and store the respons message in m */
     int r = sd_bus_call_method(bus,
@@ -388,7 +388,7 @@ TEST_F(MPRISTest, CreationTest_MPRIS) {
 }
 
 TEST_F(MPRISTest, PlayTest_MPRIS) {
-    auto player = adk::MediaPlayer::create("MPRIS-play-test");
+    auto player = adk::MediaPlayer::Create("MPRIS-play-test");
 
     auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
     player->SetOnStateChangedCb(onStateChanged);
@@ -416,7 +416,7 @@ TEST_F(MPRISTest, PlayTest_MPRIS) {
 }
 
 TEST_F(MPRISTest, PauseTest_MPRIS) {
-    auto player = adk::MediaPlayer::create("MPRIS-pause-test");
+    auto player = adk::MediaPlayer::Create("MPRIS-pause-test");
 
     auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
     player->SetOnStateChangedCb(onStateChanged);
@@ -463,7 +463,7 @@ TEST_F(MPRISTest, PauseTest_MPRIS) {
 }
 
 TEST_F(MPRISTest, PlayPauseTest_MPRIS) {
-    auto player = adk::MediaPlayer::create("MPRIS-playpause-test");
+    auto player = adk::MediaPlayer::Create("MPRIS-playpause-test");
 
     auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
     player->SetOnStateChangedCb(onStateChanged);
@@ -529,7 +529,7 @@ TEST_F(MPRISTest, PlayPauseTest_MPRIS) {
 }
 
 TEST_F(MPRISTest, StopTest_MPRIS) {
-    auto player = adk::MediaPlayer::create("MPRIS-test-stop");
+    auto player = adk::MediaPlayer::Create("MPRIS-test-stop");
 
     auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
     player->SetOnStateChangedCb(onStateChanged);
@@ -575,7 +575,7 @@ TEST_F(MPRISTest, StopTest_MPRIS) {
 }
 
 TEST_F(MPRISTest, OpenUriTest_MPRIS) {
-    auto player = adk::MediaPlayer::create("MPRIS-openuri-test");
+    auto player = adk::MediaPlayer::Create("MPRIS-openuri-test");
 
     auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
     player->SetOnStateChangedCb(onStateChanged);
@@ -603,7 +603,7 @@ TEST_F(MPRISTest, OpenUriTest_MPRIS) {
 }
 
 TEST_F(MPRISTest, SeekTest_MPRIS) {
-    auto player = adk::MediaPlayer::create("MPRIS-seek-test");
+    auto player = adk::MediaPlayer::Create("MPRIS-seek-test");
 
     auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
     player->SetOnStateChangedCb(onStateChanged);
@@ -667,7 +667,7 @@ TEST_F(MPRISTest, SeekTest_MPRIS) {
 
 TEST_F(MPRISTest, PlaybackStatusTest_MPRIS) {
     int r;
-    auto player = adk::MediaPlayer::create("MPRIS-playbackstatus-test");
+    auto player = adk::MediaPlayer::Create("MPRIS-playbackstatus-test");
 
     auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
     player->SetOnStateChangedCb(onStateChanged);
@@ -733,7 +733,7 @@ TEST_F(MPRISTest, PlaybackStatusTest_MPRIS) {
 }
 
 TEST_F(MPRISTest, PositionTest_MPRIS) {
-    auto player = adk::MediaPlayer::create("MPRIS-position-test");
+    auto player = adk::MediaPlayer::Create("MPRIS-position-test");
 
     int r = sd_bus_call_method(bus,
         "org.mpris.MediaPlayer2.MPRIS-position-test",

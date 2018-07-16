@@ -157,7 +157,7 @@ MediaPlayer::MediaPlayer()
 }
 
 static gboolean MainloopIsRunning(MediaPlayerPrivate *priv) {
-    // Wake up create() now that the mainloop is running
+    // Wake up Create() now that the mainloop is running
     priv->cond.notify_one();
 
     return FALSE;
@@ -417,7 +417,7 @@ error:
     return;
 }
 
-std::unique_ptr<MediaPlayer> MediaPlayer::create(std::string app_name, StreamType type) {
+std::unique_ptr<MediaPlayer> MediaPlayer::Create(std::string app_name, StreamType type) {
     std::unique_ptr<MediaPlayer> player(new MediaPlayer());
 
     // Technically this needs to be called just once, but repeated calls will

@@ -41,7 +41,7 @@ const char *commands_help[] = {"play <URI | ABSPATH>", NULL, NULL,
     NULL, NULL, "seek <hh:mm:ss>", NULL, NULL, NULL};
 
 FrontEnd::FrontEnd()
-    : player_(adk::MediaPlayer::create("mediaplayer-cli")) {
+    : player_(adk::MediaPlayer::Create("mediaplayer-cli")) {
     if (player_ == nullptr) {
         std::cout << "Player Can't be Created" << std::endl;
     }

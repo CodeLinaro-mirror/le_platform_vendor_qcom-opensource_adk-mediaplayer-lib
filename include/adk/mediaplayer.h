@@ -63,7 +63,7 @@ class MediaPlayer {
 
     enum ErrorType { GENERAL };
 
-    static std::unique_ptr<MediaPlayer> create(std::string app_name, StreamType type = Music);
+    static std::unique_ptr<MediaPlayer> Create(std::string app_name, StreamType type = Music);
 
     ~MediaPlayer();
 
