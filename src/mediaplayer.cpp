@@ -341,6 +341,28 @@ static int method_seek(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_e
     return sd_bus_reply_method_return(m, NULL);
 }
 
+static int method_set_position(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
+    MediaPlayer *player = static_cast<MediaPlayer *>(userdata);
+    int64_t t;
+    std::chrono::nanoseconds time;
+    char *track_id;
+
+    int r = sd_bus_message_read(m, "ox", &track_id, &t);
+    if (r < 0) {
+        return r;
+    }
+
+    time = std::chrono::microseconds(t);
+
+    if (time <= player->GetDuration() && time >= std::chrono::nanoseconds(0) && strcmp(track_id, "/org/mpris/MediaPlayer2/Track/0") == 0) {
+        if (player->Seek(time) == MediaPlayer::Failure) {
+            return -1;
+        }
+    }
+
+    return sd_bus_reply_method_return(m, NULL);
+}
+
 static int property_get_playback_status(
     sd_bus *bus G_GNUC_UNUSED,
     const char *path G_GNUC_UNUSED,
@@ -401,6 +423,7 @@ static const sd_bus_vtable mediaplayer_vtable[] = {
     SD_BUS_METHOD("Stop", NULL, NULL, method_stop, 0),
     SD_BUS_METHOD("OpenUri", "s", NULL, method_open_uri, 0),
     SD_BUS_METHOD("Seek", "x", NULL, method_seek, 0),
+    SD_BUS_METHOD("SetPosition", "ox", NULL, method_set_position, 0),
     SD_BUS_PROPERTY("PlaybackStatus", "s", property_get_playback_status, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_PROPERTY("Position", "x", property_get_position, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_VTABLE_END};

@@ -805,6 +805,64 @@ TEST_F(MPRISTest, SeekTest_MPRIS) {
     onNextCalled = false;
 }
 
+TEST_F(MPRISTest, SetPositionTest_MPRIS) {
+    auto player = adk::MediaPlayer::Create("MPRIS-set-position-test");
+
+    auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
+    player->SetOnStateChangedCb(onStateChanged);
+
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
+    player->Play();
+
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onStateChangedCalled);
+    onStateChangedCalled = false;
+
+    EXPECT_EQ(current_state, adk::MediaPlayer::State::Playing);
+
+    // Valid Track id
+    int r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-set-position-test",
+        "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player",
+        "SetPosition",
+        NULL,
+        &m,
+        "ox",
+        "/org/mpris/MediaPlayer2/Track/0",
+        10000000);
+
+    EXPECT_GT(r, 0);
+
+    sd_bus_message_unref(m);
+
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onStateChangedCalled);
+    onStateChangedCalled = false;
+
+    std::chrono::duration<double> position = player->GetPosition();
+    EXPECT_TRUE(position.count() > 9 && position.count() < 11);
+
+    // Invalid Track id
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-set-position-test",
+        "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player",
+        "SetPosition",
+        NULL,
+        &m,
+        "ox",
+        "/org/mpris/MediaPlayer2/TrackList/NoTrack",
+        20000000);
+
+    EXPECT_GT(r, 0);
+
+    sd_bus_message_unref(m);
+
+    position = player->GetPosition();
+    EXPECT_FALSE(position.count() > 19 && position.count() < 21);
+}
+
 TEST_F(MPRISTest, PlaybackStatusTest_MPRIS) {
     int r;
     auto player = adk::MediaPlayer::Create("MPRIS-playbackstatus-test");
