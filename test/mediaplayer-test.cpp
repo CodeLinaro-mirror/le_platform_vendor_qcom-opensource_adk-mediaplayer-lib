@@ -221,11 +221,9 @@ TEST_F(MediaPlayerTest, GetPosition) {
 
     auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
     auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
-    auto onStateChanged = std::bind(std::mem_fn(&MediaPlayerTest::OnStateChanged), this, _1);
 
     player->SetOnErrorCb(onError);
     player->SetOnAsyncDoneCb(onAsyncDone);
-    player->SetOnStateChangedCb(onStateChanged);
 
     // No URI is set
     EXPECT_EQ(0, (player->GetPosition()).count());
@@ -242,12 +240,6 @@ TEST_F(MediaPlayerTest, GetPosition) {
         EXPECT_TRUE(onAsyncDoneCalled);
         onAsyncDoneCalled = false;
     }
-
-    EXPECT_TRUE(WaitForObserver());
-    EXPECT_TRUE(onStateChangedCalled);
-    onStateChangedCalled = false;
-
-    EXPECT_EQ(current_state, adk::MediaPlayer::State::Playing);
 
     std::this_thread::sleep_for(std::chrono::seconds(1));
     std::chrono::duration<double> position = player->GetPosition();
