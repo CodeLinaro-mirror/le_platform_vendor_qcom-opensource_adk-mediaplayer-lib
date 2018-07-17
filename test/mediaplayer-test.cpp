@@ -27,8 +27,8 @@
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+#include <cmath>
 #include <condition_variable>
-#include <cstdint>
 #include <mutex>
 #include <thread>
 
@@ -41,6 +41,8 @@
 #define LOCAL_MEDIA_FILE_SHORT "file:///usr/share/sounds/alsa/Front_Center.wav"
 #define LOCAL_MEDIA_FILE_LONG "file://" DATA_PATH "/audio.ogg"
 #define BAD_LOCAL_MEDIA_FILE "file:///dev/zero"
+
+#define SIZE 88200
 
 using namespace std::placeholders;
 
@@ -321,9 +323,9 @@ TEST_F(MediaPlayerTest, GetState) {
     EXPECT_EQ(adk::MediaPlayer::State::Stopped, player->GetState());
 }
 
-#define SIZE 88200
 TEST_F(MediaPlayerTest, PlayBuffer) {
     auto player = adk::MediaPlayer::Create("test-app-play-buffer");
+
     auto EndOfStream = std::bind(std::mem_fn(&MediaPlayerTest::OnEndOfStream), this);
     player->SetOnEndOfStreamCb(EndOfStream);
 
@@ -331,6 +333,7 @@ TEST_F(MediaPlayerTest, PlayBuffer) {
     long index;
     int i;
     int16_t amp = 0.5 * 32767;
+
     for (i = 0; i < SIZE; i++) {
         buffer[i] = (int16_t)(amp * sin((440.0 * (2 * M_PI) * (double)i) / 44100.0));
     }
@@ -339,26 +342,23 @@ TEST_F(MediaPlayerTest, PlayBuffer) {
         .format =
             "audio/x-raw, channels=(int)1, rate=(int)44100, "
             "format=(string)S16LE, layout=(string)interleaved"};
+
     auto res = player->SetSource(info, [&](size_t size) {
         int samples = size / 2;
 
         if (index < SIZE) {
-#if 0
-            if ((SIZE - index) < samples) {
-                samples = SIZE - index;
-            }
-#else
             samples = MIN(samples, SIZE - index);
-#endif
             player->PushBuffer(buffer + index, samples);
             index += samples;
         } else {
             player->PushEndOfStream();
         }
     });
+
     EXPECT_TRUE(res);
 
     res = player->Play();
+
     EXPECT_TRUE(WaitForObserver());
     EXPECT_TRUE(onEndOfStreamCalled);
     onEndOfStreamCalled = false;
