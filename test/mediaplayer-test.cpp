@@ -414,8 +414,14 @@ TEST_F(MediaPlayerTest, BufferLevel) {
 
 class MPRISTest : public ::testing::Test {
  public:
-    bool WaitForObserver() {
-        cond.wait(lock);
+    bool WaitForObserverSc() {
+        cond_sc.wait(lock_sc);
+
+        return true;
+    }
+
+    bool WaitForObserverAsync() {
+        cond_async.wait(lock_async);
 
         return true;
     }
@@ -424,7 +430,13 @@ class MPRISTest : public ::testing::Test {
         onStateChangedCalled = true;
         current_state = new_state;
 
-        cond.notify_one();
+        cond_sc.notify_one();
+    }
+
+    void OnAsyncDone(void) {
+        onAsyncDoneCalled = true;
+
+        cond_async.notify_one();
     }
 
     void OnNext(void) {
@@ -443,7 +455,7 @@ class MPRISTest : public ::testing::Test {
         return 1;
     }
 
-    bool onStateChangedCalled = false, onPropertiesChanged = false, onNextCalled = false, onPreviousCalled = false;
+    bool onStateChangedCalled = false, onPropertiesChanged = false, onNextCalled = false, onPreviousCalled = false, onAsyncDoneCalled = false;
     adk::MediaPlayer::State current_state;
     sd_bus_message *m = NULL;
     sd_bus *bus;
@@ -451,7 +463,8 @@ class MPRISTest : public ::testing::Test {
 
  protected:
     virtual void SetUp() {
-        lock = std::unique_lock<std::mutex>(mutex);
+        lock_sc = std::unique_lock<std::mutex>(mutex_sc);
+        lock_async = std::unique_lock<std::mutex>(mutex_async);
 
         int r = sd_bus_open_user(&bus);
         if (r < 0) {
@@ -464,9 +477,9 @@ class MPRISTest : public ::testing::Test {
     }
 
  private:
-    std::mutex mutex;
-    std::unique_lock<std::mutex> lock;
-    std::condition_variable cond;
+    std::mutex mutex_sc, mutex_async;
+    std::unique_lock<std::mutex> lock_sc, lock_async;
+    std::condition_variable cond_sc, cond_async;
 };
 
 TEST_F(MPRISTest, CreationTest_MPRIS) {
@@ -548,7 +561,7 @@ TEST_F(MPRISTest, PlayTest_MPRIS) {
 
     EXPECT_GT(r, 0);
 
-    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(WaitForObserverSc());
     EXPECT_TRUE(onStateChangedCalled);
     onStateChangedCalled = false;
 
@@ -578,7 +591,7 @@ TEST_F(MPRISTest, PauseTest_MPRIS) {
 
     sd_bus_message_unref(m);
 
-    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(WaitForObserverSc());
     EXPECT_TRUE(onStateChangedCalled);
     onStateChangedCalled = false;
 
@@ -597,7 +610,7 @@ TEST_F(MPRISTest, PauseTest_MPRIS) {
 
     sd_bus_message_unref(m);
 
-    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(WaitForObserverSc());
     EXPECT_TRUE(onStateChangedCalled);
     onStateChangedCalled = false;
 
@@ -625,7 +638,7 @@ TEST_F(MPRISTest, PlayPauseTest_MPRIS) {
 
     sd_bus_message_unref(m);
 
-    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(WaitForObserverSc());
     EXPECT_TRUE(onStateChangedCalled);
     onStateChangedCalled = false;
 
@@ -644,7 +657,7 @@ TEST_F(MPRISTest, PlayPauseTest_MPRIS) {
 
     sd_bus_message_unref(m);
 
-    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(WaitForObserverSc());
     EXPECT_TRUE(onStateChangedCalled);
     onStateChangedCalled = false;
 
@@ -663,7 +676,7 @@ TEST_F(MPRISTest, PlayPauseTest_MPRIS) {
 
     sd_bus_message_unref(m);
 
-    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(WaitForObserverSc());
     EXPECT_TRUE(onStateChangedCalled);
     onStateChangedCalled = false;
 
@@ -691,7 +704,7 @@ TEST_F(MPRISTest, StopTest_MPRIS) {
 
     sd_bus_message_unref(m);
 
-    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(WaitForObserverSc());
     EXPECT_TRUE(onStateChangedCalled);
     onStateChangedCalled = false;
 
@@ -737,7 +750,7 @@ TEST_F(MPRISTest, OpenUriTest_MPRIS) {
     sd_bus_message_unref(m);
 
     // OpenUri also triggers playback
-    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(WaitForObserverSc());
     EXPECT_TRUE(onStateChangedCalled);
     onStateChangedCalled = false;
 
@@ -748,39 +761,18 @@ TEST_F(MPRISTest, SeekTest_MPRIS) {
     auto player = adk::MediaPlayer::Create("MPRIS-seek-test");
 
     auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
+    auto onAsyncDone = std::bind(std::mem_fn(&MPRISTest::OnAsyncDone), this);
     auto onNext = std::bind(std::mem_fn(&MPRISTest::OnNext), this);
 
     player->SetNextCb(onNext);
+    player->SetOnAsyncDoneCb(onAsyncDone);
     player->SetOnStateChangedCb(onStateChanged);
 
-    int r = sd_bus_call_method(bus,
-        "org.mpris.MediaPlayer2.MPRIS-seek-test",
-        "/org/mpris/MediaPlayer2",
-        "org.mpris.MediaPlayer2.Player",
-        "OpenUri",
-        NULL,
-        &m,
-        "s",
-        LOCAL_MEDIA_FILE_LONG);
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
 
-    EXPECT_GT(r, 0);
+    player->Play();
 
-    sd_bus_message_unref(m);
-
-    r = sd_bus_call_method(bus,
-        "org.mpris.MediaPlayer2.MPRIS-seek-test",
-        "/org/mpris/MediaPlayer2",
-        "org.mpris.MediaPlayer2.Player",
-        "Play",
-        NULL,
-        &m,
-        NULL);
-
-    EXPECT_GT(r, 0);
-
-    sd_bus_message_unref(m);
-
-    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(WaitForObserverSc());
     EXPECT_TRUE(onStateChangedCalled);
     onStateChangedCalled = false;
 
@@ -789,7 +781,7 @@ TEST_F(MPRISTest, SeekTest_MPRIS) {
     std::this_thread::sleep_for(std::chrono::seconds(2));
 
     // when seeked time is within duration
-    r = sd_bus_call_method(bus,
+    int r = sd_bus_call_method(bus,
         "org.mpris.MediaPlayer2.MPRIS-seek-test",
         "/org/mpris/MediaPlayer2",
         "org.mpris.MediaPlayer2.Player",
@@ -797,15 +789,15 @@ TEST_F(MPRISTest, SeekTest_MPRIS) {
         NULL,
         &m,
         "x",
-        10000000);
+        int64_t(10000000));
 
     EXPECT_GT(r, 0);
 
     sd_bus_message_unref(m);
 
-    EXPECT_TRUE(WaitForObserver());
-    EXPECT_TRUE(onStateChangedCalled);
-    onStateChangedCalled = false;
+    EXPECT_TRUE(WaitForObserverAsync());
+    EXPECT_TRUE(onAsyncDoneCalled);
+    onAsyncDoneCalled = false;
 
     std::chrono::duration<double> position = player->GetPosition();
     EXPECT_TRUE(position.count() > 11 && position.count() < 13);
@@ -819,15 +811,15 @@ TEST_F(MPRISTest, SeekTest_MPRIS) {
         NULL,
         &m,
         "x",
-        -20000000);
+        int64_t(-20000000));
 
     EXPECT_GT(r, 0);
 
     sd_bus_message_unref(m);
 
-    EXPECT_TRUE(WaitForObserver());
-    EXPECT_TRUE(onStateChangedCalled);
-    onStateChangedCalled = false;
+    EXPECT_TRUE(WaitForObserverAsync());
+    EXPECT_TRUE(onAsyncDoneCalled);
+    onAsyncDoneCalled = false;
 
     std::this_thread::sleep_for(std::chrono::seconds(2));
 
@@ -843,7 +835,7 @@ TEST_F(MPRISTest, SeekTest_MPRIS) {
         NULL,
         &m,
         "x",
-        2000000000);
+        int64_t(2000000000));
 
     EXPECT_GT(r, 0);
 
@@ -860,9 +852,10 @@ TEST_F(MPRISTest, SetPositionTest_MPRIS) {
     player->SetOnStateChangedCb(onStateChanged);
 
     EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
+
     player->Play();
 
-    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(WaitForObserverSc());
     EXPECT_TRUE(onStateChangedCalled);
     onStateChangedCalled = false;
 
@@ -884,7 +877,7 @@ TEST_F(MPRISTest, SetPositionTest_MPRIS) {
 
     sd_bus_message_unref(m);
 
-    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(WaitForObserverSc());
     EXPECT_TRUE(onStateChangedCalled);
     onStateChangedCalled = false;
 
@@ -931,7 +924,7 @@ TEST_F(MPRISTest, PlaybackStatusTest_MPRIS) {
     auto res = player->Play();
     EXPECT_TRUE(res == adk::MediaPlayer::Success || res == adk::MediaPlayer::Async);
 
-    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(WaitForObserverSc());
     EXPECT_TRUE(onStateChangedCalled);
     onStateChangedCalled = false;
 
