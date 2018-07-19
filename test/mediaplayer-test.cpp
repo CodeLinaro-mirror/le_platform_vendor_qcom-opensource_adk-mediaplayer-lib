@@ -335,7 +335,7 @@ TEST_F(MediaPlayerTest, PlayBuffer) {
     int16_t amp = 0.5 * 32767;
 
     for (i = 0; i < SIZE; i++) {
-        buffer[i] = (int16_t)(amp * sin((440.0 * (2 * 3.1415926535) * (double)i) / 44100.0));
+        buffer[i] = (int16_t)(amp * sin((440.0 * (2 * 3.1415926536) * (double)i) / 44100.0));
     }
 
     adk::MediaPlayer::MediaInfo info = {
@@ -348,7 +348,7 @@ TEST_F(MediaPlayerTest, PlayBuffer) {
 
         if (index < SIZE) {
             samples = MIN(samples, SIZE - index);
-            player->PushBuffer(buffer + index, samples);
+            player->PushBuffer(buffer + index, samples * 2);
             index += samples;
         } else {
             player->PushEndOfStream();
