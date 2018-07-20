@@ -847,7 +847,7 @@ TEST_F(MPRISTest, SetPositionTest_MPRIS) {
         &m,
         "ox",
         "/org/mpris/MediaPlayer2/Track/0",
-        10000000);
+        int64_t(10000000));
 
     EXPECT_GT(r, 0);
 
@@ -870,7 +870,7 @@ TEST_F(MPRISTest, SetPositionTest_MPRIS) {
         &m,
         "ox",
         "/org/mpris/MediaPlayer2/TrackList/NoTrack",
-        20000000);
+        int64_t(20000000));
 
     EXPECT_GT(r, 0);
 
