@@ -675,18 +675,7 @@ TEST_F(MPRISTest, StopTest_MPRIS) {
 
     EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
 
-    int r = sd_bus_call_method(bus,
-        "org.mpris.MediaPlayer2.MPRIS-test-stop",
-        "/org/mpris/MediaPlayer2",
-        "org.mpris.MediaPlayer2.Player",
-        "Play",
-        NULL,
-        &m,
-        NULL);
-
-    EXPECT_GT(r, 0);
-
-    sd_bus_message_unref(m);
+    player->Play();
 
     EXPECT_TRUE(WaitForObserverSc());
     EXPECT_TRUE(onStateChangedCalled);
@@ -694,7 +683,7 @@ TEST_F(MPRISTest, StopTest_MPRIS) {
 
     EXPECT_EQ(current_state, adk::MediaPlayer::State::Playing);
 
-    r = sd_bus_call_method(bus,
+    int r = sd_bus_call_method(bus,
         "org.mpris.MediaPlayer2.MPRIS-test-stop",
         "/org/mpris/MediaPlayer2",
         "org.mpris.MediaPlayer2.Player",
@@ -707,8 +696,11 @@ TEST_F(MPRISTest, StopTest_MPRIS) {
 
     sd_bus_message_unref(m);
 
-    EXPECT_TRUE(onStateChangedCalled);
-    onStateChangedCalled = false;
+    if (current_state != adk::MediaPlayer::State::Stopped) {
+        EXPECT_TRUE(WaitForObserverSc());
+        EXPECT_TRUE(onStateChangedCalled);
+        onStateChangedCalled = false;
+    }
 
     EXPECT_EQ(current_state, adk::MediaPlayer::State::Stopped);
 }
