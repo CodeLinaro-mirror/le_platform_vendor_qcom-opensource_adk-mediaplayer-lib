@@ -665,6 +665,13 @@ bool MediaPlayer::PushEndOfStream() {
     return GstFlowReturnToMediaPlayerResult(ret);
 }
 
+size_t MediaPlayer::GetBufferLevel() {
+    if (!priv_->appsrc)
+        return 0;
+    else
+        return gst_app_src_get_current_level_bytes(priv_->appsrc);
+}
+
 bool MediaPlayer::Next() {
     if (priv_->onNext) {
         priv_->onNext();

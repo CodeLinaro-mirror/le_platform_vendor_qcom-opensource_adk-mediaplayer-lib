@@ -82,6 +82,7 @@ class MediaPlayer {
 
     bool PushBuffer(void *data, size_t size);
     bool PushEndOfStream();
+    size_t GetBufferLevel();
 
     std::chrono::nanoseconds GetDuration();
     std::chrono::nanoseconds GetPosition();

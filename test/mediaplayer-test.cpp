@@ -368,6 +368,50 @@ TEST_F(MediaPlayerTest, PlayBuffer) {
     }
 }
 
+TEST_F(MediaPlayerTest, BufferLevel) {
+    auto player = adk::MediaPlayer::Create("test-app-buffer-level");
+
+    auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+    player->SetOnAsyncDoneCb(onAsyncDone);
+
+    int16_t buffer[SIZE];
+    long index;
+    int i;
+    int16_t amp = 0.5 * 32767;
+
+    for (i = 0; i < SIZE; i++) {
+        buffer[i] = (int16_t)(amp * sin((440.0 * (2 * 3.1415926536) * (double)i) / 44100.0));
+    }
+
+    adk::MediaPlayer::MediaInfo info = {
+        .format =
+            "audio/x-raw, channels=(int)1, rate=(int)44100, "
+            "format=(string)S16LE, layout=(string)interleaved"};
+
+    auto res = player->SetSource(info, [&](size_t size) {
+        int samples = size / 2;
+
+        if (index < SIZE) {
+            samples = MIN(samples, SIZE - index);
+            player->PushBuffer(buffer + index, samples * 2);
+            index += samples;
+        } else {
+            player->PushEndOfStream();
+        }
+    });
+
+    EXPECT_TRUE(res);
+
+    res = player->Pause();
+
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onAsyncDoneCalled);
+    onAsyncDoneCalled = false;
+
+    player->PushBuffer(buffer, 10000);
+    EXPECT_EQ(player->GetBufferLevel(), 10000);
+}
+
 class MPRISTest : public ::testing::Test {
  public:
     bool WaitForObserver() {
