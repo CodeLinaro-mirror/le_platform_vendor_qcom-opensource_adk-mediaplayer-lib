@@ -897,12 +897,13 @@ TEST_F(MPRISTest, PlaybackStatusTest_MPRIS) {
 
     EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
 
-    auto res = player->Play();
-    EXPECT_TRUE(res == adk::MediaPlayer::Success || res == adk::MediaPlayer::Async);
+    player->Play();
 
     EXPECT_TRUE(WaitForObserverSc());
     EXPECT_TRUE(onStateChangedCalled);
     onStateChangedCalled = false;
+
+    EXPECT_EQ(current_state, adk::MediaPlayer::State::Playing);
 
     for (;;) {
         r = sd_bus_process(bus, NULL);
