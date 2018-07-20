@@ -951,36 +951,22 @@ TEST_F(MPRISTest, PlaybackStatusTest_MPRIS) {
 TEST_F(MPRISTest, PositionTest_MPRIS) {
     auto player = adk::MediaPlayer::Create("MPRIS-position-test");
 
-    int r = sd_bus_call_method(bus,
-        "org.mpris.MediaPlayer2.MPRIS-position-test",
-        "/org/mpris/MediaPlayer2",
-        "org.mpris.MediaPlayer2.Player",
-        "OpenUri",
-        NULL,
-        &m,
-        "s",
-        LOCAL_MEDIA_FILE_LONG);
+    auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
+    player->SetOnStateChangedCb(onStateChanged);
 
-    EXPECT_GT(r, 0);
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
 
-    sd_bus_message_unref(m);
+    player->Play();
 
-    r = sd_bus_call_method(bus,
-        "org.mpris.MediaPlayer2.MPRIS-position-test",
-        "/org/mpris/MediaPlayer2",
-        "org.mpris.MediaPlayer2.Player",
-        "Play",
-        NULL,
-        &m,
-        NULL);
+    EXPECT_TRUE(WaitForObserverSc());
+    EXPECT_TRUE(onStateChangedCalled);
+    onStateChangedCalled = false;
 
-    EXPECT_GT(r, 0);
-
-    sd_bus_message_unref(m);
+    EXPECT_EQ(current_state, adk::MediaPlayer::State::Playing);
 
     std::this_thread::sleep_for(std::chrono::seconds(2));
 
-    r = sd_bus_call_method(bus,
+    int r = sd_bus_call_method(bus,
         "org.mpris.MediaPlayer2.MPRIS-position-test",
         "/org/mpris/MediaPlayer2",
         "org.freedesktop.DBus.Properties",
