@@ -326,8 +326,8 @@ TEST_F(MediaPlayerTest, GetState) {
 TEST_F(MediaPlayerTest, PlayBuffer) {
     auto player = adk::MediaPlayer::Create("test-app-play-buffer");
 
-    auto EndOfStream = std::bind(std::mem_fn(&MediaPlayerTest::OnEndOfStream), this);
-    player->SetOnEndOfStreamCb(EndOfStream);
+    auto endOfStream = std::bind(std::mem_fn(&MediaPlayerTest::OnEndOfStream), this);
+    player->SetOnEndOfStreamCb(endOfStream);
 
     int16_t buffer[SIZE];
     long index;
@@ -343,25 +343,29 @@ TEST_F(MediaPlayerTest, PlayBuffer) {
             "audio/x-raw, channels=(int)1, rate=(int)44100, "
             "format=(string)S16LE, layout=(string)interleaved"};
 
-    auto res = player->SetSource(info, [&](size_t size) {
-        int samples = size / 2;
+    // Run the test 3 times
+    auto rep = 3;
+    while (rep--) {
+        auto res = player->SetSource(info, [&](size_t size) {
+            int samples = size / 2;
 
-        if (index < SIZE) {
-            samples = MIN(samples, SIZE - index);
-            player->PushBuffer(buffer + index, samples * 2);
-            index += samples;
-        } else {
-            player->PushEndOfStream();
-        }
-    });
+            if (index < SIZE) {
+                samples = MIN(samples, SIZE - index);
+                player->PushBuffer(buffer + index, samples * 2);
+                index += samples;
+            } else {
+                player->PushEndOfStream();
+            }
+        });
 
-    EXPECT_TRUE(res);
+        EXPECT_TRUE(res);
 
-    res = player->Play();
+        res = player->Play();
 
-    EXPECT_TRUE(WaitForObserver());
-    EXPECT_TRUE(onEndOfStreamCalled);
-    onEndOfStreamCalled = false;
+        EXPECT_TRUE(WaitForObserver());
+        EXPECT_TRUE(onEndOfStreamCalled);
+        onEndOfStreamCalled = false;
+    }
 }
 
 class MPRISTest : public ::testing::Test {

@@ -576,6 +576,12 @@ MediaPlayer::~MediaPlayer() {
     g_source_destroy(priv_->source);
     g_source_unref(priv_->source);
 
+    if (priv_->caps)
+        gst_caps_unref(priv_->caps);
+
+    if (priv_->appsrc)
+        gst_object_unref(priv_->appsrc);
+
     if (priv_->pipeline) {
         gst_element_set_state(GST_ELEMENT(priv_->pipeline), GST_STATE_NULL);
         gst_object_unref(GST_OBJECT(priv_->pipeline));
@@ -595,10 +601,11 @@ static void source_setup(GstElement *pipeline G_GNUC_UNUSED, GstElement *source,
     GstAppSrcCallbacks appSrcCbs;
 
     /* Configure appsrc with caps */
-    priv->appsrc = GST_APP_SRC(source);
+    if (priv->appsrc)
+        gst_object_unref(priv->appsrc);
+    priv->appsrc = GST_APP_SRC(gst_object_ref(source));
+
     gst_app_src_set_caps(priv->appsrc, priv->caps);
-    gst_caps_unref(priv->caps);
-    priv->caps = NULL;
 
     /* Set up Callbacks */
     appSrcCbs.need_data = cb_need_data;
