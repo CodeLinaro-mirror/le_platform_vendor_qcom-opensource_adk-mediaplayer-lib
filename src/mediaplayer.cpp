@@ -33,6 +33,7 @@
 #include <glib-unix.h>
 #include <systemd/sd-bus.h>
 #include <condition_variable>
+#include <iterator>
 #include <mutex>
 #include <thread>
 
@@ -55,6 +56,9 @@ struct MediaPlayerPrivate {
     sd_bus_slot *slot;
     sd_bus *d_bus;
     GSource *source;
+
+    std::map<MediaPlayer::Tag, std::string> metadata;
+    GstTagList *tags;
 
     std::function<void(MediaPlayer::ErrorType error_type, std::string error_msg, std::string debug_msg)> onError;
     std::function<void(void)> onAsyncDone;
@@ -148,6 +152,11 @@ static gboolean BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *msg, gpointer
                     }
                 }
             }
+            break;
+        }
+
+        case GST_MESSAGE_TAG: {
+            gst_message_parse_tag(msg, &priv->tags);
             break;
         }
 
@@ -522,6 +531,37 @@ static bool GstFlowReturnToMediaPlayerResult(GstFlowReturn ret) {
     return res;
 }
 
+static void FillMetadata(const GstTagList *list, const gchar *tag, gpointer user_data) {
+    auto priv = (MediaPlayerPrivate *)user_data;
+    int num = gst_tag_list_get_tag_size(list, tag);
+
+    for (int i = 0; i < num; i++) {
+        const GValue *val;
+
+        val = gst_tag_list_get_value_index(list, tag, i);
+
+        if ((strcmp(tag, "album") == 0) && G_VALUE_HOLDS_STRING(val))
+            priv->metadata[MediaPlayer::Tag::Album] = g_value_get_string(val);
+
+        if ((strcmp(tag, "artist") == 0) && G_VALUE_HOLDS_STRING(val))
+            priv->metadata[MediaPlayer::Tag::Artist] = g_value_get_string(val);
+
+        if ((strcmp(tag, "bitrate") == 0) && G_VALUE_HOLDS_UINT(val)) {
+            uint64_t bitrate = g_value_get_uint(val);
+            priv->metadata[MediaPlayer::Tag::AudioBitrate] = std::to_string(bitrate);
+        }
+
+        if ((strcmp(tag, "genre") == 0) && G_VALUE_HOLDS_STRING(val))
+            priv->metadata[MediaPlayer::Tag::Genre] = g_value_get_string(val);
+
+        if ((strcmp(tag, "title") == 0) && G_VALUE_HOLDS_STRING(val))
+            priv->metadata[MediaPlayer::Tag::Title] = g_value_get_string(val);
+
+        if ((strcmp(tag, "location") == 0) && G_VALUE_HOLDS_STRING(val))
+            priv->metadata[MediaPlayer::Tag::Url] = g_value_get_string(val);
+    }
+}
+
 std::unique_ptr<MediaPlayer> MediaPlayer::Create(std::string app_name, StreamType type) {
     std::unique_ptr<MediaPlayer> player(new MediaPlayer());
 
@@ -612,6 +652,16 @@ static void source_setup(GstElement *pipeline G_GNUC_UNUSED, GstElement *source,
     gst_app_src_set_callbacks(priv->appsrc, &appSrcCbs, priv, NULL);
 }
 
+static void ClearMetadata(MediaPlayerPrivate *priv) {
+    if (!priv->metadata.empty())
+        priv->metadata.clear();
+
+    if (priv->tags)
+        gst_tag_list_unref(priv->tags);
+
+    priv->tags = NULL;
+}
+
 bool MediaPlayer::SetSource(std::string uri) {
     if (isSetSourceBufferFeedDone_) {
         return false;
@@ -623,6 +673,7 @@ bool MediaPlayer::SetSource(std::string uri) {
 
     if (ret == GST_STATE_CHANGE_SUCCESS) {
         g_object_set(priv_->pipeline, "uri", uri.c_str(), NULL);
+        ClearMetadata(priv_.get());
         return true;
     }
 
@@ -644,6 +695,7 @@ bool MediaPlayer::SetSource(MediaInfo info, std::function<void(size_t size)> app
 
     auto ret = gst_element_set_state(GST_ELEMENT(priv_->pipeline), GST_STATE_READY);
     if (ret == GST_STATE_CHANGE_SUCCESS) {
+        ClearMetadata(priv_.get());
         return true;
     }
 
@@ -708,6 +760,7 @@ MediaPlayer::Result MediaPlayer::Stop() {
     auto ret = gst_element_set_state(GST_ELEMENT(priv_->pipeline), GST_STATE_NULL);
 
     StateChanged(priv_.get(), MediaPlayer::State::Stopped);
+    ClearMetadata(priv_.get());
 
     auto res = GstToMediaPlayerResult(ret);
 
@@ -752,6 +805,16 @@ MediaPlayer::State MediaPlayer::GetState() {
     gst_element_get_state(GST_ELEMENT(priv_->pipeline), &current_state, NULL, GST_CLOCK_TIME_NONE);
 
     return StateToEnum(current_state);
+}
+
+std::map<MediaPlayer::Tag, std::string> MediaPlayer::GetMetadata() {
+    if (priv_->metadata.empty() && priv_->tags) {
+        gst_tag_list_foreach(priv_->tags, FillMetadata, priv_.get());
+
+        priv_->metadata[MediaPlayer::Tag::Duration] = std::to_string(GetDuration().count());
+    }
+
+    return priv_->metadata;
 }
 
 void MediaPlayer::SetOnErrorCb(std::function<void(ErrorType error_type, std::string error_msg, std::string debug_msg)> onErrorCb) {

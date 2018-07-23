@@ -412,6 +412,33 @@ TEST_F(MediaPlayerTest, BufferLevel) {
     EXPECT_EQ(player->GetBufferLevel(), 10000);
 }
 
+TEST_F(MediaPlayerTest, GetMetadata) {
+    auto player = adk::MediaPlayer::Create("test-app-get-metadata");
+
+    auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
+    auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+
+    player->SetOnErrorCb(onError);
+    player->SetOnAsyncDoneCb(onAsyncDone);
+
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
+    auto res = player->Play();
+    if (res == adk::MediaPlayer::Async) {
+        EXPECT_TRUE(WaitForObserver());
+        EXPECT_TRUE(onAsyncDoneCalled);
+        onAsyncDoneCalled = false;
+    }
+
+    std::map<adk::MediaPlayer::Tag, std::string> metadata = player->GetMetadata();
+
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Album], "Dummy-Album");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Artist], "Dummy-Artist");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::AudioBitrate], "80000");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Duration], "139319727891");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Genre], "Rock,Jazz");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Title], "Dummy-Title");
+}
+
 class MPRISTest : public ::testing::Test {
  public:
     bool WaitForObserverSc() {

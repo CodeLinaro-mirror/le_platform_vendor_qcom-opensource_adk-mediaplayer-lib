@@ -32,6 +32,7 @@
 
 #include <chrono>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 
@@ -87,6 +88,17 @@ class MediaPlayer {
         Playing,
         Paused,
         Stopped
+    };
+
+    /** The tags used in metadata. */
+    enum class Tag {
+        Duration,
+        Album,
+        Artist,
+        AudioBitrate,
+        Genre,
+        Title,
+        Url
     };
 
     /** The error type for error callbacks. Not currently useful, but might be
@@ -162,6 +174,14 @@ class MediaPlayer {
 
     /** Retrieves the current playback state. */
     State GetState();
+
+    /** Retrieves metadata for the current media in the form of an std::map,
+     * where the key is a ::Tag and value is a string.
+     *
+     * \note Metadata will not be available immediately after a call to
+     * SetSource(). It will be available once the playback state is paused or
+     * playing. */
+    std::map<Tag, std::string> GetMetadata();
 
     /** Sets the callback to be called when an error occurs. */
     void SetOnErrorCb(std::function<void(ErrorType error_type, std::string error_msg, std::string debug_msg)> onErrorCb);
