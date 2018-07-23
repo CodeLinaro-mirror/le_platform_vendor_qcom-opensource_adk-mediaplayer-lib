@@ -192,6 +192,9 @@ class MediaPlayer {
     void SetOnAsyncDoneCb(std::function<void(void)> onAsyncDoneCb);
     /** Sets the callback to be called when the playback state changes. */
     void SetOnStateChangedCb(std::function<void(State new_state)> onStateChangedCb);
+    /** Sets the callback to be called when stream metadata changes. Current
+     * metadata can be retrieved via GetMetadata(). */
+    void SetOnMetadataChangedCb(std::function<void(void)> onMetadataChangedCb);
     /** Sets the callback to be called when the next track is requested. This
      * may occur either by a call to Next(), or by some interaction from some
      * other system component (for example, as the result of a button press. */

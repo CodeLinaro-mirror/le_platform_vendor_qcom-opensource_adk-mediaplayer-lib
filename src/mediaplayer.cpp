@@ -64,6 +64,7 @@ struct MediaPlayerPrivate {
     std::function<void(void)> onAsyncDone;
     std::function<void(void)> onEndOfStream;
     std::function<void(MediaPlayer::State new_state)> onStateChanged;
+    std::function<void(void)> onMetadataChanged;
     std::function<void(size_t size)> needData;
     std::function<void(void)> onNext;
     std::function<void(void)> onPrevious;
@@ -82,6 +83,12 @@ static MediaPlayer::State StateToEnum(GstState state) {
 
         default:
             return MediaPlayer::State::Stopped;
+    }
+}
+
+static void MetadataChanged(MediaPlayerPrivate *priv) {
+    if (priv->onMetadataChanged) {
+        priv->onMetadataChanged();
     }
 }
 
@@ -157,6 +164,7 @@ static gboolean BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *msg, gpointer
 
         case GST_MESSAGE_TAG: {
             gst_message_parse_tag(msg, &priv->tags);
+            MetadataChanged(priv);
             break;
         }
 
@@ -831,6 +839,10 @@ void MediaPlayer::SetOnEndOfStreamCb(std::function<void(void)> onEndOfStreamCb) 
 
 void MediaPlayer::SetOnStateChangedCb(std::function<void(State new_state)> onStateChangedCb) {
     priv_->onStateChanged = onStateChangedCb;
+}
+
+void MediaPlayer::SetOnMetadataChangedCb(std::function<void(void)> onMetadataChangedCb) {
+    priv_->onMetadataChanged = onMetadataChangedCb;
 }
 
 void MediaPlayer::SetNextCb(std::function<void(void)> onNextCb) {

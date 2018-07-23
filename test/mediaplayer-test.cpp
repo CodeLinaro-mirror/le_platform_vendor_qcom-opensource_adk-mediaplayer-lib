@@ -77,7 +77,11 @@ class MediaPlayerTest : public ::testing::Test {
         cond.notify_one();
     }
 
-    bool onErrorCalled = false, onAsyncDoneCalled = false, onEndOfStreamCalled = false, onStateChangedCalled = false;
+    void OnMetadataChanged(void) {
+        onMetadataChangedCalled = true;
+    }
+
+    bool onErrorCalled = false, onAsyncDoneCalled = false, onEndOfStreamCalled = false, onStateChangedCalled = false, onMetadataChangedCalled = false;
     adk::MediaPlayer::State current_state;
 
  protected:
@@ -417,9 +421,11 @@ TEST_F(MediaPlayerTest, GetMetadata) {
 
     auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
     auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+    auto onMetadataChanged = std::bind(std::mem_fn(&MediaPlayerTest::OnMetadataChanged), this);
 
     player->SetOnErrorCb(onError);
     player->SetOnAsyncDoneCb(onAsyncDone);
+    player->SetOnMetadataChangedCb(onMetadataChanged);
 
     EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
     auto res = player->Play();
@@ -428,6 +434,9 @@ TEST_F(MediaPlayerTest, GetMetadata) {
         EXPECT_TRUE(onAsyncDoneCalled);
         onAsyncDoneCalled = false;
     }
+
+    EXPECT_TRUE(onMetadataChangedCalled);
+    onMetadataChangedCalled = false;
 
     std::map<adk::MediaPlayer::Tag, std::string> metadata = player->GetMetadata();
 
