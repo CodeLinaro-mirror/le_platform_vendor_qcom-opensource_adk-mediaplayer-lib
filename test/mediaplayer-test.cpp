@@ -448,6 +448,63 @@ TEST_F(MediaPlayerTest, GetMetadata) {
     EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Title], "Dummy-Title");
 }
 
+TEST_F(MediaPlayerTest, SetMetadata) {
+    auto player = adk::MediaPlayer::Create("test-app-set-metadata");
+
+    auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
+    auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+    auto onMetadataChanged = std::bind(std::mem_fn(&MediaPlayerTest::OnMetadataChanged), this);
+
+    player->SetOnErrorCb(onError);
+    player->SetOnAsyncDoneCb(onAsyncDone);
+    player->SetOnMetadataChangedCb(onMetadataChanged);
+
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
+    auto res = player->Play();
+    if (res == adk::MediaPlayer::Async) {
+        EXPECT_TRUE(WaitForObserver());
+        EXPECT_TRUE(onAsyncDoneCalled);
+        onAsyncDoneCalled = false;
+    }
+
+    std::map<adk::MediaPlayer::Tag, std::string> m;
+
+    m[adk::MediaPlayer::Tag::Album] = "This Isn't Magic";
+    m[adk::MediaPlayer::Tag::Artist] = "Murphy";
+    m[adk::MediaPlayer::Tag::Genre] = "Jazz";
+
+    player->SetMetadata(m);
+
+    EXPECT_TRUE(onMetadataChangedCalled);
+    onMetadataChangedCalled = false;
+
+    std::map<adk::MediaPlayer::Tag, std::string> metadata = player->GetMetadata();
+
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Album], "This Isn't Magic");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Artist], "Murphy");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Genre], "Jazz");
+
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
+    res = player->Play();
+    if (res == adk::MediaPlayer::Async) {
+        EXPECT_TRUE(WaitForObserver());
+        EXPECT_TRUE(onAsyncDoneCalled);
+        onAsyncDoneCalled = false;
+    }
+
+    EXPECT_TRUE(onMetadataChangedCalled);
+    onMetadataChangedCalled = false;
+
+    metadata = player->GetMetadata();
+
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Album], "Dummy-Album");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Artist], "Dummy-Artist");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::AudioBitrate], "80000");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Duration], "139319727891");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Genre], "Rock,Jazz");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Title], "Dummy-Title");
+}
+
 class MPRISTest : public ::testing::Test {
  public:
     bool WaitForObserverSc() {

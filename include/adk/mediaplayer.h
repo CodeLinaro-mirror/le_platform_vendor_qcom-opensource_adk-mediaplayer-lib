@@ -183,6 +183,15 @@ class MediaPlayer {
      * playing. */
     std::map<Tag, std::string> GetMetadata();
 
+    /** Explicitly provide metadata for the stream. This is useful, for
+     * example, when the application is the source of media data.
+     *
+     * Previously stored metadata will be lost once this API is used.
+     *
+     * The metadata parameter is an std::map where keys are ::Tag and values
+     * are corresponding strings. */
+    void SetMetadata(std::map<Tag, std::string> metadata);
+
     /** Sets the callback to be called when an error occurs. */
     void SetOnErrorCb(std::function<void(ErrorType error_type, std::string error_msg, std::string debug_msg)> onErrorCb);
     /** Sets the callback to be called when the end of the current stream is reached. */

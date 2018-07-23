@@ -825,6 +825,14 @@ std::map<MediaPlayer::Tag, std::string> MediaPlayer::GetMetadata() {
     return priv_->metadata;
 }
 
+void MediaPlayer::SetMetadata(std::map<Tag, std::string> m) {
+    priv_->metadata = m;
+
+    MetadataChanged(priv_.get());
+
+    return;
+}
+
 void MediaPlayer::SetOnErrorCb(std::function<void(ErrorType error_type, std::string error_msg, std::string debug_msg)> onErrorCb) {
     priv_->onError = onErrorCb;
 }
