@@ -36,6 +36,7 @@
 
 #include <adk/mediaplayer.h>
 #include <systemd/sd-bus.h>
+#include <vector>
 #include "gtest/gtest.h"
 
 #define LOCAL_MEDIA_FILE_SHORT "file:///usr/share/sounds/alsa/Front_Center.wav"
@@ -1086,4 +1087,172 @@ TEST_F(MPRISTest, PositionTest_MPRIS) {
     std::chrono::duration<double> position = std::chrono::microseconds(p);
 
     EXPECT_TRUE(position.count() > 1 && position.count() < 3);
+}
+
+TEST_F(MPRISTest, MetadataTest_MPRIS) {
+    int r;
+    auto player = adk::MediaPlayer::Create("MPRIS-metadata-test");
+
+    auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
+    player->SetOnStateChangedCb(onStateChanged);
+
+    std::string rule;
+    rule = "type='signal',";
+    rule += "sender='org.mpris.MediaPlayer2.MPRIS-metadata-test',";
+    rule += "interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'";
+
+    int ret = sd_bus_add_match(bus, NULL, rule.c_str(), properties_changed_cb, this);
+    EXPECT_GT(ret, 0);
+
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
+
+    player->Play();
+
+    EXPECT_TRUE(WaitForObserverSc());
+    EXPECT_TRUE(onStateChangedCalled);
+    onStateChangedCalled = false;
+
+    EXPECT_EQ(current_state, adk::MediaPlayer::State::Playing);
+
+    for (;;) {
+        r = sd_bus_process(bus, NULL);
+        if ((r < 0) || (r > 0 && onPropertiesChanged == true))
+            break;
+
+        if (r > 0)
+            continue;
+
+        r = sd_bus_wait(bus, (uint64_t)-1);
+        if (r < 0)
+            break;
+    }
+
+    EXPECT_TRUE(onPropertiesChanged);
+    onPropertiesChanged = false;
+
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-metadata-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "Metadata");
+
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "a{sv}");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_enter_container(m, SD_BUS_TYPE_ARRAY, "{sv}");
+    EXPECT_GT(r, 0);
+
+    int n = 0;
+    const char *tag, *value;
+
+    for (;;) {
+        r = sd_bus_message_skip(m, "{sv}");
+
+        if (r == 0)
+            break;
+        n++;
+    }
+
+    r = sd_bus_message_rewind(m, 0);
+    EXPECT_GT(r, 0);
+
+    while (n > 0) {
+        r = sd_bus_message_enter_container(m, SD_BUS_TYPE_DICT_ENTRY, "sv");
+        EXPECT_GT(r, 0);
+
+        r = sd_bus_message_read_basic(m, 's', &tag);
+        EXPECT_GT(r, 0);
+
+        if (strcmp(tag, "mpris:trackid") == 0 || strcmp(tag, "xesam:album") == 0 || strcmp(tag, "xesam:title") == 0 || strcmp(tag, "xesam:url") == 0) {
+            r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "s");
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_read_basic(m, 's', &value);
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_exit_container(m);
+            EXPECT_GT(r, 0);
+
+            if (strcmp(tag, "mpris:trackid") == 0) {
+                EXPECT_EQ(strcmp(value, "/org/mpris/MediaPlayer2/Track/0"), 0);
+            } else if (strcmp(tag, "xesam:album") == 0) {
+                EXPECT_EQ(strcmp(value, "Dummy-Album"), 0);
+            } else if (strcmp(tag, "xesam:title") == 0) {
+                EXPECT_EQ(strcmp(value, "Dummy-Title"), 0);
+            } else if (strcmp(tag, "xesam:url") == 0) {
+                EXPECT_EQ(strcmp(value, DATA_PATH), 0);
+            }
+        } else if (strcmp(tag, "mpris:length") == 0 || strcmp(tag, "xesam:audioBPM") == 0) {
+            uint64_t tmp;
+
+            r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "t");
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_read(m, "t", &tmp);
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_exit_container(m);
+            EXPECT_GT(r, 0);
+
+            if (strcmp(tag, "mpris:length") == 0) {
+                EXPECT_EQ(tmp, (uint64_t)139319727891);
+            } else if (strcmp(tag, "xesam:audioBPM") == 0) {
+                EXPECT_EQ(tmp, 80000);
+            }
+        } else if (strcmp(tag, "xesam:artist") == 0 || strcmp(tag, "xesam:genre") == 0) {
+            int size = 0;
+            std::vector<std::string> list;
+
+            r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "as");
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_enter_container(m, SD_BUS_TYPE_ARRAY, "s");
+            EXPECT_GT(r, 0);
+
+            for (;;) {
+                r = sd_bus_message_skip(m, "s");
+
+                if (r == 0)
+                    break;
+                size++;
+            }
+
+            r = sd_bus_message_rewind(m, 0);
+            EXPECT_GT(r, 0);
+
+            while (size > 0) {
+                r = sd_bus_message_read_basic(m, 's', &value);
+                EXPECT_GT(r, 0);
+
+                list.push_back(value);
+
+                size--;
+            }
+
+            r = sd_bus_message_exit_container(m);
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_exit_container(m);
+            EXPECT_GT(r, 0);
+
+            if (strcmp(tag, "xesam:artist") == 0) {
+                EXPECT_EQ(list[0], "Dummy-Artist");
+            } else if (strcmp(tag, "xesam:genre") == 0) {
+                EXPECT_EQ(list[0], "Rock");
+                EXPECT_EQ(list[1], "Jazz");
+            }
+        }
+
+        r = sd_bus_message_exit_container(m);
+        EXPECT_GT(r, 0);
+
+        n--;
+    }
 }

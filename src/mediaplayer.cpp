@@ -35,6 +35,7 @@
 #include <condition_variable>
 #include <iterator>
 #include <mutex>
+#include <sstream>
 #include <thread>
 
 #include <adk/mediaplayer.h>
@@ -90,6 +91,9 @@ static void MetadataChanged(MediaPlayerPrivate *priv) {
     if (priv->onMetadataChanged) {
         priv->onMetadataChanged();
     }
+
+    sd_bus_emit_properties_changed(priv->d_bus, "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player", "Metadata", NULL);
 }
 
 static void StateChanged(MediaPlayerPrivate *priv, MediaPlayer::State state) {
@@ -424,6 +428,154 @@ static int property_get_position(
     return sd_bus_message_append(reply, "x", position.count());
 }
 
+static int property_get_metadata(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    MediaPlayer *player = static_cast<MediaPlayer *>(userdata);
+    const char *tag, *value;
+
+    std::map<MediaPlayer::Tag, std::string> m = player->GetMetadata();
+
+    int r = sd_bus_message_open_container(reply, SD_BUS_TYPE_ARRAY, "{sv}");
+    if (r < 0)
+        return r;
+
+    for (auto it : m) {
+        switch (it.first) {
+            case MediaPlayer::Tag::Duration:
+                tag = "mpris:length";
+                break;
+
+            case MediaPlayer::Tag::Album:
+                tag = "xesam:album";
+                break;
+
+            case MediaPlayer::Tag::Artist:
+                tag = "xesam:artist";
+                break;
+
+            case MediaPlayer::Tag::AudioBitrate:
+                tag = "xesam:audioBPM";
+                break;
+
+            case MediaPlayer::Tag::Genre:
+                tag = "xesam:genre";
+                break;
+
+            case MediaPlayer::Tag::Title:
+                tag = "xesam:title";
+                break;
+
+            case MediaPlayer::Tag::Url:
+                tag = "xesam:url";
+                break;
+
+            default:
+                break;
+        }
+
+        r = sd_bus_message_open_container(reply, SD_BUS_TYPE_DICT_ENTRY, "sv");
+        if (r < 0)
+            return r;
+
+        r = sd_bus_message_append_basic(reply, 's', tag);
+        if (r < 0)
+            return r;
+
+        value = it.second.c_str();
+
+        if (strcmp(tag, "xesam:album") == 0 || strcmp(tag, "xesam:title") == 0 || strcmp(tag, "xesam:url") == 0) {
+            r = sd_bus_message_open_container(reply, SD_BUS_TYPE_VARIANT, "s");
+            if (r < 0)
+                return r;
+
+            r = sd_bus_message_append_basic(reply, 's', value);
+            if (r < 0)
+                return r;
+
+            r = sd_bus_message_close_container(reply);
+            if (r < 0)
+                return r;
+        } else if (strcmp(tag, "mpris:length") == 0 || strcmp(tag, "xesam:audioBPM") == 0) {
+            uint64_t tmp;
+
+            sscanf(value, "%lu", &tmp);
+
+            r = sd_bus_message_open_container(reply, SD_BUS_TYPE_VARIANT, "t");
+            if (r < 0)
+                return r;
+
+            r = sd_bus_message_append(reply, "t", tmp);
+            if (r < 0)
+                return r;
+
+            r = sd_bus_message_close_container(reply);
+            if (r < 0)
+                return r;
+        } else if (strcmp(tag, "xesam:artist") == 0 || strcmp(tag, "xesam:genre") == 0) {
+            std::istringstream ss(value);
+            std::string tmp;
+
+            r = sd_bus_message_open_container(reply, SD_BUS_TYPE_VARIANT, "as");
+            if (r < 0)
+                return r;
+
+            r = sd_bus_message_open_container(reply, SD_BUS_TYPE_ARRAY, "s");
+            if (r < 0)
+                return r;
+
+            while (std::getline(ss, tmp, ',')) {
+                r = sd_bus_message_append_basic(reply, 's', tmp.c_str());
+                if (r < 0)
+                    return r;
+            }
+
+            r = sd_bus_message_close_container(reply);
+            if (r < 0)
+                return r;
+
+            r = sd_bus_message_close_container(reply);
+            if (r < 0)
+                return r;
+        }
+
+        r = sd_bus_message_close_container(reply);
+        if (r < 0)
+            return r;
+    }
+
+    r = sd_bus_message_open_container(reply, SD_BUS_TYPE_DICT_ENTRY, "sv");
+    if (r < 0)
+        return r;
+
+    r = sd_bus_message_append_basic(reply, 's', "mpris:trackid");
+    if (r < 0)
+        return r;
+
+    r = sd_bus_message_open_container(reply, SD_BUS_TYPE_VARIANT, "s");
+    if (r < 0)
+        return r;
+
+    r = sd_bus_message_append_basic(reply, 's', "/org/mpris/MediaPlayer2/Track/0");
+    if (r < 0)
+        return r;
+
+    r = sd_bus_message_close_container(reply);
+    if (r < 0)
+        return r;
+
+    r = sd_bus_message_close_container(reply);
+    if (r < 0)
+        return r;
+
+    return sd_bus_message_close_container(reply);
+}
+
 // The vtable of our little object, implements the org.mpris.MediaPlayer2 interface
 static const sd_bus_vtable root_mediaplayer_vtable[] = {
     SD_BUS_VTABLE_START(0),
@@ -443,6 +595,7 @@ static const sd_bus_vtable mediaplayer_vtable[] = {
     SD_BUS_METHOD("SetPosition", "ox", NULL, method_set_position, 0),
     SD_BUS_PROPERTY("PlaybackStatus", "s", property_get_playback_status, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_PROPERTY("Position", "x", property_get_position, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("Metadata", "a{sv}", property_get_metadata, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_VTABLE_END};
 
 static void DBusInit(std::string app_name, std::shared_ptr<MediaPlayerPrivate> priv, std::unique_ptr<MediaPlayer> &player) {
