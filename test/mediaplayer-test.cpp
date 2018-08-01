@@ -29,6 +29,7 @@
 
 #include <cmath>
 #include <condition_variable>
+#include <fstream>
 #include <mutex>
 #include <thread>
 
@@ -42,6 +43,7 @@
 #define LOCAL_MEDIA_FILE_SHORT "file:///usr/share/sounds/alsa/Front_Center.wav"
 #define LOCAL_MEDIA_FILE_LONG "file://" DATA_PATH "/audio.ogg"
 #define BAD_LOCAL_MEDIA_FILE "file:///dev/zero"
+#define ALBUM_ART DATA_PATH "/image.png"
 
 #define SIZE 88200
 
@@ -447,6 +449,74 @@ TEST_F(MediaPlayerTest, GetMetadata) {
     EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Duration], "139319727891");
     EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Genre], "Rock,Jazz");
     EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Title], "Dummy-Title");
+}
+
+TEST_F(MediaPlayerTest, AlbumArt) {
+    auto player = adk::MediaPlayer::Create("test-app-album-art");
+
+    auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
+    auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+    auto onMetadataChanged = std::bind(std::mem_fn(&MediaPlayerTest::OnMetadataChanged), this);
+
+    player->SetOnErrorCb(onError);
+    player->SetOnAsyncDoneCb(onAsyncDone);
+    player->SetOnMetadataChangedCb(onMetadataChanged);
+
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
+    auto res = player->Play();
+    if (res == adk::MediaPlayer::Async) {
+        EXPECT_TRUE(WaitForObserver());
+        EXPECT_TRUE(onAsyncDoneCalled);
+        onAsyncDoneCalled = false;
+    }
+
+    EXPECT_TRUE(onMetadataChangedCalled);
+    onMetadataChangedCalled = false;
+
+    std::map<adk::MediaPlayer::Tag, std::string> metadata = player->GetMetadata();
+
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::AlbumArt], "/tmp/album_art.png");
+
+    std::ifstream file1("/tmp/album_art.png", std::ifstream::in);
+    std::ifstream file2(ALBUM_ART, std::ifstream::in);
+
+    file1.seekg(0, file1.end);
+    long size1 = file1.tellg();
+    file1.seekg(0);
+
+    file2.seekg(0, file2.end);
+    long size2 = file2.tellg();
+    file2.seekg(0);
+
+    EXPECT_EQ(size1, size2);
+
+    char *buffer1 = new char[size1];
+    char *buffer2 = new char[size2];
+
+    file1.read(buffer1, size1);
+    file2.read(buffer2, size2);
+
+    EXPECT_EQ(memcmp(buffer1, buffer2, size1), 0);
+
+    // release dynamically-allocated memory
+    delete[] buffer1;
+    delete[] buffer2;
+
+    file1.close();
+    file2.close();
+
+    std::map<adk::MediaPlayer::Tag, std::string> m;
+
+    m[adk::MediaPlayer::Tag::AlbumArt] = ALBUM_ART;
+
+    player->SetMetadata(m);
+
+    EXPECT_TRUE(onMetadataChangedCalled);
+    onMetadataChangedCalled = false;
+
+    metadata = player->GetMetadata();
+
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::AlbumArt], ALBUM_ART);
 }
 
 TEST_F(MediaPlayerTest, SetMetadata) {

@@ -33,12 +33,15 @@
 #include <glib-unix.h>
 #include <systemd/sd-bus.h>
 #include <condition_variable>
+#include <fstream>
 #include <iterator>
 #include <mutex>
 #include <sstream>
 #include <thread>
 
 #include <adk/mediaplayer.h>
+
+#define TMP_PATH "/tmp"
 
 namespace adk {
 
@@ -476,7 +479,8 @@ static int property_get_metadata(
                 break;
 
             default:
-                break;
+                /* Unknown tag, we just skip it */
+                continue;
         }
 
         r = sd_bus_message_open_container(reply, SD_BUS_TYPE_DICT_ENTRY, "sv");
@@ -698,6 +702,9 @@ static void FillMetadata(const GstTagList *list, const gchar *tag, gpointer user
 
     for (int i = 0; i < num; i++) {
         const GValue *val;
+        GstSample *sample;
+        GstBuffer *buf;
+        GstMapInfo map;
 
         val = gst_tag_list_get_value_index(list, tag, i);
 
@@ -720,6 +727,27 @@ static void FillMetadata(const GstTagList *list, const gchar *tag, gpointer user
 
         if ((strcmp(tag, "location") == 0) && G_VALUE_HOLDS_STRING(val))
             priv->metadata[MediaPlayer::Tag::Url] = g_value_get_string(val);
+
+        if ((strcmp(tag, "image") == 0) && GST_VALUE_HOLDS_SAMPLE(val)) {
+            sample = gst_value_get_sample(val);
+            buf = gst_sample_get_buffer(sample);
+            gst_buffer_map(buf, &map, GST_MAP_READ);
+
+            GstCaps *caps = gst_sample_get_caps(sample);
+
+            std::string str = gst_structure_get_name(gst_caps_get_structure(caps, 0));
+            // Here expectation is that data in GstSample is always of type "image/xx"
+            std::string format = str.substr(str.find("/") + 1);
+
+            if (!format.empty()) {
+                std::ofstream file(TMP_PATH "/album_art." + format, std::ofstream::out);
+                file.write((char *)map.data, map.size);
+            }
+
+            gst_buffer_unmap(buf, &map);
+
+            priv->metadata[MediaPlayer::Tag::AlbumArt] = TMP_PATH "/album_art." + format;
+        }
     }
 }
 

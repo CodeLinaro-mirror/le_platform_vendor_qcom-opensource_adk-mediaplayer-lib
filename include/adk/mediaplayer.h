@@ -92,10 +92,11 @@ class MediaPlayer {
 
     /** The tags used in metadata. */
     enum class Tag {
-        Duration,
         Album,
+        AlbumArt,
         Artist,
         AudioBitrate,
+        Duration,
         Genre,
         Title,
         Url
