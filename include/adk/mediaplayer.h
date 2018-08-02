@@ -35,17 +35,44 @@
 #include <memory>
 #include <string>
 
+/** \mainpage
+ *
+ * \section intro Introduction
+ *
+ * The ADK MediaPlayer Library provides a simple interface for the playback of
+ * streams on the ADK platform. Mechanisms are provided for playing from a URL
+ * (which can be a local file, or a network resource), as well as for
+ * application developers to provide buffers with raw or encoded data.
+ *
+ * The library hides away details of specific codec implementations and
+ * underlying devices. The most optimal output for the current system scenario
+ * is automatically selected.
+ *
+ * In addition to this, integration with other system components for features
+ * such as metadata display, media controls (next/previous/play/pause) etc. are
+ * also automatically taken care of.
+ */
+
 namespace adk {
+/** \cond */
 typedef struct MediaPlayerPrivate MediaPlayerPrivate;
+/** \endccond */
 
 class MediaPlayer {
  public:
+    /** The return status of a possibly asynchronous operation. */
     enum Result {
+        /**< The operation succeeded. */
         Success,
+        /**< The operation failed. */
         Failure,
+        /**< The operation will complete asynchronously, and the status will be
+         * known via the async done callback (see SetOnAsyncDoneCb()) or error
+         * callback (seet SetOnErrorCb()). */
         Async
     };
 
+    /** The type of media being played back */
     enum StreamType {
         Music,
         Cue,
@@ -55,46 +82,104 @@ class MediaPlayer {
         Call
     };
 
+    /** The current state of the media player */
     enum class State {
         Playing,
         Paused,
         Stopped
     };
 
+    /** The error type for error callbacks. Not currently useful, but might be
+     * used in the future. */
     enum ErrorType { GENERAL };
 
+    /** Create a MediaPlayer instance. The given application name must be
+     * unique across the system. The stream type is used by system policy to
+     * determine behaviour (for example, it may be that only one music stream
+     * can be playing at a time. */
     static std::unique_ptr<MediaPlayer> Create(std::string app_name, StreamType type = Music);
 
+    /** Media information used when the media source is application provided
+     * buffers. MediaInfo::format can be set to `ANY` if the media type is not
+     * a raw format, and the specific format is not known before-hand.
+     *
+     * \warning The format is currently just the string representation of
+     * [GStreamer capabilities](https://gstreamer.freedesktop.org/data/doc/gstreamer/head/gstreamer/html/GstCaps.html)
+     * which leaks internal implementation details, and this will be change in
+     * the future.
+     *
+     * */
     struct MediaInfo {
         std::string format;
     };
 
     ~MediaPlayer();
 
+    /** Sets the source of media to the given URI. This must be a valid URI,
+     * such as `file:///path/to/a/file` or `https://some.media/on/the/web`.
+     * This function can be called multiple times to change the current URI. */
     bool SetSource(std::string uri);
+    /** Sets the source of media to be application provided buffers. Data can
+     * be provided using PushBuffer() when the need data callback is called.
+     *
+     * \note While PushBuffer() may be called independently from the need data
+     * callback, it _must not_ be called before the first callback occurs.
+     *
+     * \note A given MediaPlayer instance can not be used to play URIs once it
+     * this function is called.
+     */
     bool SetSource(MediaInfo info, std::function<void(size_t size)> needDataCb);
 
+    /** Requests that the next track be played. Note that this will just
+     * trigger a callback (see SetNextCb()) as the library does not implement
+     * support for playlists. */
     bool Next();
+    /** Requests that the previous track be played. Note that this will just
+     * trigger a callback (see SetPreviousCb()) as the library does not
+     * implement support for playlists. */
     bool Previous();
+    /** Starts playback. */
     Result Play();
+    /** Pauses playback. */
     Result Pause();
+    /** Stops playback. */
     Result Stop();
 
+    /** Pushes a buffer when the source is the application. */
     bool PushBuffer(void *data, size_t size);
+    /** Notifies the player that the stream has ended. */
     bool PushEndOfStream();
+    /** Reports the amount of data currently buffered. */
     size_t GetBufferLevel();
 
+    /** Provides the duration of the current media, in nanoseconds. */
     std::chrono::nanoseconds GetDuration();
+    /** Provides the position of the current media, in nanoseconds. */
     std::chrono::nanoseconds GetPosition();
+    /** Seeks to the given absolute position in the current media, in
+     * nanoseconds. */
     Result Seek(std::chrono::nanoseconds position);
 
+    /** Retrieves the current playback state. */
     State GetState();
 
+    /** Sets the callback to be called when an error occurs. */
     void SetOnErrorCb(std::function<void(ErrorType error_type, std::string error_msg, std::string debug_msg)> onErrorCb);
+    /** Sets the callback to be called when the end of the current stream is reached. */
     void SetOnEndOfStreamCb(std::function<void(void)> onEndOfStreamCb);
+    /** Sets the callback to be called when an asynchronous operation is
+     * successfully completed. */
     void SetOnAsyncDoneCb(std::function<void(void)> onAsyncDoneCb);
+    /** Sets the callback to be called when the playback state changes. */
     void SetOnStateChangedCb(std::function<void(State new_state)> onStateChangedCb);
+    /** Sets the callback to be called when the next track is requested. This
+     * may occur either by a call to Next(), or by some interaction from some
+     * other system component (for example, as the result of a button press. */
     void SetNextCb(std::function<void(void)> onNextCb);
+    /** Sets the callback to be called when the previous track is requested.
+     * This may occur either by a call to Next(), or by some interaction from
+     * some other system component (for example, as the result of a button
+     * press. */
     void SetPreviousCb(std::function<void(void)> onPreviousCb);
 
  private:
