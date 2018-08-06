@@ -1318,6 +1318,17 @@ TEST_F(MPRISTest, MetadataTest_MPRIS) {
                 EXPECT_EQ(list[0], "Rock");
                 EXPECT_EQ(list[1], "Jazz");
             }
+        } else if (strcmp(tag, "mpris:artUrl") == 0) {
+            r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "s");
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_read_basic(m, 's', &value);
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_exit_container(m);
+            EXPECT_GT(r, 0);
+
+            EXPECT_EQ(strcmp(value, "/tmp/cover_art.png"), 0);
         }
 
         r = sd_bus_message_exit_container(m);

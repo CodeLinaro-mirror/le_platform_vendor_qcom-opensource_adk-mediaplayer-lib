@@ -450,6 +450,10 @@ static int property_get_metadata(
 
     for (auto it : m) {
         switch (it.first) {
+            case MediaPlayer::Tag::CoverArt:
+                tag = "mpris:artUrl";
+                break;
+
             case MediaPlayer::Tag::Duration:
                 tag = "mpris:length";
                 break;
@@ -493,7 +497,7 @@ static int property_get_metadata(
 
         value = it.second.c_str();
 
-        if (strcmp(tag, "xesam:album") == 0 || strcmp(tag, "xesam:title") == 0 || strcmp(tag, "xesam:url") == 0) {
+        if (strcmp(tag, "xesam:album") == 0 || strcmp(tag, "xesam:title") == 0 || strcmp(tag, "xesam:url") == 0 || strcmp(tag, "mpris:artUrl") == 0) {
             r = sd_bus_message_open_container(reply, SD_BUS_TYPE_VARIANT, "s");
             if (r < 0)
                 return r;
