@@ -839,7 +839,8 @@ static void source_setup(GstElement *pipeline G_GNUC_UNUSED, GstElement *source,
         gst_object_unref(priv->appsrc);
     priv->appsrc = GST_APP_SRC(gst_object_ref(source));
 
-    gst_app_src_set_caps(priv->appsrc, priv->caps);
+    if (priv->caps)
+        gst_app_src_set_caps(priv->appsrc, priv->caps);
 
     /* Set up Callbacks */
     appSrcCbs.need_data = cb_need_data;
@@ -875,9 +876,11 @@ bool MediaPlayer::SetSource(std::string uri) {
 }
 
 bool MediaPlayer::SetSource(MediaInfo info, std::function<void(size_t size)> appsrcNeedDataCb) {
-    priv_->caps = gst_caps_from_string(info.format.c_str());
-    if (!priv_->caps)
-        return false;
+    if (!info.format.empty()) {
+        priv_->caps = gst_caps_from_string(info.format.c_str());
+        if (!priv_->caps)
+            return false;
+    }
 
     priv_->needData = appsrcNeedDataCb;
 
@@ -894,6 +897,13 @@ bool MediaPlayer::SetSource(MediaInfo info, std::function<void(size_t size)> app
     }
 
     return false;
+}
+
+bool MediaPlayer::SetSource(std::function<void(size_t size)> needDataCb) {
+    MediaInfo unknown_media_format;
+    unknown_media_format.format.clear();
+
+    return SetSource(unknown_media_format, needDataCb);
 }
 
 bool MediaPlayer::PushBuffer(void *data, size_t size) {

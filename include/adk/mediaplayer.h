@@ -113,8 +113,7 @@ class MediaPlayer {
     static std::unique_ptr<MediaPlayer> Create(std::string app_name, StreamType type = Music);
 
     /** Media information used when the media source is application provided
-     * buffers. MediaInfo::format can be set to `ANY` if the media type is not
-     * a raw format, and the specific format is not known before-hand.
+     * buffers.
      *
      * \warning The format is currently just the string representation of
      * [GStreamer capabilities](https://gstreamer.freedesktop.org/data/doc/gstreamer/head/gstreamer/html/GstCaps.html)
@@ -142,6 +141,11 @@ class MediaPlayer {
      * this function is called.
      */
     bool SetSource(MediaInfo info, std::function<void(size_t size)> needDataCb);
+
+    /** This version of SetSource() can be used when the media format to be
+     *  provided is not know before hand. Note that this will not work for
+     *  uncompressed data, where there is no way to automatically detect the format. */
+    bool SetSource(std::function<void(size_t size)> needDataCb);
 
     /** Requests that the next track be played. Note that this will just
      * trigger a callback (see SetNextCb()) as the library does not implement
