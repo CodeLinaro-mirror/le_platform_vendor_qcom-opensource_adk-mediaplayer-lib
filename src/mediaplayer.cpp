@@ -49,6 +49,7 @@ struct MediaPlayerPrivate {
     GstPipeline *pipeline;
     GstAppSrc *appsrc;
     GstCaps *caps;
+    bool set_source_buffer_ = false;
 
     std::thread thread;
     std::mutex mutex;
@@ -183,7 +184,7 @@ static gboolean BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *msg, gpointer
 }
 
 MediaPlayer::MediaPlayer()
-    : priv_(new MediaPlayerPrivate()), isSetSourceBufferFeedDone_(false) {
+    : priv_(new MediaPlayerPrivate()) {
 }
 
 static gboolean MainloopIsRunning(MediaPlayerPrivate *priv) {
@@ -856,7 +857,7 @@ static void ClearMetadata(MediaPlayerPrivate *priv) {
 }
 
 bool MediaPlayer::SetSource(std::string uri) {
-    if (isSetSourceBufferFeedDone_) {
+    if (priv_->set_source_buffer_) {
         return false;
     }
     if (!gst_uri_is_valid(uri.c_str()))
@@ -883,7 +884,7 @@ bool MediaPlayer::SetSource(MediaInfo info, std::function<void(size_t size)> app
     /* set appsrc to playbin */
     g_object_set(priv_->pipeline, "uri", "appsrc://", NULL);
 
-    isSetSourceBufferFeedDone_ = true;
+    priv_->set_source_buffer_ = true;
     g_signal_connect(priv_->pipeline, "source-setup", G_CALLBACK(source_setup), priv_.get());
 
     auto ret = gst_element_set_state(GST_ELEMENT(priv_->pipeline), GST_STATE_READY);

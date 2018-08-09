@@ -219,7 +219,6 @@ class MediaPlayer {
     MediaPlayer();
 
     std::shared_ptr<MediaPlayerPrivate> priv_;
-    bool isSetSourceBufferFeedDone_;
 };
 }  // namespace adk
 
