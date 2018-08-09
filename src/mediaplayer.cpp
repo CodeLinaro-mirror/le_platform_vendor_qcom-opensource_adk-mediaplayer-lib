@@ -740,13 +740,13 @@ static void FillMetadata(const GstTagList *list, const gchar *tag, gpointer user
             std::string format = str.substr(str.find("/") + 1);
 
             if (!format.empty()) {
-                std::ofstream file(TMP_PATH "/album_art." + format, std::ofstream::out);
+                std::ofstream file(TMP_PATH "/cover_art." + format, std::ofstream::out);
                 file.write((char *)map.data, map.size);
             }
 
             gst_buffer_unmap(buf, &map);
 
-            priv->metadata[MediaPlayer::Tag::AlbumArt] = TMP_PATH "/album_art." + format;
+            priv->metadata[MediaPlayer::Tag::CoverArt] = TMP_PATH "/cover_art." + format;
         }
     }
 }

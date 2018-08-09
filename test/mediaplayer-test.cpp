@@ -43,7 +43,7 @@
 #define LOCAL_MEDIA_FILE_SHORT "file:///usr/share/sounds/alsa/Front_Center.wav"
 #define LOCAL_MEDIA_FILE_LONG "file://" DATA_PATH "/audio.ogg"
 #define BAD_LOCAL_MEDIA_FILE "file:///dev/zero"
-#define ALBUM_ART DATA_PATH "/image.png"
+#define COVER_ART DATA_PATH "/image.png"
 
 #define SIZE 88200
 
@@ -451,7 +451,7 @@ TEST_F(MediaPlayerTest, GetMetadata) {
     EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Title], "Dummy-Title");
 }
 
-TEST_F(MediaPlayerTest, AlbumArt) {
+TEST_F(MediaPlayerTest, CoverArt) {
     auto player = adk::MediaPlayer::Create("test-app-album-art");
 
     auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
@@ -475,10 +475,10 @@ TEST_F(MediaPlayerTest, AlbumArt) {
 
     std::map<adk::MediaPlayer::Tag, std::string> metadata = player->GetMetadata();
 
-    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::AlbumArt], "/tmp/album_art.png");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::CoverArt], "/tmp/cover_art.png");
 
-    std::ifstream file1("/tmp/album_art.png", std::ifstream::in);
-    std::ifstream file2(ALBUM_ART, std::ifstream::in);
+    std::ifstream file1("/tmp/cover_art.png", std::ifstream::in);
+    std::ifstream file2(COVER_ART, std::ifstream::in);
 
     file1.seekg(0, file1.end);
     long size1 = file1.tellg();
@@ -507,7 +507,7 @@ TEST_F(MediaPlayerTest, AlbumArt) {
 
     std::map<adk::MediaPlayer::Tag, std::string> m;
 
-    m[adk::MediaPlayer::Tag::AlbumArt] = ALBUM_ART;
+    m[adk::MediaPlayer::Tag::CoverArt] = COVER_ART;
 
     player->SetMetadata(m);
 
@@ -516,7 +516,7 @@ TEST_F(MediaPlayerTest, AlbumArt) {
 
     metadata = player->GetMetadata();
 
-    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::AlbumArt], ALBUM_ART);
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::CoverArt], COVER_ART);
 }
 
 TEST_F(MediaPlayerTest, SetMetadata) {
