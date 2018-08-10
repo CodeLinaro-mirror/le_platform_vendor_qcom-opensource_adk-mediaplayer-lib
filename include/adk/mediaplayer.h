@@ -104,7 +104,11 @@ class MediaPlayer {
 
     /** The error type for error callbacks. Not currently useful, but might be
      * used in the future. */
-    enum ErrorType { GENERAL };
+    enum ErrorType {
+        GENERAL,
+        STREAM,
+        IPC
+    };
 
     /** Create a MediaPlayer instance. The given application name must be
      * unique across the system. The stream type is used by system policy to
@@ -197,6 +201,18 @@ class MediaPlayer {
      * are corresponding strings. */
     void SetMetadata(std::map<Tag, std::string> metadata);
 
+    /** Gets Mute status of player */
+    bool GetMute();
+
+    /** Sets the Mute status of player */
+    bool SetMute(bool value);
+
+    /** Gets Volume status of player */
+    double GetVolume();
+
+    /** Sets the desired volume to player between 0 to 1 */
+    bool SetVolume(double value);
+
     /** Sets the callback to be called when an error occurs. */
     void SetOnErrorCb(std::function<void(ErrorType error_type, std::string error_msg, std::string debug_msg)> onErrorCb);
     /** Sets the callback to be called when the end of the current stream is reached. */
@@ -225,6 +241,10 @@ class MediaPlayer {
      * (if buffering_percent < 100) or resume playback (if
      * buffering_percent >= 100). */
     void SetBufferingCb(std::function<void(unsigned int buffering_percent)> onBufferingCb);
+    /** Sets the callback to be called when the Mute status is updated. */
+    void SetOnMuteUpdatedCb(std::function<void(bool mute_state)> onMuteUpdatedCb);
+    /** Sets the callback to be called when the Volume status is updated. */
+    void SetOnVolumeUpdatedCb(std::function<void(double volume)> onVolumeUpdatedCb);
 
  private:
     MediaPlayer();
