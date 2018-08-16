@@ -889,20 +889,19 @@ bool MediaPlayer::SetSource(MediaInfo info, std::function<void(size_t size)> app
             return false;
     }
 
+    priv_->set_source_buffer_ = true;
     priv_->needData = appsrcNeedDataCb;
+
+    auto ret = gst_element_set_state(GST_ELEMENT(priv_->pipeline), GST_STATE_READY);
+    if (ret != GST_STATE_CHANGE_SUCCESS)
+        return false;
+
+    ClearMetadata(priv_.get());
 
     /* set appsrc to playbin */
     g_object_set(priv_->pipeline, "uri", "appsrc://", NULL);
 
-    priv_->set_source_buffer_ = true;
-
-    auto ret = gst_element_set_state(GST_ELEMENT(priv_->pipeline), GST_STATE_READY);
-    if (ret == GST_STATE_CHANGE_SUCCESS) {
-        ClearMetadata(priv_.get());
-        return true;
-    }
-
-    return false;
+    return true;
 }
 
 bool MediaPlayer::SetSource(std::function<void(size_t size)> needDataCb) {
