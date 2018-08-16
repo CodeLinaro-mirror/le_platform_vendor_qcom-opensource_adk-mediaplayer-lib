@@ -337,7 +337,6 @@ TEST_F(MediaPlayerTest, PlayBuffer) {
     player->SetOnEndOfStreamCb(endOfStream);
 
     int16_t buffer[SIZE];
-    long index;
     int i;
     int16_t amp = 0.5 * 32767;
 
@@ -353,6 +352,7 @@ TEST_F(MediaPlayerTest, PlayBuffer) {
     // Run the test 3 times
     auto rep = 3;
     while (rep--) {
+        auto index = 0;
         auto res = player->SetSource(info, [&](size_t size) {
             int samples = size / 2;
 
