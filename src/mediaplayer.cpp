@@ -842,6 +842,8 @@ static void source_setup(GstElement *pipeline G_GNUC_UNUSED, GstElement *source,
     if (priv->caps)
         gst_app_src_set_caps(priv->appsrc, priv->caps);
 
+    g_object_set(priv->appsrc, "format", GST_FORMAT_TIME, NULL);
+
     /* Set up Callbacks */
     appSrcCbs.need_data = cb_need_data;
     gst_app_src_set_callbacks(priv->appsrc, &appSrcCbs, priv, NULL);
