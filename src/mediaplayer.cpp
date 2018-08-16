@@ -756,6 +756,35 @@ static void FillMetadata(const GstTagList *list, const gchar *tag, gpointer user
     }
 }
 
+static void cb_need_data(GstAppSrc *src G_GNUC_UNUSED, guint size, gpointer user_data) {
+    auto priv = static_cast<MediaPlayerPrivate *>(user_data);
+
+    if (priv->needData)
+        priv->needData(size);
+}
+
+static void source_setup(GstElement *pipeline G_GNUC_UNUSED, GstElement *source, gpointer user_data) {
+    auto priv = static_cast<MediaPlayerPrivate *>(user_data);
+    GstAppSrcCallbacks appSrcCbs;
+
+    if (!priv->set_source_buffer_)
+        return;
+
+    /* Configure appsrc with caps */
+    if (priv->appsrc)
+        gst_object_unref(priv->appsrc);
+    priv->appsrc = GST_APP_SRC(gst_object_ref(source));
+
+    if (priv->caps)
+        gst_app_src_set_caps(priv->appsrc, priv->caps);
+
+    g_object_set(G_OBJECT(priv->appsrc), "format", GST_FORMAT_TIME, NULL);
+
+    /* Set up Callbacks */
+    appSrcCbs.need_data = cb_need_data;
+    gst_app_src_set_callbacks(priv->appsrc, &appSrcCbs, priv, NULL);
+}
+
 std::unique_ptr<MediaPlayer> MediaPlayer::Create(std::string app_name, StreamType type) {
     std::unique_ptr<MediaPlayer> player(new MediaPlayer());
 
@@ -768,6 +797,8 @@ std::unique_ptr<MediaPlayer> MediaPlayer::Create(std::string app_name, StreamTyp
     player->priv_->pipeline = GST_PIPELINE(gst_element_factory_make("playbin", "player"));
 
     auto *pulse_sink = gst_element_factory_make("pulsesink", "audiosink");
+
+    g_signal_connect(player->priv_->pipeline, "source-setup", G_CALLBACK(source_setup), player->priv_.get());
 
     auto *props = gst_structure_new("property",
         "media.role", G_TYPE_STRING, enum_to_string(type),
@@ -822,33 +853,6 @@ MediaPlayer::~MediaPlayer() {
     }
 }
 
-static void cb_need_data(GstAppSrc *src G_GNUC_UNUSED, guint size, gpointer user_data) {
-    auto priv = static_cast<MediaPlayerPrivate *>(user_data);
-
-    if (priv->needData) {
-        priv->needData(size);
-    }
-}
-
-static void source_setup(GstElement *pipeline G_GNUC_UNUSED, GstElement *source, gpointer user_data) {
-    auto priv = static_cast<MediaPlayerPrivate *>(user_data);
-    GstAppSrcCallbacks appSrcCbs;
-
-    /* Configure appsrc with caps */
-    if (priv->appsrc)
-        gst_object_unref(priv->appsrc);
-    priv->appsrc = GST_APP_SRC(gst_object_ref(source));
-
-    if (priv->caps)
-        gst_app_src_set_caps(priv->appsrc, priv->caps);
-
-    g_object_set(priv->appsrc, "format", GST_FORMAT_TIME, NULL);
-
-    /* Set up Callbacks */
-    appSrcCbs.need_data = cb_need_data;
-    gst_app_src_set_callbacks(priv->appsrc, &appSrcCbs, priv, NULL);
-}
-
 static void ClearMetadata(MediaPlayerPrivate *priv) {
     if (!priv->metadata.empty())
         priv->metadata.clear();
@@ -863,6 +867,7 @@ bool MediaPlayer::SetSource(std::string uri) {
     if (priv_->set_source_buffer_) {
         return false;
     }
+
     if (!gst_uri_is_valid(uri.c_str()))
         return false;
 
@@ -890,7 +895,6 @@ bool MediaPlayer::SetSource(MediaInfo info, std::function<void(size_t size)> app
     g_object_set(priv_->pipeline, "uri", "appsrc://", NULL);
 
     priv_->set_source_buffer_ = true;
-    g_signal_connect(priv_->pipeline, "source-setup", G_CALLBACK(source_setup), priv_.get());
 
     auto ret = gst_element_set_state(GST_ELEMENT(priv_->pipeline), GST_STATE_READY);
     if (ret == GST_STATE_CHANGE_SUCCESS) {
