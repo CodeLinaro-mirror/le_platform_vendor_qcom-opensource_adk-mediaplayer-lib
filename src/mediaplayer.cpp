@@ -680,21 +680,21 @@ static MediaPlayer::Result GstToMediaPlayerResult(GstStateChangeReturn ret) {
     return res;
 }
 
-static bool GstFlowReturnToMediaPlayerResult(GstFlowReturn ret) {
-    auto res = MediaPlayer::Failure;
+static bool GstFlowReturnToBool(GstFlowReturn ret) {
+    auto res = false;
 
     switch (ret) {
         case GST_FLOW_CUSTOM_SUCCESS_2:
         case GST_FLOW_CUSTOM_SUCCESS_1:
         case GST_FLOW_CUSTOM_SUCCESS:
         case GST_FLOW_OK:
-            res = MediaPlayer::Success;
+            res = true;
             break;
 
         case GST_FLOW_ERROR:
         case GST_FLOW_NOT_SUPPORTED:
         default:
-            res = MediaPlayer::Failure;
+            res = false;
             break;
     }
 
@@ -914,13 +914,13 @@ bool MediaPlayer::PushBuffer(void *data, size_t size) {
 
     auto ret = gst_app_src_push_buffer(GST_APP_SRC(priv_->appsrc), gst_buffer);
 
-    return GstFlowReturnToMediaPlayerResult(ret);
+    return GstFlowReturnToBool(ret);
 }
 
 bool MediaPlayer::PushEndOfStream() {
     auto ret = gst_app_src_end_of_stream(GST_APP_SRC(priv_->appsrc));
 
-    return GstFlowReturnToMediaPlayerResult(ret);
+    return GstFlowReturnToBool(ret);
 }
 
 size_t MediaPlayer::GetBufferLevel() {
