@@ -353,14 +353,20 @@ TEST_F(MediaPlayerTest, PlayBuffer) {
     auto rep = 3;
     while (rep--) {
         auto index = 0;
+        auto end = false;
+
         auto res = player->SetSource(info, [&](size_t size) {
             int samples = size / 2;
+
+            // We expect to not get the need data callback once we hit end-of-stream
+            EXPECT_FALSE(end);
 
             if (index < SIZE) {
                 samples = MIN(samples, SIZE - index);
                 EXPECT_TRUE(player->PushBuffer(buffer + index, samples * 2));
                 index += samples;
             } else {
+                end = true;
                 EXPECT_TRUE(player->PushEndOfStream());
             }
         });
