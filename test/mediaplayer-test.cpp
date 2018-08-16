@@ -358,10 +358,10 @@ TEST_F(MediaPlayerTest, PlayBuffer) {
 
             if (index < SIZE) {
                 samples = MIN(samples, SIZE - index);
-                player->PushBuffer(buffer + index, samples * 2);
+                EXPECT_TRUE(player->PushBuffer(buffer + index, samples * 2));
                 index += samples;
             } else {
-                player->PushEndOfStream();
+                EXPECT_TRUE(player->PushEndOfStream());
             }
         });
 
