@@ -218,6 +218,13 @@ class MediaPlayer {
      * some other system component (for example, as the result of a button
      * press. */
     void SetPreviousCb(std::function<void(void)> onPreviousCb);
+    /** Sets the callback to be called when the pipeline is buffering.
+     * This may occur when the application is streaming content and the
+     * pipeline dosent have enough data for smooth playback. When this
+     * callback is received, the application should either pause playback
+     * (if buffering_percent < 100) or resume playback (if
+     * buffering_percent >= 100). */
+    void SetBufferingCb(std::function<void(unsigned int buffering_percent)> onBufferingCb);
 
  private:
     MediaPlayer();

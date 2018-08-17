@@ -73,6 +73,7 @@ struct MediaPlayerPrivate {
     std::function<void(size_t size)> needData;
     std::function<void(void)> onNext;
     std::function<void(void)> onPrevious;
+    std::function<void(unsigned int buffering_percent)> onBuffering;
 };
 
 static MediaPlayer::State StateToEnum(GstState state) {
@@ -173,6 +174,14 @@ static gboolean BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *msg, gpointer
         case GST_MESSAGE_TAG: {
             gst_message_parse_tag(msg, &priv->tags);
             MetadataChanged(priv);
+            break;
+        }
+
+        case GST_MESSAGE_BUFFERING: {
+            gint buffering_percent = 0;
+            gst_message_parse_buffering(msg, &buffering_percent);
+            if (priv->onBuffering)
+                priv->onBuffering(buffering_percent);
             break;
         }
 
@@ -1060,6 +1069,10 @@ void MediaPlayer::SetNextCb(std::function<void(void)> onNextCb) {
 
 void MediaPlayer::SetPreviousCb(std::function<void(void)> onPreviousCb) {
     priv_->onPrevious = onPreviousCb;
+}
+
+void MediaPlayer::SetBufferingCb(std::function<void(unsigned int buffering_percent)> onBufferingCb) {
+    priv_->onBuffering = onBufferingCb;
 }
 
 }  // namespace adk
