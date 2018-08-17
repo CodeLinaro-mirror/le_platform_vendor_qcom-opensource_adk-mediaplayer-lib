@@ -50,6 +50,7 @@ struct MediaPlayerPrivate {
     GstAppSrc *appsrc;
     GstCaps *caps;
     bool set_source_buffer_ = false;
+    bool is_raw_format_ = false;
 
     std::thread thread;
     std::mutex mutex;
@@ -74,6 +75,7 @@ struct MediaPlayerPrivate {
     std::function<void(MediaPlayer::State new_state)> onStateChanged;
     std::function<void(void)> onMetadataChanged;
     std::function<void(size_t size)> needData;
+    std::function<void(uint64_t offset)> seekData;
     std::function<void(void)> onNext;
     std::function<void(void)> onPrevious;
     std::function<void(unsigned int buffering_percent)> onBuffering;
@@ -1009,6 +1011,17 @@ static void cb_need_data(GstAppSrc *src G_GNUC_UNUSED, guint size, gpointer user
         priv->needData(size);
 }
 
+static gboolean cb_seek_data(GstAppSrc *src G_GNUC_UNUSED, guint64 offset, gpointer user_data) {
+    auto priv = static_cast<MediaPlayerPrivate *>(user_data);
+
+    if (priv->seekData) {
+        priv->seekData(offset);
+        return TRUE;
+    }
+
+    return FALSE;
+}
+
 static void source_setup(GstElement *pipeline G_GNUC_UNUSED, GstElement *source, gpointer user_data) {
     auto priv = static_cast<MediaPlayerPrivate *>(user_data);
     GstAppSrcCallbacks appSrcCbs;
@@ -1024,10 +1037,18 @@ static void source_setup(GstElement *pipeline G_GNUC_UNUSED, GstElement *source,
     if (priv->caps)
         gst_app_src_set_caps(priv->appsrc, priv->caps);
 
-    g_object_set(G_OBJECT(priv->appsrc), "format", GST_FORMAT_TIME, NULL);
-
     /* Set up Callbacks */
     appSrcCbs.need_data = cb_need_data;
+    if (priv->seekData) {
+        appSrcCbs.seek_data = cb_seek_data;
+        g_object_set(G_OBJECT(priv->appsrc), "stream-type", GST_APP_STREAM_TYPE_SEEKABLE, NULL);
+    }
+
+    if (priv->is_raw_format_)
+        g_object_set(G_OBJECT(priv->appsrc), "format", GST_FORMAT_TIME, NULL);
+    else
+        g_object_set(G_OBJECT(priv->appsrc), "format", GST_FORMAT_BYTES, NULL);
+
     gst_app_src_set_callbacks(priv->appsrc, &appSrcCbs, priv, NULL);
 }
 
@@ -1158,15 +1179,17 @@ bool MediaPlayer::SetSource(std::string uri) {
     return false;
 }
 
-bool MediaPlayer::SetSource(MediaInfo info, std::function<void(size_t size)> appsrcNeedDataCb) {
+bool MediaPlayer::SetSource(MediaInfo info, std::function<void(size_t size)> needDataCb, std::function<void(uint64_t offset)> seekDataCb) {
     if (!info.format.empty()) {
         priv_->caps = gst_caps_from_string(info.format.c_str());
+        priv_->is_raw_format_ = true;
         if (!priv_->caps)
             return false;
     }
 
     priv_->set_source_buffer_ = true;
-    priv_->needData = appsrcNeedDataCb;
+    priv_->needData = needDataCb;
+    priv_->seekData = seekDataCb;
 
     auto ret = gst_element_set_state(GST_ELEMENT(priv_->pipeline), GST_STATE_READY);
     if (ret != GST_STATE_CHANGE_SUCCESS)
@@ -1180,11 +1203,12 @@ bool MediaPlayer::SetSource(MediaInfo info, std::function<void(size_t size)> app
     return true;
 }
 
-bool MediaPlayer::SetSource(std::function<void(size_t size)> needDataCb) {
+bool MediaPlayer::SetSource(std::function<void(size_t size)> needDataCb, std::function<void(uint64_t size)> seekDataCb) {
     MediaInfo unknown_media_format;
     unknown_media_format.format.clear();
 
-    return SetSource(unknown_media_format, needDataCb);
+    priv_->is_raw_format_ = false;
+    return SetSource(unknown_media_format, needDataCb, seekDataCb);
 }
 
 bool MediaPlayer::PushBuffer(void *data, size_t size) {
@@ -1272,10 +1296,28 @@ std::chrono::nanoseconds MediaPlayer::GetPosition() {
     }
 }
 
+bool MediaPlayer::IsSeekable() {
+    GstQuery *query;
+    gint64 start, end;
+    gboolean seekable = false;
+
+    if (priv_->is_raw_format_)
+        query = gst_query_new_seeking(GST_FORMAT_TIME);
+    else
+        query = gst_query_new_seeking(GST_FORMAT_BYTES);
+
+    if (gst_element_query(GST_ELEMENT(priv_->pipeline), query)) {
+        gst_query_parse_seeking(query, NULL, &seekable, &start, &end);
+        gst_query_unref(query);
+    }
+    return seekable;
+}
+
 MediaPlayer::Result MediaPlayer::Seek(std::chrono::nanoseconds position) {
     auto start = position.count();
 
-    if (position <= GetDuration()) {
+    /* for unknown format seek the duration may be -1 check for IsSeekable */
+    if (position <= GetDuration() || IsSeekable()) {
         if (gst_element_seek(GST_ELEMENT(priv_->pipeline), 1.0, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH,
                 GST_SEEK_TYPE_SET, start, GST_SEEK_TYPE_NONE, GST_CLOCK_TIME_NONE)) {
             return MediaPlayer::Success;

@@ -136,7 +136,12 @@ class MediaPlayer {
      * This function can be called multiple times to change the current URI. */
     bool SetSource(std::string uri);
     /** Sets the source of media to be application provided buffers. Data can
-     * be provided using PushBuffer() when the need data callback is called.
+     * be provided using PushBuffer() when the need data callback is called
+     * The media can be seeked if the seekDataCb callback is provided and the
+     * underlying media support seeking.
+     *
+     * \note When using this API, the seek callback gets seek an offset in
+     * nanoseconds.
      *
      * \note While PushBuffer() may be called independently from the need data
      * callback, it _must not_ be called before the first callback occurs.
@@ -144,12 +149,18 @@ class MediaPlayer {
      * \note A given MediaPlayer instance can not be used to play URIs once it
      * this function is called.
      */
-    bool SetSource(MediaInfo info, std::function<void(size_t size)> needDataCb);
+    bool SetSource(MediaInfo info, std::function<void(size_t size)> needDataCb, std::function<void(uint64_t offset)> seekDataCb = {});
 
     /** This version of SetSource() can be used when the media format to be
-     *  provided is not know before hand. Note that this will not work for
-     *  uncompressed data, where there is no way to automatically detect the format. */
-    bool SetSource(std::function<void(size_t size)> needDataCb);
+     * provided is not know before hand. Note that this will not work for
+     * uncompressed data, where there is no way to automatically detect the
+     * format. The media can be seeked if the seekDataCb callback is provided
+     * and the  underlying media support seeking.
+     *
+     * \note When using this API, the seek callback gets seek an offset in
+     * bytes.
+     */
+    bool SetSource(std::function<void(size_t size)> needDataCb, std::function<void(uint64_t offset)> seekDataCb = {});
 
     /** Requests that the next track be played. Note that this will just
      * trigger a callback (see SetNextCb()) as the library does not implement
@@ -183,6 +194,9 @@ class MediaPlayer {
 
     /** Retrieves the current playback state. */
     State GetState();
+
+    /** Check if the pipeline is Seekable */
+    bool IsSeekable();
 
     /** Retrieves metadata for the current media in the form of an std::map,
      * where the key is a ::Tag and value is a string.

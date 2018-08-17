@@ -44,6 +44,7 @@
 #define LOCAL_MEDIA_FILE_LONG "file://" DATA_PATH "/audio.ogg"
 #define BAD_LOCAL_MEDIA_FILE "file:///dev/zero"
 #define COVER_ART DATA_PATH "/image.png"
+#define LOCAL_MEDIA_MP4_FILE DATA_PATH "/audio.m4a"
 
 #define SIZE 88200
 
@@ -368,8 +369,8 @@ TEST_F(MediaPlayerTest, PlayBuffer) {
             } else {
                 end = true;
                 EXPECT_TRUE(player->PushEndOfStream());
-            }
-        });
+            } },
+            NULL);
 
         EXPECT_TRUE(res);
 
@@ -410,8 +411,8 @@ TEST_F(MediaPlayerTest, BufferLevel) {
             index += samples;
         } else {
             player->PushEndOfStream();
-        }
-    });
+        } },
+        NULL);
 
     EXPECT_TRUE(res);
 
@@ -423,6 +424,124 @@ TEST_F(MediaPlayerTest, BufferLevel) {
 
     player->PushBuffer(buffer, 10000);
     EXPECT_EQ(player->GetBufferLevel(), 10000);
+}
+
+TEST_F(MediaPlayerTest, ReadFileSeek) {
+    auto player = adk::MediaPlayer::Create("test-app-read-file-seek");
+
+    auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+    player->SetOnAsyncDoneCb(onAsyncDone);
+
+    auto endOfStream = std::bind(std::mem_fn(&MediaPlayerTest::OnEndOfStream), this);
+    player->SetOnEndOfStreamCb(endOfStream);
+
+    std::ifstream file(LOCAL_MEDIA_MP4_FILE, std::ifstream::in);
+    file.seekg(0, file.end);
+    auto file_size = file.tellg();
+    file.seekg(0);
+
+    EXPECT_TRUE(file.good());
+
+    auto end = false;
+    auto res = player->SetSource(
+        [&](size_t size) {
+            char buf[size];
+            auto pos = file.tellg();
+
+            // We expect to not get the need data callback once we hit end-of-stream
+            EXPECT_FALSE(end);
+            file.read(buf, size);
+
+            size = pos + (int64_t)size > file_size ? file_size - pos : size;
+            EXPECT_TRUE(player->PushBuffer(buf, size));
+
+            if (file.eof()) {
+                end = true;
+                EXPECT_TRUE(player->PushEndOfStream());
+            }
+        },
+        [&](uint64_t offset) {
+            file.seekg(offset);
+        });
+
+    EXPECT_TRUE(res);
+
+    res = player->Play();
+
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    EXPECT_TRUE(player->Seek(std::chrono::seconds(20)) == adk::MediaPlayer::Success);
+
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onAsyncDoneCalled);
+    onAsyncDoneCalled = false;
+
+    std::chrono::duration<double> position = player->GetPosition();
+    EXPECT_TRUE(position.count() > 19 && position.count() < 21);
+
+    EXPECT_TRUE(player->Seek(std::chrono::seconds(45)) == adk::MediaPlayer::Success);
+
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onAsyncDoneCalled);
+    onAsyncDoneCalled = false;
+
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onEndOfStreamCalled);
+    onEndOfStreamCalled = false;
+
+    file.close();
+}
+
+TEST_F(MediaPlayerTest, PlayBufferSeek) {
+    auto player = adk::MediaPlayer::Create("test-app-play-buffer-seek");
+
+    auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+    player->SetOnAsyncDoneCb(onAsyncDone);
+
+    int16_t buffer[SIZE * 8];
+    int i;
+    int16_t amp = 0.5 * 32767;
+
+    for (i = 0; i < (SIZE * 8); i++) {
+        buffer[i] = (int16_t)(amp * sin((440.0 * (2 * 3.1415926536) * (double)i) / 44100.0));
+    }
+
+    adk::MediaPlayer::MediaInfo info = {
+        .format =
+            "audio/x-raw, channels=(int)1, rate=(int)44100, "
+            "format=(string)S16LE, layout=(string)interleaved"};
+
+    auto index = 0;
+
+    auto res = player->SetSource(info,
+        [&](size_t size) {
+            int samples = size / 2;
+
+            if (index < SIZE) {
+                samples = MIN(samples, SIZE - index);
+                EXPECT_TRUE(player->PushBuffer(buffer + index, samples * 2));
+                index += samples;
+            } else {
+                EXPECT_TRUE(player->PushEndOfStream());
+            }
+        },
+        [&](uint16_t offset) {
+            /* convert offset to bytes */
+            index = (offset * 1 * 44100) / 1000000000;
+        });
+
+    EXPECT_TRUE(res);
+
+    res = player->Play();
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+
+    EXPECT_TRUE(player->Seek(std::chrono::seconds(2)) == adk::MediaPlayer::Success);
+
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onAsyncDoneCalled);
+    onAsyncDoneCalled = false;
+
+    std::chrono::duration<double> position = player->GetPosition();
+    EXPECT_TRUE(position.count() > 1 && position.count() < 3);
 }
 
 TEST_F(MediaPlayerTest, GetMetadata) {
