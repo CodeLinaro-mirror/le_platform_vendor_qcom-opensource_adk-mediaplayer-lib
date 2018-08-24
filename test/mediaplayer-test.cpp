@@ -595,9 +595,9 @@ TEST_F(MediaPlayerTest, CoverArt) {
 
     std::map<adk::MediaPlayer::Tag, std::string> metadata = player->GetMetadata();
 
-    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::CoverArt], "/tmp/cover_art.png");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::CoverArt], "/tmp/cover_art_test-app-album-art.png");
 
-    std::ifstream file1("/tmp/cover_art.png", std::ifstream::in);
+    std::ifstream file1("/tmp/cover_art_test-app-album-art.png", std::ifstream::in);
     std::ifstream file2(COVER_ART, std::ifstream::in);
 
     file1.seekg(0, file1.end);
@@ -1448,7 +1448,10 @@ TEST_F(MPRISTest, MetadataTest_MPRIS) {
             r = sd_bus_message_exit_container(m);
             EXPECT_GT(r, 0);
 
-            EXPECT_EQ(strcmp(value, "/tmp/cover_art.png"), 0);
+            EXPECT_EQ(strcmp(value, "/tmp/cover_art_MPRIS-metadata-test.png"), 0);
+        } else {
+            r = sd_bus_message_skip(m, "v");
+            EXPECT_GT(r, 0);
         }
 
         r = sd_bus_message_exit_container(m);
