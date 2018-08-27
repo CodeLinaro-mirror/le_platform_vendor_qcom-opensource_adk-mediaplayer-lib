@@ -807,7 +807,7 @@ static int properties_changed_cb(sd_bus_message *m G_GNUC_UNUSED, void *userdata
     return 1;
 }
 
-static void DBusInit(std::string app_name, std::shared_ptr<MediaPlayerPrivate> priv) {
+static int DBusInit(std::string app_name, std::shared_ptr<MediaPlayerPrivate> priv) {
     int res;
 
     do {
@@ -835,7 +835,7 @@ static void DBusInit(std::string app_name, std::shared_ptr<MediaPlayerPrivate> p
         priv->d_bus = NULL;
     }
 
-    return;
+    return res;
 }
 
 static void MPRISInit(std::shared_ptr<MediaPlayerPrivate> priv, std::unique_ptr<MediaPlayer> &player) {
@@ -1093,7 +1093,8 @@ std::unique_ptr<MediaPlayer> MediaPlayer::Create(std::string app_name, StreamTyp
     player->priv_->stream_type = type;
     player->priv_->app_name = app_name;
 
-    DBusInit(app_name, player->priv_);
+    if (DBusInit(app_name, player->priv_) < 0)
+        return nullptr;
 
     if (player->priv_->stream_type == MediaPlayer::StreamType::Music) {
         MPRISInit(player->priv_, player);
