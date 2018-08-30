@@ -222,7 +222,7 @@ static gboolean ProcessDBusRequest(gint fd G_GNUC_UNUSED, GIOCondition cond G_GN
     int r = sd_bus_process(priv->d_bus, NULL);
 
     if (r < 0 && priv->onError) {
-        priv->onError(MediaPlayer::GENERAL, strerror(-r), NULL);
+        priv->onError(MediaPlayer::GENERAL, strerror(-r), {});
     }
 
     return TRUE;
@@ -630,93 +630,119 @@ static const sd_bus_vtable mediaplayer_vtable[] = {
     SD_BUS_PROPERTY("Metadata", "a{sv}", property_get_metadata, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_VTABLE_END};
 
-static void InitialiseMuteStatus(MediaPlayerPrivate *priv) {
-    sd_bus_message *m = NULL;
+static int init_mute_cb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+    const sd_bus_error *e;
     int r;
 
+    e = sd_bus_message_get_error(m);
+    if (e) {
+        if (priv->onError)
+            priv->onError(MediaPlayer::IPC, e->message, {});
+
+        return -1;
+    }
+
     do {
-        if (priv->d_bus) {
-            r = sd_bus_call_method(priv->d_bus,
-                "com.qualcomm.qti.adk.audiomanager",
-                "/com/qualcomm/qti/adk/audiomanager/global_controller",
-                "org.freedesktop.DBus.Properties",
-                "Get",
-                NULL,
-                &m,
-                "ss",
-                "com.qualcomm.qti.adk.audiomanager.global_controller",
-                "Mute");
+        r = sd_bus_message_enter_container(m, 'v', "b");
+        if (r < 0) {
+            break;
+        }
 
-            if (r < 0) {
-                break;
-            }
+        r = sd_bus_message_read_basic(m, 'b', &priv->mute_state);
+        if (r < 0) {
+            break;
+        }
 
-            r = sd_bus_message_enter_container(m, 'v', "b");
-            if (r < 0) {
-                break;
-            }
-
-            r = sd_bus_message_read_basic(m, 'b', &priv->mute_state);
-            if (r < 0) {
-                break;
-            }
-
-            r = sd_bus_message_exit_container(m);
-            if (r < 0) {
-                break;
-            }
+        r = sd_bus_message_exit_container(m);
+        if (r < 0) {
+            break;
         }
     } while (false);
 
-    sd_bus_message_unref(m);
+    return 1;
+}
+
+static int init_volume_cb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+    const sd_bus_error *e;
+    double volume = 1.0;
+    int r;
+
+    e = sd_bus_message_get_error(m);
+    if (e) {
+        if (priv->onError)
+            priv->onError(MediaPlayer::IPC, e->message, {});
+
+        return -1;
+    }
+
+    do {
+        r = sd_bus_message_enter_container(m, 'v', "d");
+        if (r < 0) {
+            break;
+        }
+
+        r = sd_bus_message_read_basic(m, 'd', &volume);
+        if (r < 0) {
+            break;
+        }
+
+        r = sd_bus_message_exit_container(m);
+        if (r < 0) {
+            break;
+        }
+    } while (false);
+
+    /** Checks if value returned by dbus method call is
+     * within boundaries i.e. (0-1). */
+    priv->volume = (volume < 0.0) ? 0.0 : (volume > 1.0) ? 1.0 : volume;
+
+    return 1;
+}
+
+static void InitialiseMuteStatus(MediaPlayerPrivate *priv) {
+    int r;
+
+    if (priv->d_bus) {
+        r = sd_bus_call_method_async(priv->d_bus, NULL,
+            "com.qualcomm.qti.adk.audiomanager",
+            "/com/qualcomm/qti/adk/audiomanager/global_controller",
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            init_mute_cb,
+            priv,
+            "ss",
+            "com.qualcomm.qti.adk.audiomanager.global_controller",
+            "Mute");
+
+        if (r < 0) {
+            return;
+        }
+    }
 
     return;
 }
 
 static void InitialiseVolumeStatus(MediaPlayerPrivate *priv) {
-    sd_bus_message *m = NULL;
-    double volume = 1.0;
     int r;
 
-    do {
-        if (priv->d_bus) {
-            r = sd_bus_call_method(priv->d_bus,
-                "com.qualcomm.qti.adk.audiomanager",
-                "/com/qualcomm/qti/adk/audiomanager/global_controller",
-                "org.freedesktop.DBus.Properties",
-                "Get",
-                NULL,
-                &m,
-                "ss",
-                "com.qualcomm.qti.adk.audiomanager.global_controller",
-                "Volume");
+    if (priv->d_bus) {
+        r = sd_bus_call_method_async(priv->d_bus, NULL,
+            "com.qualcomm.qti.adk.audiomanager",
+            "/com/qualcomm/qti/adk/audiomanager/global_controller",
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            init_volume_cb,
+            priv,
+            "ss",
+            "com.qualcomm.qti.adk.audiomanager.global_controller",
+            "Volume");
 
-            if (r < 0) {
-                break;
-            }
-
-            r = sd_bus_message_enter_container(m, 'v', "d");
-            if (r < 0) {
-                break;
-            }
-
-            r = sd_bus_message_read_basic(m, 'd', &volume);
-            if (r < 0) {
-                break;
-            }
-
-            r = sd_bus_message_exit_container(m);
-            if (r < 0) {
-                break;
-            }
+        if (r < 0) {
+            return;
         }
-
-        /** Checks if value returned by dbus method call is
-         * within boundaries i.e. (0-1). */
-        priv->volume = (volume < 0.0) ? 0.0 : (volume > 1.0) ? 1.0 : volume;
-    } while (false);
-
-    sd_bus_message_unref(m);
+    }
 
     return;
 }
@@ -809,6 +835,7 @@ static int properties_changed_cb(sd_bus_message *m G_GNUC_UNUSED, void *userdata
 
 static int DBusInit(std::string app_name, std::shared_ptr<MediaPlayerPrivate> priv) {
     int res;
+    std::string rule("type='signal',sender='com.qualcomm.qti.adk.audiomanager',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'");
 
     do {
         // Connect to the user bus this time
@@ -825,14 +852,28 @@ static int DBusInit(std::string app_name, std::shared_ptr<MediaPlayerPrivate> pr
             break;
         }
 
+        /// Add a match for properties changed for Volume and Mute property.
+        res = sd_bus_add_match(priv->d_bus, &priv->vm_match_slot, rule.c_str(), properties_changed_cb, priv.get());
+
+        if (res < 0) {
+            break;
+        }
+
         priv->source = g_unix_fd_source_new(sd_bus_get_fd(priv->d_bus), G_IO_IN);
         g_source_set_callback(priv->source, (GSourceFunc)ProcessDBusRequest, priv.get(), NULL);
         g_source_attach(priv->source, priv->thread_main_context);
     } while (false);
 
-    if (res < 0 && priv->d_bus) {
-        sd_bus_unref(priv->d_bus);
-        priv->d_bus = NULL;
+    if (res < 0) {
+        if (priv->d_bus) {
+            sd_bus_unref(priv->d_bus);
+            priv->d_bus = NULL;
+        }
+
+        if (priv->vm_match_slot) {
+            sd_bus_slot_unref(priv->vm_match_slot);
+            priv->vm_match_slot = NULL;
+        }
     }
 
     return res;
@@ -867,42 +908,27 @@ static void MPRISInit(std::shared_ptr<MediaPlayerPrivate> priv, std::unique_ptr<
         }
     } while (false);
 
-    if (res < 0 && priv->slot) {
-        sd_bus_slot_unref(priv->slot);
-        priv->slot = NULL;
-    }
+    if (res < 0) {
+        if (priv->slot) {
+            sd_bus_slot_unref(priv->slot);
+            priv->slot = NULL;
+        }
 
-    if (res < 0 && priv->player_slot) {
-        sd_bus_slot_unref(priv->player_slot);
-        priv->player_slot = NULL;
+        if (priv->player_slot) {
+            sd_bus_slot_unref(priv->player_slot);
+            priv->player_slot = NULL;
+        }
     }
 
     return;
 }
 
 static void InitGlobalSetting(std::shared_ptr<MediaPlayerPrivate> priv) {
-    int res;
-    std::string rule("type='signal',sender='com.qualcomm.qti.adk.audiomanager',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'");
+    /// Gets the initial value of Mute status.
+    InitialiseMuteStatus(priv.get());
 
-    do {
-        /// Add a match for properties changed for Volume and Mute property.
-        res = sd_bus_add_match(priv->d_bus, &priv->vm_match_slot, rule.c_str(), properties_changed_cb, priv.get());
-
-        if (res < 0) {
-            break;
-        }
-
-        /// Gets the initial value of Mute status.
-        InitialiseMuteStatus(priv.get());
-
-        /// Gets the initial value of Volume.
-        InitialiseVolumeStatus(priv.get());
-    } while (false);
-
-    if (res < 0 && priv->vm_match_slot) {
-        sd_bus_slot_unref(priv->vm_match_slot);
-        priv->vm_match_slot = NULL;
-    }
+    /// Gets the initial value of Volume.
+    InitialiseVolumeStatus(priv.get());
 
     return;
 }
@@ -1376,7 +1402,7 @@ static int method_handler_cb(sd_bus_message *m, void *userdata G_GNUC_UNUSED, sd
     e = sd_bus_message_get_error(m);
     if (e) {
         if (priv->onError)
-            priv->onError(MediaPlayer::IPC, e->message, NULL);
+            priv->onError(MediaPlayer::IPC, e->message, {});
 
         return -1;
     }
