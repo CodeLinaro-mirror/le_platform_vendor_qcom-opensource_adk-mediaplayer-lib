@@ -478,7 +478,7 @@ TEST_F(MediaPlayerTest, ReadFileSeek) {
     std::chrono::duration<double> position = player->GetPosition();
     EXPECT_TRUE(position.count() > 19 && position.count() < 21);
 
-    EXPECT_TRUE(player->Seek(std::chrono::seconds(45)) == adk::MediaPlayer::Success);
+    EXPECT_TRUE(player->Seek(std::chrono::seconds(90)) == adk::MediaPlayer::Success);
 
     EXPECT_TRUE(WaitForObserver());
     EXPECT_TRUE(onAsyncDoneCalled);
