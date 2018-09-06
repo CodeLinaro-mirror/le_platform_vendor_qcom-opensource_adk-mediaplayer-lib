@@ -442,23 +442,18 @@ TEST_F(MediaPlayerTest, ReadFileSeek) {
 
     EXPECT_TRUE(file.good());
 
-    auto end = false;
     auto res = player->SetSource(
         [&](size_t size) {
             char buf[size];
             auto pos = file.tellg();
 
-            // We expect to not get the need data callback once we hit end-of-stream
-            EXPECT_FALSE(end);
             file.read(buf, size);
 
             size = pos + (int64_t)size > file_size ? file_size - pos : size;
             EXPECT_TRUE(player->PushBuffer(buf, size));
 
-            if (file.eof()) {
-                end = true;
-                EXPECT_TRUE(player->PushEndOfStream());
-            }
+            if (file.eof())
+                file.clear();
         },
         [&](uint64_t offset) {
             file.seekg(offset);
@@ -478,7 +473,7 @@ TEST_F(MediaPlayerTest, ReadFileSeek) {
     std::chrono::duration<double> position = player->GetPosition();
     EXPECT_TRUE(position.count() > 19 && position.count() < 21);
 
-    EXPECT_TRUE(player->Seek(std::chrono::seconds(90)) == adk::MediaPlayer::Success);
+    EXPECT_TRUE(player->Seek(std::chrono::seconds(138)) == adk::MediaPlayer::Success);
 
     EXPECT_TRUE(WaitForObserver());
     EXPECT_TRUE(onAsyncDoneCalled);
