@@ -459,9 +459,17 @@ TEST_F(MediaPlayerTest, ReadFileSeek) {
             file.seekg(offset);
         });
 
+    EXPECT_TRUE(player->Seek(std::chrono::seconds(10)) == adk::MediaPlayer::Success);
+
     EXPECT_TRUE(res);
 
     res = player->Play();
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onAsyncDoneCalled);
+    onAsyncDoneCalled = false;
+
+    std::chrono::duration<double> position = player->GetPosition();
+    EXPECT_TRUE(position.count() > 9 && position.count() < 11);
 
     std::this_thread::sleep_for(std::chrono::seconds(1));
     EXPECT_TRUE(player->Seek(std::chrono::seconds(20)) == adk::MediaPlayer::Success);
@@ -470,7 +478,7 @@ TEST_F(MediaPlayerTest, ReadFileSeek) {
     EXPECT_TRUE(onAsyncDoneCalled);
     onAsyncDoneCalled = false;
 
-    std::chrono::duration<double> position = player->GetPosition();
+    position = player->GetPosition();
     EXPECT_TRUE(position.count() > 19 && position.count() < 21);
 
     EXPECT_TRUE(player->Seek(std::chrono::seconds(138)) == adk::MediaPlayer::Success);
