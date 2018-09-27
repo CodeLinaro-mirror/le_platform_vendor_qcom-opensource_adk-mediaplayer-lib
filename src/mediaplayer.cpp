@@ -778,7 +778,7 @@ static int properties_changed_cb(sd_bus_message *m G_GNUC_UNUSED, void *userdata
                     std::string name(contents);
 
                     if (name.compare("Mute") == 0) {
-                        bool value;
+                        int value;
                         r = sd_bus_message_peek_type(
                             m, &type, &contents);
                         if (r < 0)
@@ -790,7 +790,7 @@ static int properties_changed_cb(sd_bus_message *m G_GNUC_UNUSED, void *userdata
                         if (r < 0)
                             break;
 
-                        priv->mute_state = value;
+                        priv->mute_state = value ? true : false;
 
                         if (priv->onMuteUpdated)
                             priv->onMuteUpdated(priv->mute_state);
