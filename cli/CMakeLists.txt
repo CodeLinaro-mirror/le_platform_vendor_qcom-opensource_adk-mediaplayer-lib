@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.1)
 
+link_directories(${GST_LIBRARY_DIRS} ${SYSTEMD_LIBRARY_DIRS})
+
 add_executable(
   mediaplayer-cli
   mediaplayer-cli.cpp

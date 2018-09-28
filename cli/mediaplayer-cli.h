@@ -42,6 +42,9 @@ class FrontEnd {
     void Usage();
     bool HandleInput(std::string cmd, std::string arg);
 
+    void OnMuteUpdated(bool mute_state);
+    void OnVolumeUpdated(double volume);
+
  private:
     std::unique_ptr<adk::MediaPlayer> player_;
 };

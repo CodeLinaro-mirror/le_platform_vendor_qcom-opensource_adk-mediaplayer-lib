@@ -34,17 +34,33 @@
 
 #include <glib.h>
 
+using namespace std::placeholders;
+
 const char *commands[] = {"play", "pause", "stop", "getduration",
-    "getposition", "seek", "quit", "help", NULL};
+    "getposition", "seek", "getmute", "getvolume", "setmute", "setvolume", "quit", "help", NULL};
 
 const char *commands_help[] = {"play <URI | ABSPATH>", NULL, NULL,
     NULL, NULL, "seek <hh:mm:ss>", NULL, NULL, NULL};
 
+void FrontEnd::OnMuteUpdated(bool mute_status) {
+    std::cout << "Mute Status Updated : " << mute_status << std::endl;
+}
+
+void FrontEnd::OnVolumeUpdated(double volume) {
+    std::cout << "Volume Updated : " << volume << std::endl;
+}
+
 FrontEnd::FrontEnd()
-    : player_(adk::MediaPlayer::create()) {
+    : player_(adk::MediaPlayer::Create("mediaplayer-cli")) {
     if (player_ == nullptr) {
         std::cout << "Player Can't be Created" << std::endl;
     }
+
+    auto onMuteUpdated = std::bind(std::mem_fn(&FrontEnd::OnMuteUpdated), this, _1);
+    auto onVolumeUpdated = std::bind(std::mem_fn(&FrontEnd::OnVolumeUpdated), this, _1);
+
+    player_->SetOnMuteUpdatedCb(onMuteUpdated);
+    player_->SetOnVolumeUpdatedCb(onVolumeUpdated);
 }
 
 FrontEnd::~FrontEnd() {
@@ -86,7 +102,7 @@ static gint64 ToNanoSec(std::string arg) {
 bool FrontEnd::HandleInput(std::string cmd, std::string arg) {
     if (cmd == "play") {
         if (arg != "\0") {
-            player_->SetUri(arg);
+            player_->SetSource(arg);
         }
 
         player_->Play();
@@ -105,6 +121,27 @@ bool FrontEnd::HandleInput(std::string cmd, std::string arg) {
         } else {
             std::cout << "Enter time in correct format" << std::endl;
         }
+    } else if (cmd == "getmute") {
+        std::cout << "Mute = " << player_->GetMute() << std::endl;
+    } else if (cmd == "getvolume") {
+        std::cout << "Volume = " << player_->GetVolume() << std::endl;
+    } else if (cmd == "setmute") {
+        bool value = false;
+
+        if (arg == "true")
+            value = true;
+        else if (arg == "false")
+            value = false;
+
+        if (player_->SetMute(value))
+            std::cout << "SetMute Successful" << std::endl;
+        else
+            std::cout << "SetMute Failed" << std::endl;
+    } else if (cmd == "setvolume") {
+        if (player_->SetVolume(std::stod(arg)))
+            std::cout << "SetVolume Successful" << std::endl;
+        else
+            std::cout << "SetVolume Failed" << std::endl;
     } else if (cmd == "help") {
         Usage();
     } else if (cmd == "quit") {

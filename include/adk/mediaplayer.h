@@ -32,20 +32,48 @@
 
 #include <chrono>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 
+/** \mainpage
+ *
+ * \section intro Introduction
+ *
+ * The ADK MediaPlayer Library provides a simple interface for the playback of
+ * streams on the ADK platform. Mechanisms are provided for playing from a URL
+ * (which can be a local file, or a network resource), as well as for
+ * application developers to provide buffers with raw or encoded data.
+ *
+ * The library hides away details of specific codec implementations and
+ * underlying devices. The most optimal output for the current system scenario
+ * is automatically selected.
+ *
+ * In addition to this, integration with other system components for features
+ * such as metadata display, media controls (next/previous/play/pause) etc. are
+ * also automatically taken care of.
+ */
+
 namespace adk {
+/** \cond */
 typedef struct MediaPlayerPrivate MediaPlayerPrivate;
+/** \endccond */
 
 class MediaPlayer {
  public:
+    /** The return status of a possibly asynchronous operation. */
     enum Result {
+        /**< The operation succeeded. */
         Success,
+        /**< The operation failed. */
         Failure,
+        /**< The operation will complete asynchronously, and the status will be
+         * known via the async done callback (see SetOnAsyncDoneCb()) or error
+         * callback (seet SetOnErrorCb()). */
         Async
     };
 
+    /** The type of media being played back */
     enum StreamType {
         Music,
         Cue,
@@ -55,31 +83,182 @@ class MediaPlayer {
         Call
     };
 
+    /** The current state of the media player */
     enum class State {
         Playing,
         Paused,
         Stopped
     };
 
-    enum ErrorType { GENERAL };
+    /** The tags used in metadata. */
+    enum class Tag {
+        Album,
+        Artist,
+        AudioBitrate,
+        CoverArt,
+        Duration,
+        Genre,
+        Title,
+        Url
+    };
 
-    static std::unique_ptr<MediaPlayer> create(StreamType type = Music);
+    /** The error type for error callbacks. Not currently useful, but might be
+     * used in the future. */
+    enum ErrorType {
+        GENERAL,
+        STREAM,
+        IPC
+    };
+
+    /** Create a MediaPlayer instance. The given application name must be
+     * unique across the system. The stream type is used by system policy to
+     * determine behaviour (for example, it may be that only one music stream
+     * can be playing at a time. */
+    static std::unique_ptr<MediaPlayer> Create(std::string app_name, StreamType type = Music);
+
+    /** Media information used when the media source is application provided
+     * buffers.
+     *
+     * \warning The format is currently just the string representation of
+     * [GStreamer capabilities](https://gstreamer.freedesktop.org/data/doc/gstreamer/head/gstreamer/html/GstCaps.html)
+     * which leaks internal implementation details, and this will be change in
+     * the future.
+     *
+     * */
+    struct MediaInfo {
+        std::string format;
+    };
+
     ~MediaPlayer();
 
-    bool SetUri(std::string uri);
+    /** Sets the source of media to the given URI. This must be a valid URI,
+     * such as `file:///path/to/a/file` or `https://some.media/on/the/web`.
+     * This function can be called multiple times to change the current URI. */
+    bool SetSource(std::string uri);
+    /** Sets the source of media to be application provided buffers. Data can
+     * be provided using PushBuffer() when the need data callback is called
+     * The media can be seeked if the seekDataCb callback is provided and the
+     * underlying media support seeking.
+     *
+     * \note When using this API, the seek callback gets seek an offset in
+     * nanoseconds.
+     *
+     * \note While PushBuffer() may be called independently from the need data
+     * callback, it _must not_ be called before the first callback occurs.
+     *
+     * \note A given MediaPlayer instance can not be used to play URIs once it
+     * this function is called.
+     */
+    bool SetSource(MediaInfo info, std::function<void(size_t size)> needDataCb, std::function<void(uint64_t offset)> seekDataCb = {});
 
+    /** This version of SetSource() can be used when the media format to be
+     * provided is not know before hand. Note that this will not work for
+     * uncompressed data, where there is no way to automatically detect the
+     * format. The media can be seeked if the seekDataCb callback is provided
+     * and the  underlying media support seeking.
+     *
+     * \note When using this API, the seek callback gets seek an offset in
+     * bytes.
+     */
+    bool SetSource(std::function<void(size_t size)> needDataCb, std::function<void(uint64_t offset)> seekDataCb = {});
+
+    /** Requests that the next track be played. Note that this will just
+     * trigger a callback (see SetNextCb()) as the library does not implement
+     * support for playlists. */
+    bool Next();
+    /** Requests that the previous track be played. Note that this will just
+     * trigger a callback (see SetPreviousCb()) as the library does not
+     * implement support for playlists. */
+    bool Previous();
+    /** Starts playback. */
     Result Play();
+    /** Pauses playback. */
     Result Pause();
+    /** Stops playback. */
     Result Stop();
 
+    /** Pushes a buffer when the source is the application. */
+    bool PushBuffer(void *data, size_t size);
+    /** Notifies the player that the stream has ended. */
+    bool PushEndOfStream();
+    /** Reports the amount of data currently buffered. */
+    size_t GetBufferLevel();
+
+    /** Provides the duration of the current media, in nanoseconds. */
     std::chrono::nanoseconds GetDuration();
+    /** Provides the position of the current media, in nanoseconds. */
     std::chrono::nanoseconds GetPosition();
+    /** Seeks to the given absolute position in the current media, in
+     * nanoseconds. */
     Result Seek(std::chrono::nanoseconds position);
 
+    /** Retrieves the current playback state. */
+    State GetState();
+
+    /** Check if the pipeline is Seekable */
+    bool IsSeekable();
+
+    /** Retrieves metadata for the current media in the form of an std::map,
+     * where the key is a ::Tag and value is a string.
+     *
+     * \note Metadata will not be available immediately after a call to
+     * SetSource(). It will be available once the playback state is paused or
+     * playing. */
+    std::map<Tag, std::string> GetMetadata();
+
+    /** Explicitly provide metadata for the stream. This is useful, for
+     * example, when the application is the source of media data.
+     *
+     * Previously stored metadata will be lost once this API is used.
+     *
+     * The metadata parameter is an std::map where keys are ::Tag and values
+     * are corresponding strings. */
+    void SetMetadata(std::map<Tag, std::string> metadata);
+
+    /** Gets Mute status of player */
+    bool GetMute();
+
+    /** Sets the Mute status of player */
+    bool SetMute(bool value);
+
+    /** Gets Volume status of player */
+    double GetVolume();
+
+    /** Sets the desired volume to player between 0 to 1 */
+    bool SetVolume(double value);
+
+    /** Sets the callback to be called when an error occurs. */
     void SetOnErrorCb(std::function<void(ErrorType error_type, std::string error_msg, std::string debug_msg)> onErrorCb);
+    /** Sets the callback to be called when the end of the current stream is reached. */
     void SetOnEndOfStreamCb(std::function<void(void)> onEndOfStreamCb);
+    /** Sets the callback to be called when an asynchronous operation is
+     * successfully completed. */
     void SetOnAsyncDoneCb(std::function<void(void)> onAsyncDoneCb);
+    /** Sets the callback to be called when the playback state changes. */
     void SetOnStateChangedCb(std::function<void(State new_state)> onStateChangedCb);
+    /** Sets the callback to be called when stream metadata changes. Current
+     * metadata can be retrieved via GetMetadata(). */
+    void SetOnMetadataChangedCb(std::function<void(void)> onMetadataChangedCb);
+    /** Sets the callback to be called when the next track is requested. This
+     * may occur either by a call to Next(), or by some interaction from some
+     * other system component (for example, as the result of a button press. */
+    void SetNextCb(std::function<void(void)> onNextCb);
+    /** Sets the callback to be called when the previous track is requested.
+     * This may occur either by a call to Next(), or by some interaction from
+     * some other system component (for example, as the result of a button
+     * press. */
+    void SetPreviousCb(std::function<void(void)> onPreviousCb);
+    /** Sets the callback to be called when the pipeline is buffering.
+     * This may occur when the application is streaming content and the
+     * pipeline dosent have enough data for smooth playback. When this
+     * callback is received, the application should either pause playback
+     * (if buffering_percent < 100) or resume playback (if
+     * buffering_percent >= 100). */
+    void SetBufferingCb(std::function<void(unsigned int buffering_percent)> onBufferingCb);
+    /** Sets the callback to be called when the Mute status is updated. */
+    void SetOnMuteUpdatedCb(std::function<void(bool mute_state)> onMuteUpdatedCb);
+    /** Sets the callback to be called when the Volume status is updated. */
+    void SetOnVolumeUpdatedCb(std::function<void(double volume)> onVolumeUpdatedCb);
 
  private:
     MediaPlayer();
