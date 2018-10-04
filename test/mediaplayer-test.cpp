@@ -268,9 +268,6 @@ TEST_F(MediaPlayerTest, Seek) {
     player->SetOnErrorCb(onError);
     player->SetOnAsyncDoneCb(onAsyncDone);
 
-    // No URI is set
-    EXPECT_TRUE(player->Seek(std::chrono::seconds(10)) == adk::MediaPlayer::Failure);
-
     // Beyond Duration
     EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_SHORT));
     auto res = player->Play();
