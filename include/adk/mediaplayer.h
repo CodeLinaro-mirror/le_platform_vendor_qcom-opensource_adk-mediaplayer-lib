@@ -143,13 +143,16 @@ class MediaPlayer {
      * \note When using this API, the seek callback gets seek an offset in
      * nanoseconds.
      *
+     * \note When enough data is called application should stop pushing
+     * the buffer until next need data
+     *
      * \note While PushBuffer() may be called independently from the need data
      * callback, it _must not_ be called before the first callback occurs.
      *
      * \note A given MediaPlayer instance can not be used to play URIs once it
      * this function is called.
      */
-    bool SetSource(MediaInfo info, std::function<void(size_t size)> needDataCb, std::function<void(uint64_t offset)> seekDataCb = {});
+    bool SetSource(MediaInfo info, std::function<void(size_t size)> needDataCb, std::function<void(uint64_t offset)> seekDataCb = {}, std::function<void(void)> enoughDataCb = {});
 
     /** This version of SetSource() can be used when the media format to be
      * provided is not know before hand. Note that this will not work for
@@ -160,7 +163,7 @@ class MediaPlayer {
      * \note When using this API, the seek callback gets seek an offset in
      * bytes.
      */
-    bool SetSource(std::function<void(size_t size)> needDataCb, std::function<void(uint64_t offset)> seekDataCb = {});
+    bool SetSource(std::function<void(size_t size)> needDataCb, std::function<void(uint64_t offset)> seekDataCb = {}, std::function<void(void)> enoughDataCb = {});
 
     /** Requests that the next track be played. Note that this will just
      * trigger a callback (see SetNextCb()) as the library does not implement

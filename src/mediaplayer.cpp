@@ -80,6 +80,7 @@ struct MediaPlayerPrivate {
     std::function<void(MediaPlayer::State new_state)> onStateChanged;
     std::function<void(void)> onMetadataChanged;
     std::function<void(size_t size)> needData;
+    std::function<void(void)> enoughData;
     std::function<void(uint64_t offset)> seekData;
     std::function<void(void)> onNext;
     std::function<void(void)> onPrevious;
@@ -1061,6 +1062,13 @@ static void cb_need_data(GstAppSrc *src G_GNUC_UNUSED, guint size, gpointer user
         priv->needData(size);
 }
 
+static void cb_enough_data(GstAppSrc *src G_GNUC_UNUSED, gpointer user_data) {
+    auto priv = static_cast<MediaPlayerPrivate *>(user_data);
+
+    if (priv->enoughData)
+        priv->enoughData();
+}
+
 static gboolean cb_seek_data(GstAppSrc *src G_GNUC_UNUSED, guint64 offset, gpointer user_data) {
     auto priv = static_cast<MediaPlayerPrivate *>(user_data);
 
@@ -1092,6 +1100,9 @@ static void source_setup(GstElement *pipeline G_GNUC_UNUSED, GstElement *source,
     if (priv->seekData) {
         appSrcCbs.seek_data = cb_seek_data;
         g_object_set(G_OBJECT(priv->appsrc), "stream-type", GST_APP_STREAM_TYPE_SEEKABLE, NULL);
+    }
+    if (priv->enoughData) {
+        appSrcCbs.enough_data = cb_enough_data;
     }
 
     if (priv->is_raw_format_)
@@ -1239,7 +1250,7 @@ bool MediaPlayer::SetSource(std::string uri) {
     return false;
 }
 
-bool MediaPlayer::SetSource(MediaInfo info, std::function<void(size_t size)> needDataCb, std::function<void(uint64_t offset)> seekDataCb) {
+bool MediaPlayer::SetSource(MediaInfo info, std::function<void(size_t size)> needDataCb, std::function<void(uint64_t offset)> seekDataCb, std::function<void(void)> enoughDataCb) {
     if (!info.format.empty()) {
         priv_->caps = gst_caps_from_string(info.format.c_str());
         priv_->is_raw_format_ = true;
@@ -1249,6 +1260,7 @@ bool MediaPlayer::SetSource(MediaInfo info, std::function<void(size_t size)> nee
 
     priv_->set_source_buffer_ = true;
     priv_->needData = needDataCb;
+    priv_->enoughData = enoughDataCb;
     priv_->seekData = seekDataCb;
 
     auto ret = gst_element_set_state(GST_ELEMENT(priv_->pipeline), GST_STATE_READY);
@@ -1263,12 +1275,12 @@ bool MediaPlayer::SetSource(MediaInfo info, std::function<void(size_t size)> nee
     return true;
 }
 
-bool MediaPlayer::SetSource(std::function<void(size_t size)> needDataCb, std::function<void(uint64_t size)> seekDataCb) {
+bool MediaPlayer::SetSource(std::function<void(size_t size)> needDataCb, std::function<void(uint64_t size)> seekDataCb, std::function<void(void)> enoughDataCb) {
     MediaInfo unknown_media_format;
     unknown_media_format.format.clear();
 
     priv_->is_raw_format_ = false;
-    return SetSource(unknown_media_format, needDataCb, seekDataCb);
+    return SetSource(unknown_media_format, needDataCb, seekDataCb, enoughDataCb);
 }
 
 bool MediaPlayer::PushBuffer(void *data, size_t size) {

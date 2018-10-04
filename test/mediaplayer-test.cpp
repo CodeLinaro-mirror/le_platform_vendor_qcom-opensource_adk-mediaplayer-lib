@@ -27,6 +27,7 @@
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+#include <atomic>
 #include <cmath>
 #include <condition_variable>
 #include <fstream>
@@ -545,6 +546,75 @@ TEST_F(MediaPlayerTest, PlayBufferSeek) {
 
     std::chrono::duration<double> position = player->GetPosition();
     EXPECT_TRUE(position.count() > 1 && position.count() < 3);
+}
+
+TEST_F(MediaPlayerTest, PlayBufferEnoughData) {
+    auto player = adk::MediaPlayer::Create("test-app-play-buffer-enough-data");
+
+    auto endOfStream = std::bind(std::mem_fn(&MediaPlayerTest::OnEndOfStream), this);
+    player->SetOnEndOfStreamCb(endOfStream);
+
+    auto BUF_SIZE = SIZE * 20;
+    int16_t buffer[BUF_SIZE];
+    int i;
+    int16_t amp = 0.5 * 32767;
+
+    std::condition_variable need_data_cond;
+    std::mutex need_data_mutex;
+    std::unique_lock<std::mutex> need_data_lock;
+
+    need_data_lock = std::unique_lock<std::mutex>(need_data_mutex);
+
+    for (i = 0; i < BUF_SIZE; i++) {
+        buffer[i] = (int16_t)(amp * sin((440.0 * (2 * 3.1415926536) * (double)i) / 44100.0));
+    }
+
+    adk::MediaPlayer::MediaInfo info = {
+        .format =
+            "audio/x-raw, channels=(int)1, rate=(int)44100, "
+            "format=(string)S16LE, layout=(string)interleaved"};
+
+    auto index = 0;
+    std::atomic<bool> enough_data(false);
+
+    auto res = player->SetSource(info, [&](size_t size G_GNUC_UNUSED) {
+        if(enough_data.load()) {
+            enough_data = false;
+            need_data_cond.notify_one();
+        } },
+        NULL,
+        [&]() {
+            enough_data = true;
+        });
+
+    EXPECT_TRUE(res);
+
+    res = player->Play();
+
+    while (1) {
+        if (enough_data.load()) {
+            /* Pushing Buffer before wait to appsrc which has enough data will result
+             * in another enough data so pushing it after wait of next need data */
+            need_data_cond.wait(need_data_lock);
+            player->PushBuffer(buffer + index, 2000);
+            index += 2000;
+
+        } else {
+            if (index < BUF_SIZE) {
+                /* pushing 20000 or lesser samples */
+                auto samples = MIN(20000, BUF_SIZE - index);
+                EXPECT_TRUE(player->PushBuffer(buffer + index, samples));
+                index += 20000;
+            } else {
+                EXPECT_TRUE(player->PushEndOfStream());
+                break;
+            }
+        }
+    }
+
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onEndOfStreamCalled);
+    onEndOfStreamCalled = false;
 }
 
 TEST_F(MediaPlayerTest, GetMetadata) {
