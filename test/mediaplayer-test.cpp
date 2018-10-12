@@ -607,7 +607,7 @@ TEST_F(MediaPlayerTest, PlayBufferEnoughData) {
     auto endOfStream = std::bind(std::mem_fn(&MediaPlayerTest::OnEndOfStream), this);
     player->SetOnEndOfStreamCb(endOfStream);
 
-    auto BUF_SIZE = SIZE * 20;
+    auto BUF_SIZE = SIZE * 10;
     int16_t buffer[BUF_SIZE];
     int i;
     int16_t amp = 0.5 * 32767;
@@ -628,6 +628,7 @@ TEST_F(MediaPlayerTest, PlayBufferEnoughData) {
             "format=(string)S16LE, layout=(string)interleaved"};
 
     auto index = 0;
+    auto buf_size = 0;
     std::atomic<bool> enough_data(false);
 
     auto res = player->SetSource(info, [&](size_t size G_GNUC_UNUSED) {
@@ -649,19 +650,19 @@ TEST_F(MediaPlayerTest, PlayBufferEnoughData) {
             /* Pushing Buffer before wait to appsrc which has enough data will result
              * in another enough data so pushing it after wait of next need data */
             need_data_cond.wait(need_data_lock);
-            player->PushBuffer(buffer + index, 2000);
-            index += 2000;
-
+            buf_size = 2000;
         } else {
-            if (index < BUF_SIZE) {
-                /* pushing 20000 or lesser samples */
-                auto samples = MIN(20000, BUF_SIZE - index);
-                EXPECT_TRUE(player->PushBuffer(buffer + index, samples));
-                index += 20000;
-            } else {
-                EXPECT_TRUE(player->PushEndOfStream());
-                break;
-            }
+            buf_size = 20000;
+        }
+
+        if (index < BUF_SIZE) {
+            /* pushing buf_size or lesser samples */
+            auto samples = MIN(buf_size, BUF_SIZE - index);
+            EXPECT_TRUE(player->PushBuffer(buffer + index, samples));
+            index += samples;
+        } else {
+            EXPECT_TRUE(player->PushEndOfStream());
+            break;
         }
     }
 
