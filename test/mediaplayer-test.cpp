@@ -664,6 +664,55 @@ TEST_F(MediaPlayerTest, GetMetadata) {
     EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Duration], "139319727891");
     EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Genre], "Rock,Jazz");
     EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Title], "Dummy-Title");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Channels], "1");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::SampleFormat], "F32LE");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::SampleRate], "44100");
+
+    int16_t buffer[SIZE];
+    int i;
+    int16_t amp = 0.5 * 32767;
+
+    for (i = 0; i < SIZE; i++) {
+        buffer[i] = (int16_t)(amp * sin((440.0 * (2 * 3.1415926536) * (double)i) / 44100.0));
+    }
+
+    adk::MediaPlayer::MediaInfo info = {
+        .format =
+            "audio/x-raw, channels=(int)1, rate=(int)44100, "
+            "format=(string)S16LE, layout=(string)interleaved"};
+
+    auto index = 0;
+    auto end = false;
+
+    auto ret = player->SetSource(info, [&](size_t size) {
+            int samples = size / 2;
+
+            // We expect to not get the need data callback once we hit end-of-stream
+            EXPECT_FALSE(end);
+
+            if (index < SIZE) {
+                samples = MIN(samples, SIZE - index);
+                EXPECT_TRUE(player->PushBuffer(buffer + index, samples * 2));
+                index += samples;
+            } else {
+                end = true;
+                EXPECT_TRUE(player->PushEndOfStream());
+            } },
+        NULL);
+
+    EXPECT_TRUE(ret);
+
+    res = player->Play();
+
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onAsyncDoneCalled);
+    onAsyncDoneCalled = false;
+
+    metadata = player->GetMetadata();
+
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Channels], "1");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::SampleFormat], "S16LE");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::SampleRate], "44100");
 }
 
 TEST_F(MediaPlayerTest, CoverArt) {
@@ -1455,7 +1504,7 @@ TEST_F(MPRISTest, MetadataTest_MPRIS) {
         r = sd_bus_message_read_basic(m, 's', &tag);
         EXPECT_GT(r, 0);
 
-        if (strcmp(tag, "mpris:trackid") == 0 || strcmp(tag, "xesam:album") == 0 || strcmp(tag, "xesam:title") == 0 || strcmp(tag, "xesam:url") == 0) {
+        if (strcmp(tag, "mpris:trackid") == 0 || strcmp(tag, "xesam:album") == 0 || strcmp(tag, "xesam:title") == 0 || strcmp(tag, "xesam:url") == 0 || strcmp(tag, "adk:SampleFormat") == 0) {
             r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "s");
             EXPECT_GT(r, 0);
 
@@ -1473,8 +1522,10 @@ TEST_F(MPRISTest, MetadataTest_MPRIS) {
                 EXPECT_EQ(strcmp(value, "Dummy-Title"), 0);
             } else if (strcmp(tag, "xesam:url") == 0) {
                 EXPECT_EQ(strcmp(value, DATA_PATH), 0);
+            } else if (strcmp(tag, "adk:SampleFormat") == 0) {
+                EXPECT_EQ(strcmp(value, "F32LE"), 0);
             }
-        } else if (strcmp(tag, "mpris:length") == 0 || strcmp(tag, "xesam:audioBPM") == 0) {
+        } else if (strcmp(tag, "mpris:length") == 0 || strcmp(tag, "xesam:audioBPM") == 0 || strcmp(tag, "xesam:audioSampleRate") == 0 || strcmp(tag, "xesam:audioChannels") == 0) {
             uint64_t tmp;
 
             r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "t");
@@ -1490,6 +1541,10 @@ TEST_F(MPRISTest, MetadataTest_MPRIS) {
                 EXPECT_EQ(tmp, (uint64_t)139319727891);
             } else if (strcmp(tag, "xesam:audioBPM") == 0) {
                 EXPECT_EQ(tmp, 80000);
+            } else if (strcmp(tag, "xesam:audioSampleRate") == 0) {
+                EXPECT_EQ(tmp, 44100);
+            } else if (strcmp(tag, "xesam:audioChannels") == 0) {
+                EXPECT_EQ(tmp, 1);
             }
         } else if (strcmp(tag, "xesam:artist") == 0 || strcmp(tag, "xesam:genre") == 0) {
             int size = 0;

@@ -50,6 +50,7 @@ struct MediaPlayerPrivate {
     GstPipeline *pipeline;
     GstAppSrc *appsrc;
     GstCaps *caps;
+    GstElement *pulse_sink;
     bool set_source_buffer_ = false;
     bool is_raw_format_ = false;
 
@@ -526,6 +527,18 @@ static int property_get_metadata(
                 tag = "xesam:url";
                 break;
 
+            case MediaPlayer::Tag::Channels:
+                tag = "xesam:audioChannels";
+                break;
+
+            case MediaPlayer::Tag::SampleFormat:
+                tag = "adk:SampleFormat";
+                break;
+
+            case MediaPlayer::Tag::SampleRate:
+                tag = "xesam:audioSampleRate";
+                break;
+
             default:
                 /* Unknown tag, we just skip it */
                 continue;
@@ -541,7 +554,7 @@ static int property_get_metadata(
 
         value = it.second.c_str();
 
-        if (strcmp(tag, "xesam:album") == 0 || strcmp(tag, "xesam:title") == 0 || strcmp(tag, "xesam:url") == 0 || strcmp(tag, "mpris:artUrl") == 0) {
+        if (strcmp(tag, "xesam:album") == 0 || strcmp(tag, "xesam:title") == 0 || strcmp(tag, "xesam:url") == 0 || strcmp(tag, "mpris:artUrl") == 0 || strcmp(tag, "adk:SampleFormat") == 0) {
             r = sd_bus_message_open_container(reply, SD_BUS_TYPE_VARIANT, "s");
             if (r < 0)
                 return r;
@@ -553,7 +566,7 @@ static int property_get_metadata(
             r = sd_bus_message_close_container(reply);
             if (r < 0)
                 return r;
-        } else if (strcmp(tag, "mpris:length") == 0 || strcmp(tag, "xesam:audioBPM") == 0) {
+        } else if (strcmp(tag, "mpris:length") == 0 || strcmp(tag, "xesam:audioBPM") == 0 || strcmp(tag, "xesam:audioSampleRate") == 0 || strcmp(tag, "xesam:audioChannels") == 0) {
             uint64_t tmp;
 
             sscanf(value, "%lu", &tmp);
@@ -1124,15 +1137,15 @@ std::unique_ptr<MediaPlayer> MediaPlayer::Create(std::string app_name, StreamTyp
     // Creating pipeline with playbin
     player->priv_->pipeline = GST_PIPELINE(gst_element_factory_make("playbin", "player"));
 
-    auto *pulse_sink = gst_element_factory_make("pulsesink", "audiosink");
+    player->priv_->pulse_sink = gst_element_factory_make("pulsesink", "audiosink");
 
     g_signal_connect(player->priv_->pipeline, "source-setup", G_CALLBACK(source_setup), player->priv_.get());
 
     auto *props = gst_structure_new("property",
         "media.role", G_TYPE_STRING, enum_to_string(type),
         NULL);
-    g_object_set(pulse_sink, "stream-properties", props, NULL);
-    g_object_set(player->priv_->pipeline, "audio-sink", pulse_sink, NULL);
+    g_object_set(player->priv_->pulse_sink, "stream-properties", props, NULL);
+    g_object_set(player->priv_->pipeline, "audio-sink", player->priv_->pulse_sink, NULL);
     gst_structure_free(props);
 
     player->priv_->thread_main_context = g_main_context_new();
@@ -1414,10 +1427,32 @@ MediaPlayer::State MediaPlayer::GetState() {
 }
 
 std::map<MediaPlayer::Tag, std::string> MediaPlayer::GetMetadata() {
-    if (priv_->metadata.empty() && priv_->tags) {
-        gst_tag_list_foreach(priv_->tags, FillMetadata, priv_.get());
+    if (priv_->metadata.empty()) {
+        if (priv_->tags) {
+            gst_tag_list_foreach(priv_->tags, FillMetadata, priv_.get());
+            priv_->metadata[MediaPlayer::Tag::Duration] = std::to_string(GetDuration().count());
+        }
 
-        priv_->metadata[MediaPlayer::Tag::Duration] = std::to_string(GetDuration().count());
+        if (priv_->pulse_sink) {
+            GstCaps *sink_caps = gst_pad_get_current_caps(gst_element_get_static_pad(priv_->pulse_sink, "sink"));
+
+            const GValue *val = gst_structure_get_value(gst_caps_get_structure(sink_caps, 0), "format");
+            if (G_VALUE_HOLDS_STRING(val)) {
+                priv_->metadata[MediaPlayer::Tag::SampleFormat] = g_value_get_string(val);
+            }
+
+            val = gst_structure_get_value(gst_caps_get_structure(sink_caps, 0), "channels");
+            if (G_VALUE_HOLDS_INT(val)) {
+                priv_->metadata[MediaPlayer::Tag::Channels] = std::to_string(g_value_get_int(val));
+            }
+
+            val = gst_structure_get_value(gst_caps_get_structure(sink_caps, 0), "rate");
+            if (G_VALUE_HOLDS_INT(val)) {
+                priv_->metadata[MediaPlayer::Tag::SampleRate] = std::to_string(g_value_get_int(val));
+            }
+
+            gst_caps_unref(sink_caps);
+        }
     }
 
     return priv_->metadata;

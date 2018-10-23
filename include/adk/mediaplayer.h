@@ -99,7 +99,10 @@ class MediaPlayer {
         Duration,
         Genre,
         Title,
-        Url
+        Url,
+        Channels,
+        SampleFormat,
+        SampleRate
     };
 
     /** The error type for error callbacks. Not currently useful, but might be
