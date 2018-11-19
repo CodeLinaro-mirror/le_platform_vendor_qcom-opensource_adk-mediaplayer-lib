@@ -294,6 +294,26 @@ TEST_F(MediaPlayerTest, Seek) {
     EXPECT_TRUE(position.count() > 99 && position.count() < 101);
 }
 
+TEST_F(MediaPlayerTest, SeekUriWithOffset) {
+    auto player = adk::MediaPlayer::Create("test-app-seek-uri-with-offset");
+
+    auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+    player->SetOnAsyncDoneCb(onAsyncDone);
+
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
+    EXPECT_TRUE(player->Seek(std::chrono::seconds(10)) == adk::MediaPlayer::Success);
+
+    auto res = player->Play();
+    if (res == adk::MediaPlayer::Async) {
+        EXPECT_TRUE(WaitForObserver());
+        EXPECT_TRUE(onAsyncDoneCalled);
+        onAsyncDoneCalled = false;
+    }
+
+    std::chrono::duration<double> position = player->GetPosition();
+    EXPECT_TRUE(position.count() > 9 && position.count() < 11);
+}
+
 TEST_F(MediaPlayerTest, GetState) {
     auto player = adk::MediaPlayer::Create("test-app-state");
 
