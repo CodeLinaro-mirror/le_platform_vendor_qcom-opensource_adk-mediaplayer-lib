@@ -105,6 +105,12 @@ class MediaPlayer {
         SampleRate
     };
 
+    enum class LoopMode {
+        None,
+        Track,
+        Playlist
+    };
+
     /** The error type for error callbacks. Not currently useful, but might be
      * used in the future. */
     enum ErrorType {
@@ -176,6 +182,14 @@ class MediaPlayer {
      * trigger a callback (see SetPreviousCb()) as the library does not
      * implement support for playlists. */
     bool Previous();
+    /* Retrieves the Loop mode status of player. */
+    LoopMode GetLoopMode();
+    /* Sets the Loop mode status of Player. */
+    void SetLoopMode(LoopMode mode);
+    /* Retrieves the current Shuffle mode status of player. */
+    bool GetShuffleStatus();
+    /* Sets the Shuffle mode status of player. */
+    void SetShuffleStatus(bool status);
     /** Starts playback. */
     Result Play();
     /** Pauses playback. */
@@ -254,6 +268,14 @@ class MediaPlayer {
      * some other system component (for example, as the result of a button
      * press. */
     void SetPreviousCb(std::function<void(void)> onPreviousCb);
+    /** Sets the callback to be called when the Loop Status is enabled.
+     * This may occur either by a call to Loop(), or by some interaction from
+     * some other system component. */
+    void SetLoopModeChangeCb(std::function<void(LoopMode)> onLoopModeChangeCb);
+    /** Sets the callback to be called when the Shuffle mode is being set.
+     * This may occur either by a call to Shuffle(), or by some interaction from
+     * some other system component. */
+    void SetShuffleStatusChangeCb(std::function<void(bool)> onShuffleStatusChangeCb);
     /** Sets the callback to be called when the pipeline is buffering.
      * This may occur when the application is streaming content and the
      * pipeline dosent have enough data for smooth playback. When this

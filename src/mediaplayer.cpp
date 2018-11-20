@@ -74,6 +74,8 @@ struct MediaPlayerPrivate {
     bool local_cover_art = false;
     std::chrono::nanoseconds seek_offset = std::chrono::nanoseconds(0);
     bool skip_async = false;
+    MediaPlayer::LoopMode loop_mode_ = MediaPlayer::LoopMode::None;
+    bool shuffle_status_ = false;
 
     std::function<void(MediaPlayer::ErrorType error_type, std::string error_msg, std::string debug_msg)> onError;
     std::function<void(void)> onAsyncDone;
@@ -85,6 +87,8 @@ struct MediaPlayerPrivate {
     std::function<void(uint64_t offset)> seekData;
     std::function<void(void)> onNext;
     std::function<void(void)> onPrevious;
+    std::function<void(MediaPlayer::LoopMode)> onLoopModeChange;
+    std::function<void(bool)> onShuffleStatusChange;
     std::function<void(unsigned int buffering_percent)> onBuffering;
     std::function<void(bool mute_state)> onMuteUpdated;
     std::function<void(double volume)> onVolumeUpdated;
@@ -461,6 +465,102 @@ static int property_get_playback_status(
     return sd_bus_message_append(reply, "s", state);
 }
 
+static int property_get_loop_status(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    MediaPlayer *player = static_cast<MediaPlayer *>(userdata);
+
+    const char *loop_status;
+
+    switch (player->GetLoopMode()) {
+        case MediaPlayer::LoopMode::None:
+            loop_status = "None";
+            break;
+
+        case MediaPlayer::LoopMode::Track:
+            loop_status = "Track";
+            break;
+
+        case MediaPlayer::LoopMode::Playlist:
+            loop_status = "Playlist";
+            break;
+    }
+
+    return sd_bus_message_append(reply, "s", loop_status);
+}
+
+static int property_set_loop_status(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    MediaPlayer *player = static_cast<MediaPlayer *>(userdata);
+
+    const char *loop_status;
+
+    int r = sd_bus_message_read(reply, "s", &loop_status);
+    if (r < 0) {
+        return r;
+    }
+
+    MediaPlayer::LoopMode loop;
+
+    if (strcmp(loop_status, "None") == 0)
+        loop = MediaPlayer::LoopMode::None;
+    else if (strcmp(loop_status, "Track") == 0)
+        loop = MediaPlayer::LoopMode::Track;
+    else if (strcmp(loop_status, "Playlist") == 0)
+        loop = MediaPlayer::LoopMode::Playlist;
+
+    player->SetLoopMode(loop);
+
+    return r;
+}
+
+static int property_get_shuffle(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    MediaPlayer *player = static_cast<MediaPlayer *>(userdata);
+
+    return sd_bus_message_append(reply, "b", player->GetShuffleStatus());
+}
+
+static int property_set_shuffle(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    MediaPlayer *player = static_cast<MediaPlayer *>(userdata);
+
+    int shuffle;
+
+    int r = sd_bus_message_read(reply, "b", &shuffle);
+    if (r < 0) {
+        return r;
+    }
+
+    bool shuffle_status = shuffle ? true : false;
+    player->SetShuffleStatus(shuffle_status);
+
+    return r;
+}
+
 static int property_get_position(
     sd_bus *bus G_GNUC_UNUSED,
     const char *path G_GNUC_UNUSED,
@@ -659,6 +759,8 @@ static const sd_bus_vtable mediaplayer_vtable[] = {
     SD_BUS_METHOD("Seek", "x", NULL, method_seek, 0),
     SD_BUS_METHOD("SetPosition", "ox", NULL, method_set_position, 0),
     SD_BUS_PROPERTY("PlaybackStatus", "s", property_get_playback_status, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_WRITABLE_PROPERTY("LoopStatus", "s", property_get_loop_status, property_set_loop_status, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_WRITABLE_PROPERTY("Shuffle", "b", property_get_shuffle, property_set_shuffle, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_PROPERTY("Position", "x", property_get_position, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_PROPERTY("Metadata", "a{sv}", property_get_metadata, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_VTABLE_END};
@@ -1336,6 +1438,40 @@ bool MediaPlayer::Previous() {
     return false;
 }
 
+MediaPlayer::LoopMode MediaPlayer::GetLoopMode() {
+    return priv_->loop_mode_;
+}
+
+void MediaPlayer::SetLoopMode(MediaPlayer::LoopMode mode) {
+    if (priv_->onLoopModeChange && (priv_->loop_mode_ != mode)) {
+        priv_->loop_mode_ = mode;
+
+        priv_->onLoopModeChange(mode);
+
+        if (priv_->d_bus && priv_->player_slot) {
+            sd_bus_emit_properties_changed(priv_->d_bus, "/org/mpris/MediaPlayer2",
+                "org.mpris.MediaPlayer2.Player", "LoopStatus", NULL);
+        }
+    }
+}
+
+bool MediaPlayer::GetShuffleStatus() {
+    return priv_->shuffle_status_;
+}
+
+void MediaPlayer::SetShuffleStatus(bool status) {
+    if (priv_->onShuffleStatusChange && (priv_->shuffle_status_ != status)) {
+        priv_->shuffle_status_ = status;
+
+        priv_->onShuffleStatusChange(status);
+
+        if (priv_->d_bus && priv_->player_slot) {
+            sd_bus_emit_properties_changed(priv_->d_bus, "/org/mpris/MediaPlayer2",
+                "org.mpris.MediaPlayer2.Player", "Shuffle", NULL);
+        }
+    }
+}
+
 MediaPlayer::Result MediaPlayer::Play() {
     auto ret = gst_element_set_state(GST_ELEMENT(priv_->pipeline), GST_STATE_PLAYING);
     auto res = GstToMediaPlayerResult(ret);
@@ -1570,6 +1706,14 @@ void MediaPlayer::SetNextCb(std::function<void(void)> onNextCb) {
 
 void MediaPlayer::SetPreviousCb(std::function<void(void)> onPreviousCb) {
     priv_->onPrevious = onPreviousCb;
+}
+
+void MediaPlayer::SetLoopModeChangeCb(std::function<void(LoopMode status)> onLoopModeChangeCb) {
+    priv_->onLoopModeChange = onLoopModeChangeCb;
+}
+
+void MediaPlayer::SetShuffleStatusChangeCb(std::function<void(bool)> onShuffleStatusChangeCb) {
+    priv_->onShuffleStatusChange = onShuffleStatusChangeCb;
 }
 
 void MediaPlayer::SetBufferingCb(std::function<void(unsigned int buffering_percent)> onBufferingCb) {
