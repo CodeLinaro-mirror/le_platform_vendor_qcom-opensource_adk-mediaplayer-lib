@@ -224,6 +224,13 @@ static gboolean BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *msg, gpointer
             break;
         }
 
+        case GST_MESSAGE_REQUEST_STATE: {
+            GstState state;
+            gst_message_parse_request_state(msg, &state);
+            gst_element_set_state(GST_ELEMENT(priv->pipeline), state);
+            break;
+        }
+
         default:
             break;
     }
