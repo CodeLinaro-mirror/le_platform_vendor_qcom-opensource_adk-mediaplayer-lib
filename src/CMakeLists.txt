@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.1)
 
-set(SOURCES mediaplayer.cpp)
+set(SOURCES mediaplayer-private.cpp mediaplayer.cpp mediaplayer-mpris.cpp)
 
 # Load settings for PkgConfig
 find_package(PkgConfig REQUIRED)

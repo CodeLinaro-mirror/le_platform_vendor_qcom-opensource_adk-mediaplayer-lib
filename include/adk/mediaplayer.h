@@ -56,7 +56,7 @@
 
 namespace adk {
 /** \cond */
-typedef struct MediaPlayerPrivate MediaPlayerPrivate;
+class MediaPlayerPrivate;
 /** \endccond */
 
 class MediaPlayer {
