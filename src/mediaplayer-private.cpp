@@ -102,6 +102,21 @@ void MediaPlayerPrivate::StateChanged(MediaPlayer::State state) {
     }
 }
 
+void MediaPlayerPrivate::PlaybackStatusChanged(MediaPlayer::State state) {
+    control_only_mediaplayer_state = state;
+
+    if (d_bus && player_slot) {
+        sd_bus_emit_properties_changed(d_bus, "/org/mpris/MediaPlayer2",
+            "org.mpris.MediaPlayer2.Player", "PlaybackStatus", NULL);
+    }
+}
+
+void MediaPlayerPrivate::ControlOnlyStateChanged(MediaPlayer::State state) {
+    if (onStateChanged) {
+        onStateChanged(state);
+    }
+}
+
 gboolean MediaPlayerPrivate::BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *msg, gpointer data) {
     auto priv = (MediaPlayerPrivate *)data;
 
@@ -235,9 +250,11 @@ void MediaPlayerPrivate::MainloopThread(MediaPlayerPrivate *priv) {
     g_source_set_callback(idle_source, (GSourceFunc)MediaPlayerPrivate::MainloopIsRunning, priv, NULL);
     g_source_attach(idle_source, priv->thread_main_context);
 
-    auto *bus = gst_pipeline_get_bus(priv->pipeline);
-    gst_bus_add_watch(bus, MediaPlayerPrivate::BusCallback, priv);
-    gst_object_unref(bus);
+    if (priv->stream_type != MediaPlayer::StreamType::ControlOnly) {
+        auto *bus = gst_pipeline_get_bus(priv->pipeline);
+        gst_bus_add_watch(bus, MediaPlayerPrivate::BusCallback, priv);
+        gst_object_unref(bus);
+    }
 
     g_main_loop_run(priv->main_loop);
 
@@ -598,7 +615,7 @@ int MediaPlayerPrivate::DBusInit() {
         }
 
         /// Take a well-known service name so that clients can find us
-        if(stream_type == MediaPlayer::StreamType::Music) {
+        if((stream_type == MediaPlayer::StreamType::Music) || (stream_type == MediaPlayer::StreamType::ControlOnly)) {
             res = sd_bus_request_name(d_bus, ("org.mpris.MediaPlayer2." + app_name).c_str(), 0);
 
             if (res < 0) {
@@ -738,24 +755,29 @@ int MediaPlayerPrivate::MethodHandlerCb(sd_bus_message *m, void *userdata, sd_bu
 }
 
 bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type) {
-    // Technically this needs to be called just once, but repeated calls will
-    // have no effect
-    if (!gst_init_check(0, NULL, NULL))
-        return false;
+    if (type != MediaPlayer::StreamType::ControlOnly) {
+        // Technically this needs to be called just once, but repeated calls will
+        // have no effect
+        if (!gst_init_check(0, NULL, NULL))
+            return false;
 
-    // Creating pipeline with playbin
-    pipeline = GST_PIPELINE(gst_element_factory_make("playbin", "player"));
+        // Creating pipeline with playbin
+        pipeline = GST_PIPELINE(gst_element_factory_make("playbin", "player"));
 
-    pulse_sink = gst_element_factory_make("pulsesink", "audiosink");
+        pulse_sink = gst_element_factory_make("pulsesink", "audiosink");
 
-    g_signal_connect(pipeline, "source-setup", G_CALLBACK(MediaPlayerPrivate::SourceSetup), this);
+        g_signal_connect(pipeline, "source-setup", G_CALLBACK(MediaPlayerPrivate::SourceSetup), this);
 
-    auto *props = gst_structure_new("property",
-        "media.role", G_TYPE_STRING, EnumToString(type),
-        NULL);
-    g_object_set(pulse_sink, "stream-properties", props, NULL);
-    g_object_set(pipeline, "audio-sink", pulse_sink, NULL);
-    gst_structure_free(props);
+        auto *props = gst_structure_new("property",
+            "media.role", G_TYPE_STRING, EnumToString(type),
+            NULL);
+        g_object_set(pulse_sink, "stream-properties", props, NULL);
+        g_object_set(pipeline, "audio-sink", pulse_sink, NULL);
+        gst_structure_free(props);
+    }
+
+    stream_type = type;
+    app_name = name;
 
     thread_main_context = g_main_context_new();
     main_loop = g_main_loop_new(thread_main_context, FALSE);
@@ -768,22 +790,22 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type) {
     // Wait until the thread is actually created
     cond.wait(lock);
 
-    stream_type = type;
-    app_name = name;
-
     if (DBusInit() < 0)
         return false;
 
-    if (stream_type == MediaPlayer::StreamType::Music) {
+    if ((stream_type == MediaPlayer::StreamType::Music) || (stream_type == MediaPlayer::StreamType::ControlOnly)) {
         MPRISInit();
     }
 
     InitGlobalSetting();
 
-    if (pipeline) {
+    if (stream_type == MediaPlayer::StreamType::ControlOnly)
         return true;
-    } else {
-        return false;
+    else {
+        if (pipeline)
+            return true;
+         else
+            return false;
     }
 }
 
@@ -914,6 +936,11 @@ void MediaPlayerPrivate::SetShuffleStatus(bool status) {
 }
 
 MediaPlayer::Result MediaPlayerPrivate::Play() {
+    if (stream_type == MediaPlayer::StreamType::ControlOnly) {
+        PlaybackStatusChanged(MediaPlayer::State::Playing);
+        return MediaPlayer::Result::Success;
+    }
+
     auto ret = gst_element_set_state(GST_ELEMENT(pipeline), GST_STATE_PLAYING);
     auto res = GstToMediaPlayerResult(ret);
 
@@ -921,6 +948,11 @@ MediaPlayer::Result MediaPlayerPrivate::Play() {
 }
 
 MediaPlayer::Result MediaPlayerPrivate::Pause() {
+    if (stream_type == MediaPlayer::StreamType::ControlOnly) {
+        PlaybackStatusChanged(MediaPlayer::State::Paused);
+        return MediaPlayer::Result::Success;
+    }
+
     auto ret = gst_element_set_state(GST_ELEMENT(pipeline), GST_STATE_PAUSED);
     auto res = GstToMediaPlayerResult(ret);
 
@@ -928,6 +960,11 @@ MediaPlayer::Result MediaPlayerPrivate::Pause() {
 }
 
 MediaPlayer::Result MediaPlayerPrivate::Stop() {
+    if (stream_type == MediaPlayer::StreamType::ControlOnly) {
+        PlaybackStatusChanged(MediaPlayer::State::Stopped);
+        return MediaPlayer::Result::Success;
+    }
+
     auto ret = gst_element_set_state(GST_ELEMENT(pipeline), GST_STATE_NULL);
 
     StateChanged(MediaPlayer::State::Stopped);
@@ -997,6 +1034,9 @@ MediaPlayer::Result MediaPlayerPrivate::Seek(std::chrono::nanoseconds position) 
 }
 
 MediaPlayer::State MediaPlayerPrivate::GetState() {
+    if(stream_type == MediaPlayer::StreamType::ControlOnly)
+        return control_only_mediaplayer_state;
+
     GstState current_state;
     gst_element_get_state(GST_ELEMENT(pipeline), &current_state, NULL, GST_CLOCK_TIME_NONE);
 
@@ -1004,6 +1044,9 @@ MediaPlayer::State MediaPlayerPrivate::GetState() {
 }
 
 std::map<MediaPlayer::Tag, std::string> MediaPlayerPrivate::GetMetadata() {
+    if (stream_type == MediaPlayer::StreamType::ControlOnly)
+        return metadata;
+
     if (metadata.empty()) {
         if (tags) {
             gst_tag_list_foreach(tags, MediaPlayerPrivate::FillMetadata, this);

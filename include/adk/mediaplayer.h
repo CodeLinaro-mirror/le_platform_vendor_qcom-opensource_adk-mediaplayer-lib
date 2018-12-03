@@ -80,7 +80,8 @@ class MediaPlayer {
         Tone,
         Alarm,
         VoiceUI,
-        Call
+        Call,
+        ControlOnly
     };
 
     /** The current state of the media player */

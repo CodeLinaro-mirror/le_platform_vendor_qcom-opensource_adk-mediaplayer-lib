@@ -1774,3 +1774,80 @@ TEST_F(MPRISTest, MetadataTest_MPRIS) {
         n--;
     }
 }
+
+TEST_F(MPRISTest, ControlOnlyPlayerTest_MPRIS) {
+    int r;
+    auto player = adk::MediaPlayer::Create("MPRIS-control-only-player-test", adk::MediaPlayer::StreamType::ControlOnly);
+
+    auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
+    player->SetOnStateChangedCb(onStateChanged);
+
+    std::string rule;
+    rule = "type='signal',";
+    rule += "sender='org.mpris.MediaPlayer2.MPRIS-control-only-player-test',";
+    rule += "interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'";
+
+    int ret = sd_bus_add_match(bus, NULL, rule.c_str(), properties_changed_cb, this);
+    EXPECT_GT(ret, 0);
+
+    // MPRIS play is being called
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-control-only-player-test",
+        "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player",
+        "Play",
+        NULL,
+        &m,
+        NULL);
+
+    EXPECT_GT(r, 0);
+
+    EXPECT_TRUE(onStateChangedCalled);
+    onStateChangedCalled = false;
+
+    //MediaPlayer API Play called
+    auto res = player->Play();
+    EXPECT_TRUE(res == adk::MediaPlayer::Success);
+
+    for (;;) {
+        r = sd_bus_process(bus, NULL);
+        if ((r < 0) || (r > 0 && onPropertiesChanged == true))
+            break;
+
+        if (r > 0)
+            continue;
+
+        r = sd_bus_wait(bus, (uint64_t)-1);
+        if (r < 0)
+            break;
+    }
+
+    EXPECT_TRUE(onPropertiesChanged);
+    onPropertiesChanged = false;
+
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-control-only-player-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "PlaybackStatus");
+
+    EXPECT_GT(r, 0);
+
+    const char *playback_status;
+
+    r = sd_bus_message_enter_container(m, 'v', "s");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 's', &playback_status);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(strcmp(playback_status, "Playing"), 0);
+}

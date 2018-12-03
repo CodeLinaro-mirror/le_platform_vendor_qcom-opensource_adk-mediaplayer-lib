@@ -71,6 +71,7 @@ private:
     GstTagList *tags = NULL;
     MediaPlayer::StreamType stream_type;
     std::string app_name;
+    MediaPlayer::State control_only_mediaplayer_state;
     bool mute_state = false;
     double volume = 1.0;
     bool local_cover_art = false;
@@ -141,6 +142,8 @@ public:
     MediaPlayer::State StateToEnum(GstState state);
     void MetadataChanged();
     void StateChanged(MediaPlayer::State state);
+    void PlaybackStatusChanged(MediaPlayer::State state);
+    void ControlOnlyStateChanged(MediaPlayer::State state);
     static gboolean BusCallback(GstBus *bus, GstMessage *msg, gpointer data);
     static gboolean MainloopIsRunning(MediaPlayerPrivate *priv);
     static gboolean ProcessDBusRequest(gint fd, GIOCondition cond, gpointer user_data);

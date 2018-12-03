@@ -495,6 +495,76 @@ static const sd_bus_vtable mediaplayer_vtable[] = {
     SD_BUS_PROPERTY("Metadata", "a{sv}", property_get_metadata, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_VTABLE_END};
 
+static int control_only_method_next(sd_bus_message *m, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+
+    priv->Next();
+
+    return sd_bus_reply_method_return(m, NULL);
+}
+
+static int control_only_method_previous(sd_bus_message *m, void *userdata G_GNUC_UNUSED, sd_bus_error *ret_error G_GNUC_UNUSED) {
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+
+    priv->Previous();
+
+    return sd_bus_reply_method_return(m, NULL);
+}
+
+static int control_only_method_play(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+
+    priv->ControlOnlyStateChanged(MediaPlayer::State::Playing);
+
+    return sd_bus_reply_method_return(m, NULL);
+}
+
+static int control_only_method_pause(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+
+    priv->ControlOnlyStateChanged(MediaPlayer::State::Paused);
+
+    return sd_bus_reply_method_return(m, NULL);
+}
+
+static int control_only_method_play_pause(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+
+    if (priv->GetState() == MediaPlayer::State::Playing) {
+        priv->ControlOnlyStateChanged(MediaPlayer::State::Paused);
+    } else {
+        priv->ControlOnlyStateChanged(MediaPlayer::State::Playing);
+    }
+
+    return sd_bus_reply_method_return(m, NULL);
+}
+
+static int control_only_method_stop(sd_bus_message *m, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+
+    priv->ControlOnlyStateChanged(MediaPlayer::State::Stopped);
+
+    return sd_bus_reply_method_return(m, NULL);
+}
+
+// The vtable of our little object, implements the org.mpris.MediaPlayer2 interface
+static const sd_bus_vtable control_only_root_mediaplayer_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_VTABLE_END};
+
+// The vtable of our little object, implements the org.mpris.MediaPlayer2.Player interface
+static const sd_bus_vtable control_only_mediaplayer_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_METHOD("Next", NULL, NULL, control_only_method_next, 0),
+    SD_BUS_METHOD("Previous", NULL, NULL, control_only_method_previous, 0),
+    SD_BUS_METHOD("Play", NULL, NULL, control_only_method_play, 0),
+    SD_BUS_METHOD("Pause", NULL, NULL, control_only_method_pause, 0),
+    SD_BUS_METHOD("PlayPause", NULL, NULL, control_only_method_play_pause, 0),
+    SD_BUS_METHOD("Stop", NULL, NULL, control_only_method_stop, 0),
+    SD_BUS_PROPERTY("PlaybackStatus", "s", property_get_playback_status, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("Metadata", "a{sv}", property_get_metadata, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_VTABLE_END};
+
 void MediaPlayerPrivate::MPRISInit() {
     int res;
 
@@ -504,7 +574,7 @@ void MediaPlayerPrivate::MPRISInit() {
                 &slot,
                 "/org/mpris/MediaPlayer2",  // object path
                 "org.mpris.MediaPlayer2",   // interface name
-                root_mediaplayer_vtable,
+                (stream_type == MediaPlayer::StreamType::ControlOnly) ? control_only_root_mediaplayer_vtable : root_mediaplayer_vtable,
                 NULL);
 
             if (res < 0) {
@@ -515,7 +585,7 @@ void MediaPlayerPrivate::MPRISInit() {
                 &player_slot,
                 "/org/mpris/MediaPlayer2",        // object path
                 "org.mpris.MediaPlayer2.Player",  // interface name
-                mediaplayer_vtable,
+                (stream_type == MediaPlayer::StreamType::ControlOnly) ? control_only_mediaplayer_vtable : mediaplayer_vtable,
                 this);
 
             if (res < 0) {
