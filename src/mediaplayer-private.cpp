@@ -133,6 +133,7 @@ gboolean MediaPlayerPrivate::BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *
         }
 
         case GST_MESSAGE_EOS: {
+            gst_element_set_state(GST_ELEMENT(priv->pipeline), GST_STATE_READY);
             priv->StateChanged(MediaPlayer::State::Stopped);
 
             if (priv->onEndOfStream)
