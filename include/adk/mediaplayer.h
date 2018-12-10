@@ -250,7 +250,9 @@ class MediaPlayer {
 
     /** Sets the callback to be called when an error occurs. */
     void SetOnErrorCb(std::function<void(ErrorType error_type, std::string error_msg, std::string debug_msg)> onErrorCb);
-    /** Sets the callback to be called when the end of the current stream is reached. */
+    /** Sets the callback to be called when the end of the current stream is reached.
+     * on end of stream application can choose to set a new source to the player
+     * or stop the player */
     void SetOnEndOfStreamCb(std::function<void(void)> onEndOfStreamCb);
     /** Sets the callback to be called when an asynchronous operation is
      * successfully completed. */
