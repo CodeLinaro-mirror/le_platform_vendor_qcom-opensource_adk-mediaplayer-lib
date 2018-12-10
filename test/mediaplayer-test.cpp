@@ -1668,7 +1668,7 @@ TEST_F(MPRISTest, MetadataTest_MPRIS) {
         r = sd_bus_message_read_basic(m, 's', &tag);
         EXPECT_GT(r, 0);
 
-        if (strcmp(tag, "mpris:trackid") == 0 || strcmp(tag, "xesam:album") == 0 || strcmp(tag, "xesam:title") == 0 || strcmp(tag, "xesam:url") == 0 || strcmp(tag, "adk:SampleFormat") == 0) {
+        if (strcmp(tag, "xesam:album") == 0 || strcmp(tag, "xesam:title") == 0 || strcmp(tag, "xesam:url") == 0 || strcmp(tag, "adk:SampleFormat") == 0 || strcmp(tag, "xesam:audioChannels") == 0) {
             r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "s");
             EXPECT_GT(r, 0);
 
@@ -1678,9 +1678,7 @@ TEST_F(MPRISTest, MetadataTest_MPRIS) {
             r = sd_bus_message_exit_container(m);
             EXPECT_GT(r, 0);
 
-            if (strcmp(tag, "mpris:trackid") == 0) {
-                EXPECT_EQ(strcmp(value, "/org/mpris/MediaPlayer2/Track/0"), 0);
-            } else if (strcmp(tag, "xesam:album") == 0) {
+            if (strcmp(tag, "xesam:album") == 0) {
                 EXPECT_EQ(strcmp(value, "Dummy-Album"), 0);
             } else if (strcmp(tag, "xesam:title") == 0) {
                 EXPECT_EQ(strcmp(value, "Dummy-Title"), 0);
@@ -1688,28 +1686,48 @@ TEST_F(MPRISTest, MetadataTest_MPRIS) {
                 EXPECT_EQ(strcmp(value, DATA_PATH), 0);
             } else if (strcmp(tag, "adk:SampleFormat") == 0) {
                 EXPECT_EQ(strcmp(value, "F32LE"), 0);
+            } else if (strcmp(tag, "xesam:audioChannels") == 0) {
+                EXPECT_EQ(strcmp(value, "1"), 0);
             }
-        } else if (strcmp(tag, "mpris:length") == 0 || strcmp(tag, "xesam:audioBPM") == 0 || strcmp(tag, "xesam:audioSampleRate") == 0 || strcmp(tag, "xesam:audioChannels") == 0) {
-            uint64_t tmp;
+        } else if (strcmp(tag, "mpris:length") == 0) {
+            int64_t tmp;
 
-            r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "t");
+            r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "x");
             EXPECT_GT(r, 0);
 
-            r = sd_bus_message_read(m, "t", &tmp);
+            r = sd_bus_message_read(m, "x", &tmp);
             EXPECT_GT(r, 0);
 
             r = sd_bus_message_exit_container(m);
             EXPECT_GT(r, 0);
 
-            if (strcmp(tag, "mpris:length") == 0) {
-                EXPECT_EQ(tmp, (uint64_t)139319727891);
-            } else if (strcmp(tag, "xesam:audioBPM") == 0) {
-                EXPECT_EQ(tmp, 80000);
-            } else if (strcmp(tag, "xesam:audioSampleRate") == 0) {
-                EXPECT_EQ(tmp, 44100);
-            } else if (strcmp(tag, "xesam:audioChannels") == 0) {
-                EXPECT_EQ(tmp, 1);
-            }
+            EXPECT_EQ(tmp, (int64_t)139319727);
+        } else if (strcmp(tag, "xesam:audioBitrate") == 0) {
+            int32_t tmp;
+
+            r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "i");
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_read(m, "i", &tmp);
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_exit_container(m);
+            EXPECT_GT(r, 0);
+
+            EXPECT_EQ(tmp, 80000);
+        } else if (strcmp(tag, "xesam:audioSampleRate") == 0) {
+            double tmp;
+
+            r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "d");
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_read(m, "d", &tmp);
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_exit_container(m);
+            EXPECT_GT(r, 0);
+
+            EXPECT_EQ(tmp, 44100);
         } else if (strcmp(tag, "xesam:artist") == 0 || strcmp(tag, "xesam:genre") == 0) {
             int size = 0;
             std::vector<std::string> list;
@@ -1763,6 +1781,17 @@ TEST_F(MPRISTest, MetadataTest_MPRIS) {
             EXPECT_GT(r, 0);
 
             EXPECT_EQ(strcmp(value, "/tmp/cover_art_MPRIS-metadata-test.png"), 0);
+        } else if (strcmp(tag, "mpris:trackid") == 0) {
+            r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "o");
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_read_basic(m, 'o', &value);
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_exit_container(m);
+            EXPECT_GT(r, 0);
+
+            EXPECT_EQ(strcmp(value, "/org/mpris/MediaPlayer2/Track/0"), 0);
         } else {
             r = sd_bus_message_skip(m, "v");
             EXPECT_GT(r, 0);

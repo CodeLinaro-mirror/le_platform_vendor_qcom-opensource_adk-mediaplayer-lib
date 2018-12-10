@@ -27,14 +27,15 @@
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include <adk/mediaplayer.h>
 #include "mediaplayer-private.h"
+#include <adk/mediaplayer.h>
 
 #define TMP_PATH "/tmp"
 
 namespace adk {
 
-MediaPlayerPrivate::MediaPlayerPrivate(){}
+MediaPlayerPrivate::MediaPlayerPrivate() {
+}
 
 MediaPlayerPrivate::~MediaPlayerPrivate() {
     g_main_loop_quit(main_loop);
@@ -49,9 +50,6 @@ MediaPlayerPrivate::~MediaPlayerPrivate() {
 
     g_source_destroy(source);
     g_source_unref(source);
-
-    if (caps)
-        gst_caps_unref(caps);
 
     if (appsrc)
         gst_object_unref(appsrc);
@@ -263,7 +261,7 @@ void MediaPlayerPrivate::MainloopThread(MediaPlayerPrivate *priv) {
     g_source_unref(idle_source);
 }
 
-const char* MediaPlayerPrivate::EnumToString(MediaPlayer::StreamType type) {
+const char *MediaPlayerPrivate::EnumToString(MediaPlayer::StreamType type) {
     switch (type) {
         case MediaPlayer::StreamType::Music:
             return "music";
@@ -346,7 +344,7 @@ void MediaPlayerPrivate::FillMetadata(const GstTagList *list, const gchar *tag, 
             priv->metadata[MediaPlayer::Tag::Artist] = g_value_get_string(val);
 
         if ((strcmp(tag, "bitrate") == 0) && G_VALUE_HOLDS_UINT(val)) {
-            uint64_t bitrate = g_value_get_uint(val);
+            guint bitrate = g_value_get_uint(val);
             priv->metadata[MediaPlayer::Tag::AudioBitrate] = std::to_string(bitrate);
         }
 
@@ -697,8 +695,10 @@ void MediaPlayerPrivate::SourceSetup(GstElement *pipeline G_GNUC_UNUSED, GstElem
         gst_object_unref(priv->appsrc);
     priv->appsrc = GST_APP_SRC(gst_object_ref(source));
 
-    if (priv->caps)
+    if (priv->caps) {
         gst_app_src_set_caps(priv->appsrc, priv->caps);
+        gst_caps_unref(priv->caps);
+    }
 
     /* Set up Callbacks */
     appSrcCbs.need_data = NeedDataCb;

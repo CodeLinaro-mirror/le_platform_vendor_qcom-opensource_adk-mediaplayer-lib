@@ -27,8 +27,8 @@
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include "mediaplayer-private.h"
 #include <adk/mediaplayer.h>
+#include "mediaplayer-private.h"
 
 namespace adk {
 
@@ -354,7 +354,7 @@ static int property_get_metadata(
                 break;
 
             case MediaPlayer::Tag::AudioBitrate:
-                tag = "xesam:audioBPM";
+                tag = "xesam:audioBitrate";
                 break;
 
             case MediaPlayer::Tag::Genre:
@@ -367,6 +367,18 @@ static int property_get_metadata(
 
             case MediaPlayer::Tag::Url:
                 tag = "xesam:url";
+                break;
+
+            case MediaPlayer::Tag::Channels:
+                tag = "xesam:audioChannels";
+                break;
+
+            case MediaPlayer::Tag::SampleFormat:
+                tag = "adk:SampleFormat";
+                break;
+
+            case MediaPlayer::Tag::SampleRate:
+                tag = "xesam:audioSampleRate";
                 break;
 
             default:
@@ -384,7 +396,7 @@ static int property_get_metadata(
 
         value = it.second.c_str();
 
-        if (strcmp(tag, "xesam:album") == 0 || strcmp(tag, "xesam:title") == 0 || strcmp(tag, "xesam:url") == 0 || strcmp(tag, "mpris:artUrl") == 0) {
+        if (strcmp(tag, "xesam:album") == 0 || strcmp(tag, "xesam:title") == 0 || strcmp(tag, "xesam:url") == 0 || strcmp(tag, "mpris:artUrl") == 0 || strcmp(tag, "adk:SampleFormat") == 0 || strcmp(tag, "xesam:audioChannels") == 0) {
             r = sd_bus_message_open_container(reply, SD_BUS_TYPE_VARIANT, "s");
             if (r < 0)
                 return r;
@@ -396,16 +408,50 @@ static int property_get_metadata(
             r = sd_bus_message_close_container(reply);
             if (r < 0)
                 return r;
-        } else if (strcmp(tag, "mpris:length") == 0 || strcmp(tag, "xesam:audioBPM") == 0) {
-            uint64_t tmp;
+        } else if (strcmp(tag, "mpris:length") == 0) {
+            int64_t tmp;
 
-            sscanf(value, "%lu", &tmp);
+            sscanf(value, "%ld", &tmp);
 
-            r = sd_bus_message_open_container(reply, SD_BUS_TYPE_VARIANT, "t");
+            tmp = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::nanoseconds(tmp)).count();
+
+            r = sd_bus_message_open_container(reply, SD_BUS_TYPE_VARIANT, "x");
             if (r < 0)
                 return r;
 
-            r = sd_bus_message_append(reply, "t", tmp);
+            r = sd_bus_message_append(reply, "x", tmp);
+            if (r < 0)
+                return r;
+
+            r = sd_bus_message_close_container(reply);
+            if (r < 0)
+                return r;
+        } else if (strcmp(tag, "xesam:audioBitrate") == 0) {
+            int32_t tmp;
+
+            sscanf(value, "%d", &tmp);
+
+            r = sd_bus_message_open_container(reply, SD_BUS_TYPE_VARIANT, "i");
+            if (r < 0)
+                return r;
+
+            r = sd_bus_message_append(reply, "i", tmp);
+            if (r < 0)
+                return r;
+
+            r = sd_bus_message_close_container(reply);
+            if (r < 0)
+                return r;
+        } else if (strcmp(tag, "xesam:audioSampleRate") == 0) {
+            double tmp;
+
+            sscanf(value, "%lf", &tmp);
+
+            r = sd_bus_message_open_container(reply, SD_BUS_TYPE_VARIANT, "d");
+            if (r < 0)
+                return r;
+
+            r = sd_bus_message_append(reply, "d", tmp);
             if (r < 0)
                 return r;
 
@@ -452,11 +498,11 @@ static int property_get_metadata(
     if (r < 0)
         return r;
 
-    r = sd_bus_message_open_container(reply, SD_BUS_TYPE_VARIANT, "s");
+    r = sd_bus_message_open_container(reply, SD_BUS_TYPE_VARIANT, "o");
     if (r < 0)
         return r;
 
-    r = sd_bus_message_append_basic(reply, 's', "/org/mpris/MediaPlayer2/Track/0");
+    r = sd_bus_message_append_basic(reply, 'o', "/org/mpris/MediaPlayer2/Track/0");
     if (r < 0)
         return r;
 

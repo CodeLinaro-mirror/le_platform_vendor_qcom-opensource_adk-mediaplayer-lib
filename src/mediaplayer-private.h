@@ -48,7 +48,7 @@
 namespace adk {
 
 class MediaPlayerPrivate {
-private:
+ private:
     GstPipeline *pipeline = NULL;
     GstAppSrc *appsrc = NULL;
     GstCaps *caps = NULL;
@@ -96,7 +96,7 @@ private:
     std::function<void(bool mute_state)> onMuteUpdated;
     std::function<void(double volume)> onVolumeUpdated;
 
-public:
+ public:
     MediaPlayerPrivate();
     ~MediaPlayerPrivate();
     bool Init(std::string app_name, MediaPlayer::StreamType type);
