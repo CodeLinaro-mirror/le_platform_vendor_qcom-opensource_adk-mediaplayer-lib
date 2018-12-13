@@ -167,6 +167,11 @@ class MediaPlayerPrivate {
     static void SourceSetup(GstElement *pipeline, GstElement *source, gpointer user_data);
     void DBusDeinit();
     static int MethodHandlerCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    bool CanLoop();
+    bool CanShuffle();
+    bool CanGoNext();
+    bool CanGoPrevious();
+    MediaPlayer::StreamType GetStreamType();
 };
 }  // namespace adk
 

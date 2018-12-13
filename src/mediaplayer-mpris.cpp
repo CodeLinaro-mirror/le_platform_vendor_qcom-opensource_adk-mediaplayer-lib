@@ -267,6 +267,35 @@ static int property_set_loop_status(
     return r;
 }
 
+static int property_get_rate(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata G_GNUC_UNUSED,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    return sd_bus_message_append(reply, "d", 1.0);
+}
+
+static int property_set_rate(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata G_GNUC_UNUSED,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    double rate;
+
+    int r = sd_bus_message_read(reply, "d", &rate);
+    if (r < 0) {
+        return r;
+    }
+
+    return r;
+}
+
 static int property_get_shuffle(
     sd_bus *bus G_GNUC_UNUSED,
     const char *path G_GNUC_UNUSED,
@@ -301,21 +330,6 @@ static int property_set_shuffle(
     priv->SetShuffleStatus(shuffle_status);
 
     return r;
-}
-
-static int property_get_position(
-    sd_bus *bus G_GNUC_UNUSED,
-    const char *path G_GNUC_UNUSED,
-    const char *interface G_GNUC_UNUSED,
-    const char *property G_GNUC_UNUSED,
-    sd_bus_message *reply,
-    void *userdata,
-    sd_bus_error *error G_GNUC_UNUSED) {
-    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
-
-    auto position = std::chrono::duration_cast<std::chrono::microseconds>(priv->GetPosition());
-
-    return sd_bus_message_append(reply, "x", position.count());
 }
 
 static int property_get_metadata(
@@ -517,6 +531,185 @@ static int property_get_metadata(
     return sd_bus_message_close_container(reply);
 }
 
+static int property_get_volume(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+
+    auto volume = priv->GetVolume();
+
+    return sd_bus_message_append(reply, "d", volume);
+}
+
+static int property_set_volume(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+
+    double volume;
+
+    int r = sd_bus_message_read(reply, "d", &volume);
+    if (r < 0) {
+        return r;
+    }
+
+    if (!priv->SetVolume(volume))
+        return -1;
+
+    return r;
+}
+
+static int property_get_position(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+
+    auto position = std::chrono::duration_cast<std::chrono::microseconds>(priv->GetPosition());
+
+    return sd_bus_message_append(reply, "x", position.count());
+}
+
+static int property_get_minimum_rate(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata G_GNUC_UNUSED,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    return sd_bus_message_append(reply, "d", 1.0);
+}
+
+static int property_get_maximum_rate(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata G_GNUC_UNUSED,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    return sd_bus_message_append(reply, "d", 1.0);
+}
+
+static int property_get_can_go_next(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+
+    return sd_bus_message_append(reply, "b", priv->CanGoNext());
+}
+
+static int property_get_can_go_previous(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+
+    return sd_bus_message_append(reply, "b", priv->CanGoPrevious());
+}
+
+static int property_get_can_play(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata G_GNUC_UNUSED,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    return sd_bus_message_append(reply, "b", true);
+}
+
+static int property_get_can_pause(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata G_GNUC_UNUSED,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    return sd_bus_message_append(reply, "b", true);
+}
+
+static int property_get_can_seek(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+    bool value;
+
+    if (priv->GetStreamType() == MediaPlayer::StreamType::ControlOnly)
+        value = false;
+    else
+        value = priv->IsSeekable();
+
+    return sd_bus_message_append(reply, "b", value);
+}
+
+static int property_get_can_control(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata G_GNUC_UNUSED,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    return sd_bus_message_append(reply, "b", true);
+}
+
+static int property_get_can_loop(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+
+    return sd_bus_message_append(reply, "b", priv->CanLoop());
+}
+
+static int property_get_can_shuffle(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+
+    return sd_bus_message_append(reply, "b", priv->CanShuffle());
+}
+
 // The vtable of our little object, implements the org.mpris.MediaPlayer2 interface
 static const sd_bus_vtable root_mediaplayer_vtable[] = {
     SD_BUS_VTABLE_START(0),
@@ -536,9 +729,21 @@ static const sd_bus_vtable mediaplayer_vtable[] = {
     SD_BUS_METHOD("SetPosition", "ox", NULL, method_set_position, 0),
     SD_BUS_PROPERTY("PlaybackStatus", "s", property_get_playback_status, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_WRITABLE_PROPERTY("LoopStatus", "s", property_get_loop_status, property_set_loop_status, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_WRITABLE_PROPERTY("Rate", "d", property_get_rate, property_set_rate, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_WRITABLE_PROPERTY("Shuffle", "b", property_get_shuffle, property_set_shuffle, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
-    SD_BUS_PROPERTY("Position", "x", property_get_position, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_PROPERTY("Metadata", "a{sv}", property_get_metadata, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_WRITABLE_PROPERTY("Volume", "d", property_get_volume, property_set_volume, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("Position", "x", property_get_position, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("MinimumRate", "d", property_get_minimum_rate, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("MaximumRate", "d", property_get_maximum_rate, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("CanGoNext", "b", property_get_can_go_next, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("CanGoPrevious", "b", property_get_can_go_previous, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("CanPlay", "b", property_get_can_play, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("CanPause", "b", property_get_can_pause, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("CanSeek", "b", property_get_can_seek, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("CanControl", "b", property_get_can_control, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("CanLoop", "b", property_get_can_loop, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("CanShuffle", "b", property_get_can_shuffle, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_VTABLE_END};
 
 static int control_only_method_next(sd_bus_message *m, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
@@ -608,7 +813,22 @@ static const sd_bus_vtable control_only_mediaplayer_vtable[] = {
     SD_BUS_METHOD("PlayPause", NULL, NULL, control_only_method_play_pause, 0),
     SD_BUS_METHOD("Stop", NULL, NULL, control_only_method_stop, 0),
     SD_BUS_PROPERTY("PlaybackStatus", "s", property_get_playback_status, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_WRITABLE_PROPERTY("LoopStatus", "s", property_get_loop_status, property_set_loop_status, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_WRITABLE_PROPERTY("Rate", "d", property_get_rate, property_set_rate, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_WRITABLE_PROPERTY("Shuffle", "b", property_get_shuffle, property_set_shuffle, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_PROPERTY("Metadata", "a{sv}", property_get_metadata, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_WRITABLE_PROPERTY("Volume", "d", property_get_volume, property_set_volume, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("Position", "x", property_get_position, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("MinimumRate", "d", property_get_minimum_rate, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("MaximumRate", "d", property_get_maximum_rate, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("CanGoNext", "b", property_get_can_go_next, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("CanGoPrevious", "b", property_get_can_go_previous, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("CanPlay", "b", property_get_can_play, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("CanPause", "b", property_get_can_pause, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("CanSeek", "b", property_get_can_seek, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("CanControl", "b", property_get_can_control, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("CanLoop", "b", property_get_can_loop, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("CanShuffle", "b", property_get_can_shuffle, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_VTABLE_END};
 
 void MediaPlayerPrivate::MPRISInit() {

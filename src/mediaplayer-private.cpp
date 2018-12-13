@@ -610,7 +610,7 @@ int MediaPlayerPrivate::DBusInit() {
         }
 
         /// Take a well-known service name so that clients can find us
-        if((stream_type == MediaPlayer::StreamType::Music) || (stream_type == MediaPlayer::StreamType::ControlOnly)) {
+        if ((stream_type == MediaPlayer::StreamType::Music) || (stream_type == MediaPlayer::StreamType::ControlOnly)) {
             res = sd_bus_request_name(d_bus, ("org.mpris.MediaPlayer2." + app_name).c_str(), 0);
 
             if (res < 0) {
@@ -751,6 +751,38 @@ int MediaPlayerPrivate::MethodHandlerCb(sd_bus_message *m, void *userdata, sd_bu
     return 1;
 }
 
+bool MediaPlayerPrivate::CanLoop() {
+    if (onLoopModeChange)
+        return true;
+    else
+        return false;
+}
+
+bool MediaPlayerPrivate::CanShuffle() {
+    if (onShuffleStatusChange)
+        return true;
+    else
+        return false;
+}
+
+bool MediaPlayerPrivate::CanGoNext() {
+    if (onNext)
+        return true;
+    else
+        return false;
+}
+
+bool MediaPlayerPrivate::CanGoPrevious() {
+    if (onPrevious)
+        return true;
+    else
+        return false;
+}
+
+MediaPlayer::StreamType MediaPlayerPrivate::GetStreamType() {
+    return stream_type;
+}
+
 bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type) {
     if (type != MediaPlayer::StreamType::ControlOnly) {
         // Technically this needs to be called just once, but repeated calls will
@@ -801,7 +833,7 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type) {
     else {
         if (pipeline)
             return true;
-         else
+        else
             return false;
     }
 }
@@ -1031,7 +1063,7 @@ MediaPlayer::Result MediaPlayerPrivate::Seek(std::chrono::nanoseconds position) 
 }
 
 MediaPlayer::State MediaPlayerPrivate::GetState() {
-    if(stream_type == MediaPlayer::StreamType::ControlOnly)
+    if (stream_type == MediaPlayer::StreamType::ControlOnly)
         return control_only_mediaplayer_state;
 
     GstState current_state;

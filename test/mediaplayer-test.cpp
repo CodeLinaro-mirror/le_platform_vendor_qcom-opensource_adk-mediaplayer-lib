@@ -1880,3 +1880,538 @@ TEST_F(MPRISTest, ControlOnlyPlayerTest_MPRIS) {
 
     EXPECT_EQ(strcmp(playback_status, "Playing"), 0);
 }
+
+TEST_F(MPRISTest, VolumeTest_MPRIS) {
+    auto player = adk::MediaPlayer::Create("MPRIS-volume-test");
+
+    int r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-volume-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Set",
+        NULL,
+        &m,
+        "ssv",
+        "org.mpris.MediaPlayer2.Player",
+        "Volume",
+        "d",
+        0.65);
+
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-volume-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "Volume");
+
+    EXPECT_GT(r, 0);
+
+    double volume;
+
+    r = sd_bus_message_enter_container(m, 'v', "d");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'd', &volume);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(std::round(volume * 100), 65);
+}
+
+TEST_F(MPRISTest, RateTest_MPRIS) {
+    auto player = adk::MediaPlayer::Create("MPRIS-rate-test");
+
+    int r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-rate-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "Rate");
+
+    EXPECT_GT(r, 0);
+
+    double rate;
+
+    r = sd_bus_message_enter_container(m, 'v', "d");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'd', &rate);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(rate, 1.0);
+
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-rate-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Set",
+        NULL,
+        &m,
+        "ssv",
+        "org.mpris.MediaPlayer2.Player",
+        "Rate",
+        "d",
+        2.3);
+
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-rate-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "Rate");
+
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_enter_container(m, 'v', "d");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'd', &rate);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(rate, 1.0);
+}
+
+TEST_F(MPRISTest, PropertiesTest_MPRIS) {
+    auto player = adk::MediaPlayer::Create("MPRIS-properties-test");
+
+    /// Test case for Minimum Rate Property.
+    int r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-properties-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "MinimumRate");
+
+    EXPECT_GT(r, 0);
+
+    double min_rate;
+
+    r = sd_bus_message_enter_container(m, 'v', "d");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'd', &min_rate);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(min_rate, 1.0);
+
+    /// Test case for Maximum Rate Property.
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-properties-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "MaximumRate");
+
+    EXPECT_GT(r, 0);
+
+    double max_rate;
+
+    r = sd_bus_message_enter_container(m, 'v', "d");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'd', &max_rate);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(max_rate, 1.0);
+
+    /// Test case for CanGoNext Property.
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-properties-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "CanGoNext");
+
+    EXPECT_GT(r, 0);
+
+    int can_go_next;
+
+    r = sd_bus_message_enter_container(m, 'v', "b");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'b', &can_go_next);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(can_go_next, 0);
+
+    auto onNext = std::bind(std::mem_fn(&MPRISTest::OnNext), this);
+    player->SetNextCb(onNext);
+
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-properties-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "CanGoNext");
+
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_enter_container(m, 'v', "b");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'b', &can_go_next);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(can_go_next, 1);
+
+    /// Test case for CanGoPrevious Property.
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-properties-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "CanGoPrevious");
+
+    EXPECT_GT(r, 0);
+
+    int can_go_previous;
+
+    r = sd_bus_message_enter_container(m, 'v', "b");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'b', &can_go_previous);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(can_go_previous, 0);
+
+    auto onPrevious = std::bind(std::mem_fn(&MPRISTest::OnPrevious), this);
+    player->SetPreviousCb(onPrevious);
+
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-properties-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "CanGoPrevious");
+
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_enter_container(m, 'v', "b");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'b', &can_go_previous);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(can_go_previous, 1);
+
+    /// Test case for CanPlay Property.
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-properties-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "CanPlay");
+
+    EXPECT_GT(r, 0);
+
+    int can_play;
+
+    r = sd_bus_message_enter_container(m, 'v', "b");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'b', &can_play);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(can_play, 1);
+
+    /// Test case for CanPause Property.
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-properties-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "CanPause");
+
+    EXPECT_GT(r, 0);
+
+    int can_pause;
+
+    r = sd_bus_message_enter_container(m, 'v', "b");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'b', &can_pause);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(can_pause, 1);
+
+    /// Test case for CanSeek Property.
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-properties-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "CanSeek");
+
+    EXPECT_GT(r, 0);
+
+    int can_seek;
+
+    r = sd_bus_message_enter_container(m, 'v', "b");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'b', &can_seek);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(can_seek, 0);
+
+    auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
+    player->SetOnStateChangedCb(onStateChanged);
+
+    EXPECT_TRUE(player->SetSource("file://" LOCAL_MEDIA_MP4_FILE));
+
+    player->Play();
+
+    EXPECT_TRUE(WaitForObserverSc());
+    EXPECT_TRUE(onStateChangedCalled);
+    onStateChangedCalled = false;
+
+    EXPECT_EQ(current_state, adk::MediaPlayer::State::Playing);
+
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-properties-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "CanSeek");
+
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_enter_container(m, 'v', "b");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'b', &can_seek);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(can_seek, 1);
+
+    player->Stop();
+
+    /// Test case for CanControl Property.
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-properties-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "CanControl");
+
+    EXPECT_GT(r, 0);
+
+    int can_control;
+
+    r = sd_bus_message_enter_container(m, 'v', "b");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'b', &can_control);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(can_control, 1);
+
+    /// Test case for CanLoop Property.
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-properties-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "CanLoop");
+
+    EXPECT_GT(r, 0);
+
+    int can_loop;
+
+    r = sd_bus_message_enter_container(m, 'v', "b");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'b', &can_loop);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(can_loop, 0);
+
+    auto onLoopModeChanged = std::bind(std::mem_fn(&MPRISTest::OnLoopModeChanged), this, _1);
+    player->SetLoopModeChangeCb(onLoopModeChanged);
+
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-properties-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "CanLoop");
+
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_enter_container(m, 'v', "b");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'b', &can_loop);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(can_loop, 1);
+
+    /// Test case for CanShuffle Property.
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-properties-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "CanShuffle");
+
+    EXPECT_GT(r, 0);
+
+    int can_shuffle;
+
+    r = sd_bus_message_enter_container(m, 'v', "b");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'b', &can_shuffle);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(can_shuffle, 0);
+
+    auto onShuffleStatusChanged = std::bind(std::mem_fn(&MPRISTest::OnShuffleStatusChanged), this, _1);
+    player->SetShuffleStatusChangeCb(onShuffleStatusChanged);
+
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-properties-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "CanShuffle");
+
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_enter_container(m, 'v', "b");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'b', &can_shuffle);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(can_shuffle, 1);
+}
