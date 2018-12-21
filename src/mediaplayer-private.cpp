@@ -448,7 +448,7 @@ int MediaPlayerPrivate::InitVolumeCb(sd_bus_message *m, void *userdata, sd_bus_e
             break;
         }
 
-        r = sd_bus_message_read_basic(m, 'd', &priv->volume);
+        r = sd_bus_message_read_basic(m, 'd', &volume);
         if (r < 0) {
             break;
         }
