@@ -86,7 +86,15 @@ class MediaPlayerTest : public ::testing::Test {
         onMetadataChangedCalled = true;
     }
 
-    bool onErrorCalled = false, onAsyncDoneCalled = false, onEndOfStreamCalled = false, onStateChangedCalled = false, onMetadataChangedCalled = false;
+    void OnLoopModeChanged(adk::MediaPlayer::LoopMode mode G_GNUC_UNUSED) {
+        OnLoopModeChangedCalled = true;
+    }
+
+    void OnShuffleStatusChanged(bool status G_GNUC_UNUSED) {
+        OnShuffleStatusChangedCalled = true;
+    }
+
+    bool onErrorCalled = false, onAsyncDoneCalled = false, OnShuffleStatusChangedCalled = true, OnLoopModeChangedCalled = true, onEndOfStreamCalled = false, onStateChangedCalled = false, onMetadataChangedCalled = false;
     adk::MediaPlayer::State current_state;
 
  protected:
@@ -200,6 +208,34 @@ TEST_F(MediaPlayerTest, Stop) {
     EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_SHORT));
     player->Play();
     EXPECT_EQ(adk::MediaPlayer::Success, player->Stop());
+}
+
+TEST_F(MediaPlayerTest, Loop) {
+    auto player = adk::MediaPlayer::Create("test-app-loop");
+
+    auto onLoopModeChanged = std::bind(std::mem_fn(&MediaPlayerTest::OnLoopModeChanged), this, _1);
+    player->SetLoopModeChangeCb(onLoopModeChanged);
+
+    EXPECT_EQ(adk::MediaPlayer::LoopMode::None, player->GetLoopMode());
+
+    player->SetLoopMode(adk::MediaPlayer::LoopMode::Track);
+    EXPECT_TRUE(OnLoopModeChangedCalled);
+    EXPECT_EQ(adk::MediaPlayer::LoopMode::Track, player->GetLoopMode());
+    OnLoopModeChangedCalled = false;
+}
+
+TEST_F(MediaPlayerTest, Shuffle) {
+    auto player = adk::MediaPlayer::Create("test-app-shuffle");
+
+    auto onShuffleStatusChanged = std::bind(std::mem_fn(&MediaPlayerTest::OnShuffleStatusChanged), this, _1);
+    player->SetShuffleStatusChangeCb(onShuffleStatusChanged);
+
+    EXPECT_FALSE(player->GetShuffleStatus());
+
+    player->SetShuffleStatus(true);
+    EXPECT_TRUE(OnShuffleStatusChangedCalled);
+    EXPECT_TRUE(player->GetShuffleStatus());
+    OnShuffleStatusChangedCalled = false;
 }
 
 TEST_F(MediaPlayerTest, GetDuration) {
@@ -664,6 +700,55 @@ TEST_F(MediaPlayerTest, GetMetadata) {
     EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Duration], "139319727891");
     EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Genre], "Rock,Jazz");
     EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Title], "Dummy-Title");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Channels], "1");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::SampleFormat], "F32LE");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::SampleRate], "44100");
+
+    int16_t buffer[SIZE];
+    int i;
+    int16_t amp = 0.5 * 32767;
+
+    for (i = 0; i < SIZE; i++) {
+        buffer[i] = (int16_t)(amp * sin((440.0 * (2 * 3.1415926536) * (double)i) / 44100.0));
+    }
+
+    adk::MediaPlayer::MediaInfo info = {
+        .format =
+            "audio/x-raw, channels=(int)1, rate=(int)44100, "
+            "format=(string)S16LE, layout=(string)interleaved"};
+
+    auto index = 0;
+    auto end = false;
+
+    auto ret = player->SetSource(info, [&](size_t size) {
+            int samples = size / 2;
+
+            // We expect to not get the need data callback once we hit end-of-stream
+            EXPECT_FALSE(end);
+
+            if (index < SIZE) {
+                samples = MIN(samples, SIZE - index);
+                EXPECT_TRUE(player->PushBuffer(buffer + index, samples * 2));
+                index += samples;
+            } else {
+                end = true;
+                EXPECT_TRUE(player->PushEndOfStream());
+            } },
+        NULL);
+
+    EXPECT_TRUE(ret);
+
+    res = player->Play();
+
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onAsyncDoneCalled);
+    onAsyncDoneCalled = false;
+
+    metadata = player->GetMetadata();
+
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Channels], "1");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::SampleFormat], "S16LE");
+    EXPECT_EQ(metadata[adk::MediaPlayer::Tag::SampleRate], "44100");
 }
 
 TEST_F(MediaPlayerTest, CoverArt) {
@@ -826,6 +911,14 @@ class MPRISTest : public ::testing::Test {
         onPreviousCalled = true;
     }
 
+    void OnLoopModeChanged(adk::MediaPlayer::LoopMode mode G_GNUC_UNUSED) {
+        OnLoopModeChangedCalled = true;
+    }
+
+    void OnShuffleStatusChanged(bool status G_GNUC_UNUSED) {
+        OnShuffleStatusChangedCalled = true;
+    }
+
     static int properties_changed_cb(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *err G_GNUC_UNUSED) {
         MPRISTest *mpris_test = (MPRISTest *)userdata;
 
@@ -834,7 +927,7 @@ class MPRISTest : public ::testing::Test {
         return 1;
     }
 
-    bool onStateChangedCalled = false, onPropertiesChanged = false, onNextCalled = false, onPreviousCalled = false, onAsyncDoneCalled = false;
+    bool onStateChangedCalled = false, OnLoopModeChangedCalled = false, OnShuffleStatusChangedCalled = false, onPropertiesChanged = false, onNextCalled = false, onPreviousCalled = false, onAsyncDoneCalled = false;
     adk::MediaPlayer::State current_state;
     sd_bus_message *m = NULL;
     sd_bus *bus;
@@ -919,6 +1012,126 @@ TEST_F(MPRISTest, NextPreviousTest_MPRIS) {
 
     EXPECT_TRUE(onPreviousCalled);
     onPreviousCalled = false;
+}
+
+TEST_F(MPRISTest, LoopTest_MPRIS) {
+    auto player = adk::MediaPlayer::Create("MPRIS-loop-test");
+
+    auto onLoopModeChanged = std::bind(std::mem_fn(&MPRISTest::OnLoopModeChanged), this, _1);
+    player->SetLoopModeChangeCb(onLoopModeChanged);
+
+    std::string rule;
+    rule = "type='signal',";
+    rule += "sender='org.mpris.MediaPlayer2.MPRIS-loop-test',";
+    rule += "interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'";
+
+    int ret = sd_bus_add_match(bus, NULL, rule.c_str(), properties_changed_cb, this);
+    EXPECT_GT(ret, 0);
+
+    player->SetLoopMode(adk::MediaPlayer::LoopMode::Track);
+    int r;
+
+    for (;;) {
+        r = sd_bus_process(bus, NULL);
+        if ((r < 0) || (r > 0 && onPropertiesChanged == true))
+            break;
+
+        if (r > 0)
+            continue;
+
+        r = sd_bus_wait(bus, (uint64_t)-1);
+        if (r < 0)
+            break;
+    }
+
+    EXPECT_TRUE(onPropertiesChanged);
+    onPropertiesChanged = false;
+
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-loop-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "LoopStatus");
+
+    EXPECT_GT(r, 0);
+
+    const char *loop_mode;
+
+    r = sd_bus_message_enter_container(m, 'v', "s");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 's', &loop_mode);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(strcmp(loop_mode, "Track"), 0);
+}
+
+TEST_F(MPRISTest, ShuffleTest_MPRIS) {
+    auto player = adk::MediaPlayer::Create("MPRIS-shuffle-test");
+
+    auto onShuffleStatusChanged = std::bind(std::mem_fn(&MPRISTest::OnShuffleStatusChanged), this, _1);
+    player->SetShuffleStatusChangeCb(onShuffleStatusChanged);
+
+    std::string rule;
+    rule = "type='signal',";
+    rule += "sender='org.mpris.MediaPlayer2.MPRIS-shuffle-test',";
+    rule += "interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'";
+
+    int ret = sd_bus_add_match(bus, NULL, rule.c_str(), properties_changed_cb, this);
+    EXPECT_GT(ret, 0);
+
+    player->SetShuffleStatus(true);
+    int r;
+
+    for (;;) {
+        r = sd_bus_process(bus, NULL);
+        if ((r < 0) || (r > 0 && onPropertiesChanged == true))
+            break;
+
+        if (r > 0)
+            continue;
+
+        r = sd_bus_wait(bus, (uint64_t)-1);
+        if (r < 0)
+            break;
+    }
+
+    EXPECT_TRUE(onPropertiesChanged);
+    onPropertiesChanged = false;
+
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-shuffle-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "Shuffle");
+
+    EXPECT_GT(r, 0);
+
+    bool shuffle_status;
+
+    r = sd_bus_message_enter_container(m, 'v', "b");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 'b', &shuffle_status);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_TRUE(shuffle_status);
 }
 
 TEST_F(MPRISTest, PlayTest_MPRIS) {
@@ -1455,7 +1668,7 @@ TEST_F(MPRISTest, MetadataTest_MPRIS) {
         r = sd_bus_message_read_basic(m, 's', &tag);
         EXPECT_GT(r, 0);
 
-        if (strcmp(tag, "mpris:trackid") == 0 || strcmp(tag, "xesam:album") == 0 || strcmp(tag, "xesam:title") == 0 || strcmp(tag, "xesam:url") == 0) {
+        if (strcmp(tag, "xesam:album") == 0 || strcmp(tag, "xesam:title") == 0 || strcmp(tag, "xesam:url") == 0 || strcmp(tag, "adk:SampleFormat") == 0 || strcmp(tag, "xesam:audioChannels") == 0) {
             r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "s");
             EXPECT_GT(r, 0);
 
@@ -1465,32 +1678,56 @@ TEST_F(MPRISTest, MetadataTest_MPRIS) {
             r = sd_bus_message_exit_container(m);
             EXPECT_GT(r, 0);
 
-            if (strcmp(tag, "mpris:trackid") == 0) {
-                EXPECT_EQ(strcmp(value, "/org/mpris/MediaPlayer2/Track/0"), 0);
-            } else if (strcmp(tag, "xesam:album") == 0) {
+            if (strcmp(tag, "xesam:album") == 0) {
                 EXPECT_EQ(strcmp(value, "Dummy-Album"), 0);
             } else if (strcmp(tag, "xesam:title") == 0) {
                 EXPECT_EQ(strcmp(value, "Dummy-Title"), 0);
             } else if (strcmp(tag, "xesam:url") == 0) {
                 EXPECT_EQ(strcmp(value, DATA_PATH), 0);
+            } else if (strcmp(tag, "adk:SampleFormat") == 0) {
+                EXPECT_EQ(strcmp(value, "F32LE"), 0);
+            } else if (strcmp(tag, "xesam:audioChannels") == 0) {
+                EXPECT_EQ(strcmp(value, "1"), 0);
             }
-        } else if (strcmp(tag, "mpris:length") == 0 || strcmp(tag, "xesam:audioBPM") == 0) {
-            uint64_t tmp;
+        } else if (strcmp(tag, "mpris:length") == 0) {
+            int64_t tmp;
 
-            r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "t");
+            r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "x");
             EXPECT_GT(r, 0);
 
-            r = sd_bus_message_read(m, "t", &tmp);
+            r = sd_bus_message_read(m, "x", &tmp);
             EXPECT_GT(r, 0);
 
             r = sd_bus_message_exit_container(m);
             EXPECT_GT(r, 0);
 
-            if (strcmp(tag, "mpris:length") == 0) {
-                EXPECT_EQ(tmp, (uint64_t)139319727891);
-            } else if (strcmp(tag, "xesam:audioBPM") == 0) {
-                EXPECT_EQ(tmp, 80000);
-            }
+            EXPECT_EQ(tmp, (int64_t)139319727);
+        } else if (strcmp(tag, "xesam:audioBitrate") == 0) {
+            int32_t tmp;
+
+            r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "i");
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_read(m, "i", &tmp);
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_exit_container(m);
+            EXPECT_GT(r, 0);
+
+            EXPECT_EQ(tmp, 80000);
+        } else if (strcmp(tag, "xesam:audioSampleRate") == 0) {
+            double tmp;
+
+            r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "d");
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_read(m, "d", &tmp);
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_exit_container(m);
+            EXPECT_GT(r, 0);
+
+            EXPECT_EQ(tmp, 44100);
         } else if (strcmp(tag, "xesam:artist") == 0 || strcmp(tag, "xesam:genre") == 0) {
             int size = 0;
             std::vector<std::string> list;
@@ -1544,6 +1781,17 @@ TEST_F(MPRISTest, MetadataTest_MPRIS) {
             EXPECT_GT(r, 0);
 
             EXPECT_EQ(strcmp(value, "/tmp/cover_art_MPRIS-metadata-test.png"), 0);
+        } else if (strcmp(tag, "mpris:trackid") == 0) {
+            r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "o");
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_read_basic(m, 'o', &value);
+            EXPECT_GT(r, 0);
+
+            r = sd_bus_message_exit_container(m);
+            EXPECT_GT(r, 0);
+
+            EXPECT_EQ(strcmp(value, "/org/mpris/MediaPlayer2/Track/0"), 0);
         } else {
             r = sd_bus_message_skip(m, "v");
             EXPECT_GT(r, 0);
@@ -1554,4 +1802,81 @@ TEST_F(MPRISTest, MetadataTest_MPRIS) {
 
         n--;
     }
+}
+
+TEST_F(MPRISTest, ControlOnlyPlayerTest_MPRIS) {
+    int r;
+    auto player = adk::MediaPlayer::Create("MPRIS-control-only-player-test", adk::MediaPlayer::StreamType::ControlOnly);
+
+    auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
+    player->SetOnStateChangedCb(onStateChanged);
+
+    std::string rule;
+    rule = "type='signal',";
+    rule += "sender='org.mpris.MediaPlayer2.MPRIS-control-only-player-test',";
+    rule += "interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'";
+
+    int ret = sd_bus_add_match(bus, NULL, rule.c_str(), properties_changed_cb, this);
+    EXPECT_GT(ret, 0);
+
+    // MPRIS play is being called
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-control-only-player-test",
+        "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player",
+        "Play",
+        NULL,
+        &m,
+        NULL);
+
+    EXPECT_GT(r, 0);
+
+    EXPECT_TRUE(onStateChangedCalled);
+    onStateChangedCalled = false;
+
+    //MediaPlayer API Play called
+    auto res = player->Play();
+    EXPECT_TRUE(res == adk::MediaPlayer::Success);
+
+    for (;;) {
+        r = sd_bus_process(bus, NULL);
+        if ((r < 0) || (r > 0 && onPropertiesChanged == true))
+            break;
+
+        if (r > 0)
+            continue;
+
+        r = sd_bus_wait(bus, (uint64_t)-1);
+        if (r < 0)
+            break;
+    }
+
+    EXPECT_TRUE(onPropertiesChanged);
+    onPropertiesChanged = false;
+
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-control-only-player-test",
+        "/org/mpris/MediaPlayer2",
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        NULL,
+        &m,
+        "ss",
+        "org.mpris.MediaPlayer2.Player",
+        "PlaybackStatus");
+
+    EXPECT_GT(r, 0);
+
+    const char *playback_status;
+
+    r = sd_bus_message_enter_container(m, 'v', "s");
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_read_basic(m, 's', &playback_status);
+    EXPECT_GT(r, 0);
+
+    r = sd_bus_message_exit_container(m);
+    EXPECT_GT(r, 0);
+
+    EXPECT_EQ(strcmp(playback_status, "Playing"), 0);
 }

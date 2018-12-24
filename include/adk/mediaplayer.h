@@ -56,7 +56,7 @@
 
 namespace adk {
 /** \cond */
-typedef struct MediaPlayerPrivate MediaPlayerPrivate;
+class MediaPlayerPrivate;
 /** \endccond */
 
 class MediaPlayer {
@@ -80,7 +80,8 @@ class MediaPlayer {
         Tone,
         Alarm,
         VoiceUI,
-        Call
+        Call,
+        ControlOnly
     };
 
     /** The current state of the media player */
@@ -99,7 +100,16 @@ class MediaPlayer {
         Duration,
         Genre,
         Title,
-        Url
+        Url,
+        Channels,
+        SampleFormat,
+        SampleRate
+    };
+
+    enum class LoopMode {
+        None,
+        Track,
+        Playlist
     };
 
     /** The error type for error callbacks. Not currently useful, but might be
@@ -173,6 +183,14 @@ class MediaPlayer {
      * trigger a callback (see SetPreviousCb()) as the library does not
      * implement support for playlists. */
     bool Previous();
+    /* Retrieves the Loop mode status of player. */
+    LoopMode GetLoopMode();
+    /* Sets the Loop mode status of Player. */
+    void SetLoopMode(LoopMode mode);
+    /* Retrieves the current Shuffle mode status of player. */
+    bool GetShuffleStatus();
+    /* Sets the Shuffle mode status of player. */
+    void SetShuffleStatus(bool status);
     /** Starts playback. */
     Result Play();
     /** Pauses playback. */
@@ -232,7 +250,9 @@ class MediaPlayer {
 
     /** Sets the callback to be called when an error occurs. */
     void SetOnErrorCb(std::function<void(ErrorType error_type, std::string error_msg, std::string debug_msg)> onErrorCb);
-    /** Sets the callback to be called when the end of the current stream is reached. */
+    /** Sets the callback to be called when the end of the current stream is reached.
+     * on end of stream application can choose to set a new source to the player
+     * or stop the player */
     void SetOnEndOfStreamCb(std::function<void(void)> onEndOfStreamCb);
     /** Sets the callback to be called when an asynchronous operation is
      * successfully completed. */
@@ -251,6 +271,14 @@ class MediaPlayer {
      * some other system component (for example, as the result of a button
      * press. */
     void SetPreviousCb(std::function<void(void)> onPreviousCb);
+    /** Sets the callback to be called when the Loop Status is enabled.
+     * This may occur either by a call to Loop(), or by some interaction from
+     * some other system component. */
+    void SetLoopModeChangeCb(std::function<void(LoopMode)> onLoopModeChangeCb);
+    /** Sets the callback to be called when the Shuffle mode is being set.
+     * This may occur either by a call to Shuffle(), or by some interaction from
+     * some other system component. */
+    void SetShuffleStatusChangeCb(std::function<void(bool)> onShuffleStatusChangeCb);
     /** Sets the callback to be called when the pipeline is buffering.
      * This may occur when the application is streaming content and the
      * pipeline dosent have enough data for smooth playback. When this
