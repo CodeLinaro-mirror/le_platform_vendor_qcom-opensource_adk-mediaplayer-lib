@@ -51,10 +51,12 @@ static int method_previous(sd_bus_message *m, void *userdata G_GNUC_UNUSED, sd_b
 static int method_play(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
     MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
 
-    MediaPlayer::Result res = priv->Play();
+    if (!priv->PlayCb()) {
+        MediaPlayer::Result res = priv->Play();
 
-    if (res == MediaPlayer::Result::Failure) {
-        return -1;
+        if (res == MediaPlayer::Result::Failure) {
+            return -1;
+        }
     }
 
     return sd_bus_reply_method_return(m, NULL);
@@ -63,10 +65,12 @@ static int method_play(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_e
 static int method_pause(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
     MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
 
-    MediaPlayer::Result res = priv->Pause();
+    if (!priv->PauseCb()) {
+        MediaPlayer::Result res = priv->Pause();
 
-    if (res == MediaPlayer::Result::Failure) {
-        return -1;
+        if (res == MediaPlayer::Result::Failure) {
+            return -1;
+        }
     }
 
     return sd_bus_reply_method_return(m, NULL);
@@ -76,15 +80,19 @@ static int method_play_pause(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd
     MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
 
     if (priv->GetState() == MediaPlayer::State::Playing) {
-        MediaPlayer::Result res = priv->Pause();
+        if (!priv->PauseCb()) {
+            MediaPlayer::Result res = priv->Pause();
 
-        if (res == MediaPlayer::Result::Failure)
-            return -1;
+            if (res == MediaPlayer::Result::Failure)
+                return -1;
+        }
     } else {
-        MediaPlayer::Result res = priv->Play();
+        if (!priv->PlayCb()) {
+            MediaPlayer::Result res = priv->Play();
 
-        if (res == MediaPlayer::Result::Failure)
-            return -1;
+            if (res == MediaPlayer::Result::Failure)
+                return -1;
+        }
     }
 
     return sd_bus_reply_method_return(m, NULL);
@@ -93,10 +101,12 @@ static int method_play_pause(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd
 static int method_stop(sd_bus_message *m, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
     MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
 
-    MediaPlayer::Result res = priv->Stop();
+    if (!priv->StopCb()) {
+        MediaPlayer::Result res = priv->Stop();
 
-    if (res == MediaPlayer::Result::Failure) {
-        return -1;
+        if (res == MediaPlayer::Result::Failure) {
+            return -1;
+        }
     }
 
     return sd_bus_reply_method_return(m, NULL);
