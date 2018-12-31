@@ -783,6 +783,33 @@ MediaPlayer::StreamType MediaPlayerPrivate::GetStreamType() {
     return stream_type;
 }
 
+bool MediaPlayerPrivate::PlayCb() {
+    if (onPlay) {
+        onPlay();
+        return true;
+    }
+
+    return false;
+}
+
+bool MediaPlayerPrivate::PauseCb() {
+    if (onPause) {
+        onPause();
+        return true;
+    }
+
+    return false;
+}
+
+bool MediaPlayerPrivate::StopCb() {
+    if (onStop) {
+        onStop();
+        return true;
+    }
+
+    return false;
+}
+
 bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type) {
     if (type != MediaPlayer::StreamType::ControlOnly) {
         // Technically this needs to be called just once, but repeated calls will
@@ -1225,6 +1252,18 @@ void MediaPlayerPrivate::SetOnMuteUpdatedCb(std::function<void(bool mute_state)>
 
 void MediaPlayerPrivate::SetOnVolumeUpdatedCb(std::function<void(double volume)> onVolumeUpdatedCb) {
     onVolumeUpdated = onVolumeUpdatedCb;
+}
+
+void MediaPlayerPrivate::SetPlayCb(std::function<void(void)> onPlayCb) {
+    onPlay = onPlayCb;
+}
+
+void MediaPlayerPrivate::SetPauseCb(std::function<void(void)> onPauseCb) {
+    onPause = onPauseCb;
+}
+
+void MediaPlayerPrivate::SetStopCb(std::function<void(void)> onStopCb) {
+    onStop = onStopCb;
 }
 
 }  // namespace adk

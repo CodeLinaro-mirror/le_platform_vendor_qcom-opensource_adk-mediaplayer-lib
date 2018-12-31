@@ -920,6 +920,18 @@ class MPRISTest : public ::testing::Test {
         OnShuffleStatusChangedCalled = true;
     }
 
+    void OnPlay(void) {
+        onPlayCalled = true;
+    }
+
+    void OnPause(void) {
+        onPauseCalled = true;
+    }
+
+    void OnStop(void) {
+        onStopCalled = true;
+    }
+
     static int properties_changed_cb(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *err G_GNUC_UNUSED) {
         MPRISTest *mpris_test = (MPRISTest *)userdata;
 
@@ -928,7 +940,8 @@ class MPRISTest : public ::testing::Test {
         return 1;
     }
 
-    bool onStateChangedCalled = false, OnLoopModeChangedCalled = false, OnShuffleStatusChangedCalled = false, onPropertiesChanged = false, onNextCalled = false, onPreviousCalled = false, onAsyncDoneCalled = false;
+    bool onStateChangedCalled = false, OnLoopModeChangedCalled = false, OnShuffleStatusChangedCalled = false, onPropertiesChanged = false,
+         onNextCalled = false, onPreviousCalled = false, onAsyncDoneCalled = false, onPlayCalled = false, onPauseCalled = false, onStopCalled = false;
     adk::MediaPlayer::State current_state;
     sd_bus_message *m = NULL;
     sd_bus *bus;
@@ -1139,7 +1152,9 @@ TEST_F(MPRISTest, PlayTest_MPRIS) {
     auto player = adk::MediaPlayer::Create("MPRIS-play-test");
 
     auto onStateChanged = std::bind(std::mem_fn(&MPRISTest::OnStateChanged), this, _1);
+    auto onPlay = std::bind(std::mem_fn(&MPRISTest::OnPlay), this);
     player->SetOnStateChangedCb(onStateChanged);
+    player->SetPlayCb(onPlay);
 
     EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
 
@@ -1159,6 +1174,81 @@ TEST_F(MPRISTest, PlayTest_MPRIS) {
     onStateChangedCalled = false;
 
     EXPECT_EQ(current_state, adk::MediaPlayer::State::Playing);
+
+    sd_bus_message_unref(m);
+}
+
+TEST_F(MPRISTest, PlayPauseStopCbTest_MPRIS) {
+    auto player = adk::MediaPlayer::Create("MPRIS-play-pause-stop-cb-test");
+
+    auto onPlay = std::bind(std::mem_fn(&MPRISTest::OnPlay), this);
+    auto onPause = std::bind(std::mem_fn(&MPRISTest::OnPause), this);
+    auto onStop = std::bind(std::mem_fn(&MPRISTest::OnStop), this);
+    player->SetPlayCb(onPlay);
+    player->SetPauseCb(onPause);
+    player->SetStopCb(onStop);
+
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
+
+    // For Play() MPRIS method
+    int r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-play-pause-stop-cb-test",
+        "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player",
+        "Play",
+        NULL,
+        &m,
+        NULL);
+
+    EXPECT_GT(r, 0);
+
+    EXPECT_TRUE(onPlayCalled);
+    onPlayCalled = false;
+
+    // For Pause() MPRIS method
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-play-pause-stop-cb-test",
+        "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player",
+        "Pause",
+        NULL,
+        &m,
+        NULL);
+
+    EXPECT_GT(r, 0);
+
+    EXPECT_TRUE(onPauseCalled);
+    onPauseCalled = false;
+
+    // For PlayPause() MPRIS method
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-play-pause-stop-cb-test",
+        "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player",
+        "PlayPause",
+        NULL,
+        &m,
+        NULL);
+
+    EXPECT_GT(r, 0);
+
+    EXPECT_TRUE(onPlayCalled);
+    onPlayCalled = false;
+
+    // For Stop() MPRIS method
+    r = sd_bus_call_method(bus,
+        "org.mpris.MediaPlayer2.MPRIS-play-pause-stop-cb-test",
+        "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player",
+        "Stop",
+        NULL,
+        &m,
+        NULL);
+
+    EXPECT_GT(r, 0);
+
+    EXPECT_TRUE(onStopCalled);
+    onStopCalled = false;
 
     sd_bus_message_unref(m);
 }

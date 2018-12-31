@@ -199,4 +199,16 @@ void MediaPlayer::SetOnMuteUpdatedCb(std::function<void(bool mute_state)> onMute
 void MediaPlayer::SetOnVolumeUpdatedCb(std::function<void(double volume)> onVolumeUpdatedCb) {
     priv_->SetOnVolumeUpdatedCb(onVolumeUpdatedCb);
 }
+
+void MediaPlayer::SetPlayCb(std::function<void(void)> onPlayCb) {
+    priv_->SetPlayCb(onPlayCb);
+}
+
+void MediaPlayer::SetPauseCb(std::function<void(void)> onPauseCb) {
+    priv_->SetPauseCb(onPauseCb);
+}
+
+void MediaPlayer::SetStopCb(std::function<void(void)> onStopCb) {
+    priv_->SetStopCb(onStopCb);
+}
 }  // namespace adk

@@ -95,6 +95,9 @@ class MediaPlayerPrivate {
     std::function<void(unsigned int buffering_percent)> onBuffering;
     std::function<void(bool mute_state)> onMuteUpdated;
     std::function<void(double volume)> onVolumeUpdated;
+    std::function<void(void)> onPlay;
+    std::function<void(void)> onPause;
+    std::function<void(void)> onStop;
 
  public:
     MediaPlayerPrivate();
@@ -138,6 +141,9 @@ class MediaPlayerPrivate {
     void SetBufferingCb(std::function<void(unsigned int buffering_percent)> onBufferingCb);
     void SetOnMuteUpdatedCb(std::function<void(bool mute_state)> onMuteUpdatedCb);
     void SetOnVolumeUpdatedCb(std::function<void(double volume)> onVolumeUpdatedCb);
+    void SetPlayCb(std::function<void(void)> onPlayCb);
+    void SetPauseCb(std::function<void(void)> onPauseCb);
+    void SetStopCb(std::function<void(void)> onStopCb);
 
     MediaPlayer::State StateToEnum(GstState state);
     void MetadataChanged();
@@ -172,6 +178,9 @@ class MediaPlayerPrivate {
     bool CanGoNext();
     bool CanGoPrevious();
     MediaPlayer::StreamType GetStreamType();
+    bool PlayCb();
+    bool PauseCb();
+    bool StopCb();
 };
 }  // namespace adk
 

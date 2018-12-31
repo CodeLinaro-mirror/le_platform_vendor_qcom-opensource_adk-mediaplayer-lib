@@ -290,6 +290,18 @@ class MediaPlayer {
     void SetOnMuteUpdatedCb(std::function<void(bool mute_state)> onMuteUpdatedCb);
     /** Sets the callback to be called when the Volume status is updated. */
     void SetOnVolumeUpdatedCb(std::function<void(double volume)> onVolumeUpdatedCb);
+    /** Sets the callback to be called which gives play control to the application when
+     it is registered. This may occur when playback is controlled by either button
+     press or any other system component*/
+    void SetPlayCb(std::function<void(void)> onPlayCb);
+    /** Sets the callback to be called which gives pause control to the application when
+     it is registered. This may occur when playback is controlled by either button
+     press or any other system component*/
+    void SetPauseCb(std::function<void(void)> onPauseCb);
+    /** Sets the callback to be called which gives stop control to the application when
+     it is registered. This may occur when playback is controlled by either button
+     press or any other system component*/
+    void SetStopCb(std::function<void(void)> onStopCb);
 
  private:
     MediaPlayer();
