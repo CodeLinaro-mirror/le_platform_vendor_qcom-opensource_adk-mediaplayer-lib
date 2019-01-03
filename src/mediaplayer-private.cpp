@@ -810,7 +810,7 @@ bool MediaPlayerPrivate::StopCb() {
     return false;
 }
 
-bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type) {
+bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, MediaPlayer::Flags flags) {
     if (type != MediaPlayer::StreamType::ControlOnly) {
         // Technically this needs to be called just once, but repeated calls will
         // have no effect
@@ -820,16 +820,23 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type) {
         // Creating pipeline with playbin
         pipeline = GST_PIPELINE(gst_element_factory_make("playbin", "player"));
 
-        pulse_sink = gst_element_factory_make("pulsesink", "audiosink");
-
         g_signal_connect(pipeline, "source-setup", G_CALLBACK(MediaPlayerPrivate::SourceSetup), this);
+        if (flags & MediaPlayer::Flags::Timestamp) {
+            // Use pulsedirectsink, which supports timestamping
+            pulse_sink = gst_element_factory_make("pulsedirectsink", "audiosink");
+            g_object_set(pulse_sink, "timestamp", TRUE, NULL);
+        } else {
+            // Use standard pulsesink for other cases
+            pulse_sink = gst_element_factory_make("pulsesink", "audiosink");
 
-        auto *props = gst_structure_new("property",
-            "media.role", G_TYPE_STRING, EnumToString(type),
-            NULL);
-        g_object_set(pulse_sink, "stream-properties", props, NULL);
+            auto *props = gst_structure_new("property",
+                "media.role", G_TYPE_STRING, EnumToString(type),
+                NULL);
+            g_object_set(pulse_sink, "stream-properties", props, NULL);
+            gst_structure_free(props);
+        }
+
         g_object_set(pipeline, "audio-sink", pulse_sink, NULL);
-        gst_structure_free(props);
     }
 
     stream_type = type;
@@ -920,6 +927,20 @@ bool MediaPlayerPrivate::SetSource(std::function<void(size_t size)> needDataCb, 
 bool MediaPlayerPrivate::PushBuffer(void *data, size_t size) {
     auto gst_buffer = gst_buffer_new_and_alloc(size);
     gst_buffer_fill(gst_buffer, 0, data, size);
+
+    auto ret = gst_app_src_push_buffer(GST_APP_SRC(appsrc), gst_buffer);
+
+    return GstFlowReturnToBool(ret);
+}
+bool MediaPlayerPrivate::PushBuffer(void *data, size_t size, std::chrono::nanoseconds duration, std::chrono::nanoseconds timestamp) {
+    auto gst_buffer = gst_buffer_new_and_alloc(size);
+    gst_buffer_fill(gst_buffer, 0, data, size);
+
+    auto dur = duration.count();
+    auto ts = timestamp.count();
+
+    GST_BUFFER_PTS(gst_buffer) = ts;
+    GST_BUFFER_DURATION(gst_buffer) = dur;
 
     auto ret = gst_app_src_push_buffer(GST_APP_SRC(appsrc), gst_buffer);
 

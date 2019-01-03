@@ -38,10 +38,10 @@ MediaPlayer::MediaPlayer()
 MediaPlayer::~MediaPlayer() {
 }
 
-std::unique_ptr<MediaPlayer> MediaPlayer::Create(std::string app_name, StreamType type) {
+std::unique_ptr<MediaPlayer> MediaPlayer::Create(std::string app_name, StreamType type, Flags flags) {
     std::unique_ptr<MediaPlayer> player(new MediaPlayer());
 
-    if (player->priv_->Init(app_name, type)) {
+    if (player->priv_->Init(app_name, type, flags)) {
         return player;
     } else {
         return nullptr;
@@ -62,6 +62,10 @@ bool MediaPlayer::SetSource(std::function<void(size_t size)> needDataCb, std::fu
 
 bool MediaPlayer::PushBuffer(void *data, size_t size) {
     return priv_->PushBuffer(data, size);
+}
+
+bool MediaPlayer::PushBuffer(void *data, size_t size, std::chrono::nanoseconds duration, std::chrono::nanoseconds timestamp) {
+    return priv_->PushBuffer(data, size, duration, timestamp);
 }
 
 bool MediaPlayer::PushEndOfStream() {
