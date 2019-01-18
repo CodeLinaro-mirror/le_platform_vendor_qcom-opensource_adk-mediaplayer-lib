@@ -294,7 +294,7 @@ MediaPlayer::Result MediaPlayerPrivate::GstToMediaPlayerResult(GstStateChangeRet
             break;
 
         case GST_STATE_CHANGE_NO_PREROLL:
-            res = MediaPlayer::Result::Success;
+            res = MediaPlayer::Result::Async;
             break;
     }
 
@@ -1044,11 +1044,13 @@ std::chrono::nanoseconds MediaPlayerPrivate::GetDuration() {
 std::chrono::nanoseconds MediaPlayerPrivate::GetPosition() {
     gint64 position;
 
-    if (gst_element_query_position(GST_ELEMENT(pipeline), GST_FORMAT_TIME, &position)) {
-        return std::chrono::nanoseconds(position);
-    } else {
-        return std::chrono::nanoseconds(0);
+    if ((std::get<0>(GetCurrentState()) == MediaPlayer::State::Paused) || (std::get<0>(GetCurrentState()) == MediaPlayer::State::Playing)) {
+        if (gst_element_query_position(GST_ELEMENT(pipeline), GST_FORMAT_TIME, &position)) {
+            return std::chrono::nanoseconds(position);
+        }
     }
+
+    return std::chrono::nanoseconds(0);
 }
 
 bool MediaPlayerPrivate::IsSeekable() {
@@ -1097,6 +1099,22 @@ MediaPlayer::State MediaPlayerPrivate::GetState() {
     gst_element_get_state(GST_ELEMENT(pipeline), &current_state, NULL, GST_CLOCK_TIME_NONE);
 
     return StateToEnum(current_state);
+}
+
+std::tuple<MediaPlayer::State, MediaPlayer::Result> MediaPlayerPrivate::GetCurrentState() {
+    std::tuple<MediaPlayer::State, MediaPlayer::Result> res;
+
+    if (stream_type == MediaPlayer::StreamType::ControlOnly) {
+        res = std::make_tuple(control_only_mediaplayer_state, MediaPlayer::Result::Success);
+        return res;
+    }
+
+    GstState current_state;
+    auto ret = gst_element_get_state(GST_ELEMENT(pipeline), &current_state, NULL, 0);
+
+    res = std::make_tuple(StateToEnum(current_state), GstToMediaPlayerResult(ret));
+
+    return res;
 }
 
 std::map<MediaPlayer::Tag, std::string> MediaPlayerPrivate::GetMetadata() {

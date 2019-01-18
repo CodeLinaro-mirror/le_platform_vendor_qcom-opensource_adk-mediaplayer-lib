@@ -354,14 +354,13 @@ TEST_F(MediaPlayerTest, GetState) {
     auto player = adk::MediaPlayer::Create("test-app-state");
 
     auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
-
     player->SetOnAsyncDoneCb(onAsyncDone);
 
     // No URI is set
     EXPECT_EQ(adk::MediaPlayer::State::Stopped, player->GetState());
 
-    // While Playback
-    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_SHORT));
+    // While Playback with Blocking GetState() method.
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
     auto res = player->Play();
     EXPECT_TRUE(res == adk::MediaPlayer::Success || res == adk::MediaPlayer::Async);
     if (res == adk::MediaPlayer::Async) {
@@ -383,6 +382,29 @@ TEST_F(MediaPlayerTest, GetState) {
     res = player->Stop();
     EXPECT_EQ(adk::MediaPlayer::Success, res);
     EXPECT_EQ(adk::MediaPlayer::State::Stopped, player->GetState());
+}
+
+TEST_F(MediaPlayerTest, GetCurrentState) {
+    auto player = adk::MediaPlayer::Create("get-current-state");
+
+    auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+    player->SetOnAsyncDoneCb(onAsyncDone);
+
+    // While Playback.
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
+    player->Play();
+
+    // Non Blocking GetCurrentState() method.
+    auto ret = player->GetCurrentState();
+
+    /** Initially player will be in Stopped State Wait Untill Result
+     * become success. */
+    while (std::get<1>(ret) != adk::MediaPlayer::Result::Success) {
+        ret = player->GetCurrentState();
+    }
+
+    EXPECT_EQ(adk::MediaPlayer::State::Playing, std::get<0>(ret));
+    EXPECT_EQ(adk::MediaPlayer::Result::Success, std::get<1>(ret));
 }
 
 TEST_F(MediaPlayerTest, PlayBuffer) {
