@@ -122,6 +122,7 @@ class MediaPlayerPrivate {
     std::chrono::nanoseconds GetPosition();
     MediaPlayer::Result Seek(std::chrono::nanoseconds position);
     MediaPlayer::State GetState();
+    std::tuple<MediaPlayer::State, MediaPlayer::Result> GetCurrentState();
     bool IsSeekable();
     std::map<MediaPlayer::Tag, std::string> GetMetadata();
     void SetMetadata(std::map<MediaPlayer::Tag, std::string> metadata);

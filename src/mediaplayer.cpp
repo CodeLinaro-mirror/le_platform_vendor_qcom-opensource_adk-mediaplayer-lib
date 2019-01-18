@@ -128,6 +128,10 @@ MediaPlayer::State MediaPlayer::GetState() {
     return priv_->GetState();
 }
 
+std::tuple<MediaPlayer::State, MediaPlayer::Result> MediaPlayer::GetCurrentState() {
+    return priv_->GetCurrentState();
+}
+
 std::map<MediaPlayer::Tag, std::string> MediaPlayer::GetMetadata() {
     return priv_->GetMetadata();
 }

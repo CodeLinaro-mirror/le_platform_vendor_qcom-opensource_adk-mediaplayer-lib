@@ -35,6 +35,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 
 /** \mainpage
  *
@@ -213,8 +214,16 @@ class MediaPlayer {
      * nanoseconds. */
     Result Seek(std::chrono::nanoseconds position);
 
-    /** Retrieves the current playback state. */
+    /** Retrieves the current playback state.It is a blocking call
+     * when player executes some ASYNC operation, it will wait till
+     * that ASYNC operation gets completed. */
     State GetState();
+
+    /** Retrieves the current playback state and returns a tuple which
+     * contains current state and state change result. It is a non-blocking
+     * call for ASYNC operations that could be verified via RESULT in return
+     * value. Note - This API will be merged with GetState() in future.*/
+    std::tuple<State, Result> GetCurrentState();
 
     /** Check if the pipeline is Seekable */
     bool IsSeekable();
