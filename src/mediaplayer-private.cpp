@@ -38,6 +38,9 @@ MediaPlayerPrivate::MediaPlayerPrivate() {
 }
 
 MediaPlayerPrivate::~MediaPlayerPrivate() {
+    if (pipeline)
+        gst_element_set_state(GST_ELEMENT(pipeline), GST_STATE_NULL);
+
     g_main_loop_quit(main_loop);
 
     // Wait until the thread has actually shut down
@@ -54,12 +57,24 @@ MediaPlayerPrivate::~MediaPlayerPrivate() {
     if (appsrc)
         gst_object_unref(appsrc);
 
-    if (pipeline) {
-        gst_element_set_state(GST_ELEMENT(pipeline), GST_STATE_NULL);
+    if (pipeline)
         gst_object_unref(GST_OBJECT(pipeline));
-    }
 
     ClearMetadata();
+}
+
+void MediaPlayerPrivate::SystemWakeLockToggle(bool lock) {
+    std::string data = "mediaplayer_" + app_name;
+
+    if (lock) {
+        std::ofstream lock_file("/sys/power/wake_lock");
+        lock_file << data;
+        lock_file.close();
+    } else {
+        std::ofstream unlock_file("/sys/power/wake_unlock");
+        unlock_file << data;
+        unlock_file.close();
+    }
 }
 
 MediaPlayer::State MediaPlayerPrivate::StateToEnum(GstState state) {
@@ -153,8 +168,20 @@ gboolean MediaPlayerPrivate::BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *
 
         case GST_MESSAGE_STATE_CHANGED: {
             if (GST_MESSAGE_SRC(msg) == GST_OBJECT(priv->pipeline)) {
-                GstState new_state, pending_state;
-                gst_message_parse_state_changed(msg, NULL, &new_state, &pending_state);
+                GstState new_state, pending_state, old_state;
+                gst_message_parse_state_changed(msg, &old_state, &new_state, &pending_state);
+
+                /// Aquire the wake lock.
+                if ((pending_state == GST_STATE_PLAYING || new_state == GST_STATE_PLAYING) && (!priv->is_wake_lock_)) {
+                    priv->is_wake_lock_ = true;
+                    priv->SystemWakeLockToggle(priv->is_wake_lock_);
+                }
+
+                /// Release the wake lock.
+                if ((old_state == GST_STATE_PLAYING) && (priv->is_wake_lock_)) {
+                    priv->is_wake_lock_ = false;
+                    priv->SystemWakeLockToggle(priv->is_wake_lock_);
+                }
 
                 if (new_state == GST_STATE_PAUSED && pending_state == GST_STATE_PLAYING) {
                     auto start = priv->seek_offset.count();

@@ -55,6 +55,7 @@ class MediaPlayerPrivate {
     GstElement *pulse_sink = NULL;
     bool set_source_buffer_ = false;
     bool is_raw_format_ = false;
+    bool is_wake_lock_ = false;
 
     std::thread thread;
     std::mutex mutex;
@@ -146,6 +147,7 @@ class MediaPlayerPrivate {
     void SetPauseCb(std::function<void(void)> onPauseCb);
     void SetStopCb(std::function<void(void)> onStopCb);
 
+    void SystemWakeLockToggle(bool lock);
     MediaPlayer::State StateToEnum(GstState state);
     void MetadataChanged();
     void StateChanged(MediaPlayer::State state);
