@@ -127,11 +127,15 @@ class MediaPlayer {
         Timestamp = 0x1
     };
 
+    using Properties = std::map<std::string, std::string>;
+
     /** Create a MediaPlayer instance. The given application name must be
      * unique across the system. The stream type is used by system policy to
      * determine behaviour (for example, it may be that only one music stream
      * can be playing at a time. */
-    static std::unique_ptr<MediaPlayer> Create(std::string app_name, StreamType type = Music, Flags flags = MediaPlayer::Flags::None);
+    static std::unique_ptr<MediaPlayer> Create(std::string app_name,
+        StreamType type = Music, Flags flags = MediaPlayer::Flags::None,
+        Properties properties = {});
 
     /** Media information used when the media source is application provided
      * buffers.

@@ -38,10 +38,10 @@ MediaPlayer::MediaPlayer()
 MediaPlayer::~MediaPlayer() {
 }
 
-std::unique_ptr<MediaPlayer> MediaPlayer::Create(std::string app_name, StreamType type, Flags flags) {
+std::unique_ptr<MediaPlayer> MediaPlayer::Create(std::string app_name, StreamType type, Flags flags, Properties properties) {
     std::unique_ptr<MediaPlayer> player(new MediaPlayer());
 
-    if (player->priv_->Init(app_name, type, flags)) {
+    if (player->priv_->Init(app_name, type, flags, properties)) {
         return player;
     } else {
         return nullptr;
