@@ -458,6 +458,53 @@ TEST_F(MediaPlayerTest, PlayBuffer) {
     }
 }
 
+TEST_F(MediaPlayerTest, PlayBufferWithTimeStamp) {
+    auto player = adk::MediaPlayer::Create("test-app-play-buffer-with-timestamp", adk::MediaPlayer::StreamType::Music, adk::MediaPlayer::Flags::Timestamp);
+
+    auto endOfStream = std::bind(std::mem_fn(&MediaPlayerTest::OnEndOfStream), this);
+    player->SetOnEndOfStreamCb(endOfStream);
+
+    int16_t buffer[SIZE];
+    int i;
+    int16_t amp = 0.5 * 32767;
+    auto index = 0;
+    std::chrono::nanoseconds ts;
+    std::chrono::nanoseconds duration;
+    double datarate = 44100 * 1 * 2;
+
+    for (i = 0; i < SIZE; i++) {
+        buffer[i] = (int16_t)(amp * sin((440.0 * (2 * 3.1415926536) * (double)i) / 44100.0));
+    }
+
+    adk::MediaPlayer::MediaInfo info = {
+        .format =
+            "audio/x-raw, channels=(int)1, rate=(int)44100, "
+            "format=(string)S16LE, layout=(string)interleaved"};
+
+    auto res = player->SetSource(info, [&](size_t size) {
+        int samples = size / 2;
+        if (index < SIZE) {
+            samples = MIN(samples, SIZE - index);
+            uint64_t dur = (uint64_t)(((double)(samples)/datarate)*1000*1000*1000);
+            duration = std::chrono::nanoseconds(dur);
+
+            EXPECT_TRUE(player->PushBuffer(buffer + index, samples * 2, duration, ts));
+            ts += std::chrono::nanoseconds(dur);
+            index += samples;
+        } else {
+            EXPECT_TRUE(player->PushEndOfStream());
+        } },
+        NULL);
+
+    EXPECT_TRUE(res);
+
+    res = player->Play();
+
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onEndOfStreamCalled);
+    onEndOfStreamCalled = false;
+}
+
 TEST_F(MediaPlayerTest, BufferLevel) {
     auto player = adk::MediaPlayer::Create("test-app-buffer-level");
 

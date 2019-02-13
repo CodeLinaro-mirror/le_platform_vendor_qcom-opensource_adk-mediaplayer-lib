@@ -103,11 +103,12 @@ class MediaPlayerPrivate {
  public:
     MediaPlayerPrivate();
     ~MediaPlayerPrivate();
-    bool Init(std::string app_name, MediaPlayer::StreamType type);
+    bool Init(std::string app_name, MediaPlayer::StreamType type, MediaPlayer::Flags flags);
     bool SetSource(std::string uri);
     bool SetSource(MediaPlayer::MediaInfo info, std::function<void(size_t size)> needDataCb, std::function<void(uint64_t offset)> seekDataCb, std::function<void(void)> enoughDataCb);
     bool SetSource(std::function<void(size_t size)> needDataCb, std::function<void(uint64_t size)> seekDataCb, std::function<void(void)> enoughDataCb);
     bool PushBuffer(void *data, size_t size);
+    bool PushBuffer(void *data, size_t size, std::chrono::nanoseconds duration, std::chrono::nanoseconds timestamp);
     bool PushEndOfStream();
     size_t GetBufferLevel();
     bool Next();
