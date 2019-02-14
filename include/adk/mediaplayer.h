@@ -123,8 +123,14 @@ class MediaPlayer {
 
     /** The flag to select respective sink */
     enum Flags {
+        /**< No flags to be set. */
         None = 0x0,
-        Timestamp = 0x1
+        /**< Enable timestamping of data being played. */
+        Timestamp = 0x1,
+        /**< Enable buffering of data. Use this if pushing buffers with
+         * PushBuffer() and the data source might be a slow or unreliable
+         * network. */
+        EnableBuffering = 0x2,
     };
 
     using Properties = std::map<std::string, std::string>;

@@ -847,6 +847,14 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
         // Creating pipeline with playbin
         pipeline = GST_PIPELINE(gst_element_factory_make("playbin", "player"));
 
+        if (flags & MediaPlayer::Flags::EnableBuffering) {
+            gint playbin_flags;
+
+            g_object_get(pipeline, "flags", &playbin_flags, NULL);
+            // Set GST_PLAY_FLAG_BUFFERING
+            g_object_set(pipeline, "flags", playbin_flags | (1 << 8), NULL);
+        }
+
         g_signal_connect(pipeline, "source-setup", G_CALLBACK(MediaPlayerPrivate::SourceSetup), this);
         if (flags & MediaPlayer::Flags::Timestamp) {
             // Use pulsedirectsink, which supports timestamping
