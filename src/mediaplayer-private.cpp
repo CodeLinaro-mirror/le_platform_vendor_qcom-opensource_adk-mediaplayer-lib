@@ -837,7 +837,7 @@ bool MediaPlayerPrivate::StopCb() {
     return false;
 }
 
-bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, MediaPlayer::Flags flags) {
+bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, MediaPlayer::Flags flags, MediaPlayer::Properties props) {
     if (type != MediaPlayer::StreamType::ControlOnly) {
         // Technically this needs to be called just once, but repeated calls will
         // have no effect
@@ -856,11 +856,16 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
             // Use standard pulsesink for other cases
             pulse_sink = gst_element_factory_make("pulsesink", "audiosink");
 
-            auto *props = gst_structure_new("property",
+            auto *st = gst_structure_new("property",
                 "media.role", G_TYPE_STRING, EnumToString(type),
                 NULL);
-            g_object_set(pulse_sink, "stream-properties", props, NULL);
-            gst_structure_free(props);
+
+            for (auto prop : props) {
+                gst_structure_set(st, prop.first.c_str(), G_TYPE_STRING, prop.second.c_str(), NULL);
+            }
+
+            g_object_set(pulse_sink, "stream-properties", st, NULL);
+            gst_structure_free(st);
         }
 
         g_object_set(pipeline, "audio-sink", pulse_sink, NULL);
