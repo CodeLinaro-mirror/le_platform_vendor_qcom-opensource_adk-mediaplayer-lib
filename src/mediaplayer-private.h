@@ -43,6 +43,7 @@
 #include <sstream>
 #include <thread>
 
+#include <adk/config/config.h>
 #include <adk/mediaplayer.h>
 
 namespace adk {
@@ -81,7 +82,7 @@ class MediaPlayerPrivate {
     MediaPlayer::LoopMode loop_mode_ = MediaPlayer::LoopMode::None;
     bool shuffle_status_ = false;
     bool compressed_offload_flag = false;
-
+    std::unique_ptr<adk::config::Config> config_;
     double rate_ = 1.0;
     double min_rate_ = 1.0;
     double max_rate_ = 1.0;
