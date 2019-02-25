@@ -44,6 +44,7 @@
 namespace adk {
 
 MediaPlayerPrivate::MediaPlayerPrivate() {
+    config_ = adk::config::Config::Create(CONFIG_FILENAME);
 }
 
 MediaPlayerPrivate::~MediaPlayerPrivate() {
@@ -884,6 +885,10 @@ bool MediaPlayerPrivate::StopCb() {
 }
 
 bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, MediaPlayer::Flags flags, MediaPlayer::Properties props) {
+    // Read value of compressed offload flag from database.
+    if(config_)
+        config_->Read(&compressed_offload_flag, "mediaplayer.compressed_offload");
+
     if (type != MediaPlayer::StreamType::ControlOnly) {
         // Technically this needs to be called just once, but repeated calls will
         // have no effect
