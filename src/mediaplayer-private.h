@@ -43,6 +43,7 @@
 #include <sstream>
 #include <thread>
 
+#include <adk/config/config.h>
 #include <adk/mediaplayer.h>
 
 namespace adk {
@@ -79,6 +80,8 @@ class MediaPlayerPrivate {
     bool skip_async = false;
     MediaPlayer::LoopMode loop_mode_ = MediaPlayer::LoopMode::None;
     bool shuffle_status_ = false;
+    bool compressed_offload_flag = false;
+    std::unique_ptr<adk::config::Config> config_;
 
     std::function<void(MediaPlayer::ErrorType error_type, std::string error_msg, std::string debug_msg)> onError;
     std::function<void(void)> onAsyncDone;
