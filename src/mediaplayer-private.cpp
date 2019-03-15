@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2018-2019, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -863,18 +863,18 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
         } else {
             // Use standard pulsesink for other cases
             pulse_sink = gst_element_factory_make("pulsesink", "audiosink");
-
-            auto *st = gst_structure_new("property",
-                "media.role", G_TYPE_STRING, EnumToString(type),
-                NULL);
-
-            for (auto prop : props) {
-                gst_structure_set(st, prop.first.c_str(), G_TYPE_STRING, prop.second.c_str(), NULL);
-            }
-
-            g_object_set(pulse_sink, "stream-properties", st, NULL);
-            gst_structure_free(st);
         }
+
+        auto *st = gst_structure_new("property",
+            "media.role", G_TYPE_STRING, EnumToString(type),
+            NULL);
+
+        for (auto prop : props) {
+            gst_structure_set(st, prop.first.c_str(), G_TYPE_STRING, prop.second.c_str(), NULL);
+        }
+
+        g_object_set(pulse_sink, "stream-properties", st, NULL);
+        gst_structure_free(st);
 
         g_object_set(pipeline, "audio-sink", pulse_sink, NULL);
     }
