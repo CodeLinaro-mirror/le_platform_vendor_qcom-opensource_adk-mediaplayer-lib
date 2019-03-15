@@ -867,6 +867,7 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
 
         auto *st = gst_structure_new("property",
             "media.role", G_TYPE_STRING, EnumToString(type),
+            "qti.adk.mediaplayerlib.name", G_TYPE_STRING, name.c_str(),
             NULL);
 
         for (auto prop : props) {
