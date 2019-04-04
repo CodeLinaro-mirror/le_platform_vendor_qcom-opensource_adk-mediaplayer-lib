@@ -47,6 +47,7 @@ MediaPlayerPrivate::~MediaPlayerPrivate() {
     thread.join();
 
     g_main_loop_unref(main_loop);
+
     g_main_context_unref(thread_main_context);
 
     DBusDeinit();
@@ -219,8 +220,11 @@ gboolean MediaPlayerPrivate::BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *
         }
 
         case GST_MESSAGE_TAG: {
-            gst_message_parse_tag(msg, &priv->tags);
+            GstTagList *tags = NULL;
+            gst_message_parse_tag(msg, &tags);
+            gst_tag_list_foreach(tags, MediaPlayerPrivate::FillMetadata, priv);
             priv->MetadataChanged();
+            gst_tag_list_unref(tags);
             break;
         }
 
@@ -415,11 +419,6 @@ void MediaPlayerPrivate::ClearMetadata() {
 
     if (!metadata.empty())
         metadata.clear();
-
-    if (tags)
-        gst_tag_list_unref(tags);
-
-    tags = NULL;
 }
 
 int MediaPlayerPrivate::InitMuteCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
@@ -1182,32 +1181,29 @@ std::map<MediaPlayer::Tag, std::string> MediaPlayerPrivate::GetMetadata() {
     if (stream_type == MediaPlayer::StreamType::ControlOnly)
         return metadata;
 
-    if (metadata.empty()) {
-        if (tags) {
-            gst_tag_list_foreach(tags, MediaPlayerPrivate::FillMetadata, this);
-            metadata[MediaPlayer::Tag::Duration] = std::to_string(GetDuration().count());
+    metadata[MediaPlayer::Tag::Duration] = std::to_string(GetDuration().count());
+
+    if (pulse_sink) {
+        GstPad *sink_pad = gst_element_get_static_pad(pulse_sink, "sink");
+        GstCaps *sink_caps = gst_pad_get_current_caps(sink_pad);
+
+        const GValue *val = gst_structure_get_value(gst_caps_get_structure(sink_caps, 0), "format");
+        if (G_VALUE_HOLDS_STRING(val)) {
+            metadata[MediaPlayer::Tag::SampleFormat] = g_value_get_string(val);
         }
 
-        if (pulse_sink) {
-            GstCaps *sink_caps = gst_pad_get_current_caps(gst_element_get_static_pad(pulse_sink, "sink"));
-
-            const GValue *val = gst_structure_get_value(gst_caps_get_structure(sink_caps, 0), "format");
-            if (G_VALUE_HOLDS_STRING(val)) {
-                metadata[MediaPlayer::Tag::SampleFormat] = g_value_get_string(val);
-            }
-
-            val = gst_structure_get_value(gst_caps_get_structure(sink_caps, 0), "channels");
-            if (G_VALUE_HOLDS_INT(val)) {
-                metadata[MediaPlayer::Tag::Channels] = std::to_string(g_value_get_int(val));
-            }
-
-            val = gst_structure_get_value(gst_caps_get_structure(sink_caps, 0), "rate");
-            if (G_VALUE_HOLDS_INT(val)) {
-                metadata[MediaPlayer::Tag::SampleRate] = std::to_string(g_value_get_int(val));
-            }
-
-            gst_caps_unref(sink_caps);
+        val = gst_structure_get_value(gst_caps_get_structure(sink_caps, 0), "channels");
+        if (G_VALUE_HOLDS_INT(val)) {
+            metadata[MediaPlayer::Tag::Channels] = std::to_string(g_value_get_int(val));
         }
+
+        val = gst_structure_get_value(gst_caps_get_structure(sink_caps, 0), "rate");
+        if (G_VALUE_HOLDS_INT(val)) {
+            metadata[MediaPlayer::Tag::SampleRate] = std::to_string(g_value_get_int(val));
+        }
+
+        gst_object_unref(GST_OBJECT(sink_pad));
+        gst_caps_unref(sink_caps);
     }
 
     return metadata;

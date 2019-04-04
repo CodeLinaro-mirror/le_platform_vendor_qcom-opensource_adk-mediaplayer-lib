@@ -69,7 +69,6 @@ class MediaPlayerPrivate {
     GSource *source = NULL;
 
     std::map<MediaPlayer::Tag, std::string> metadata;
-    GstTagList *tags = NULL;
     MediaPlayer::StreamType stream_type;
     std::string app_name;
     MediaPlayer::State control_only_mediaplayer_state;
