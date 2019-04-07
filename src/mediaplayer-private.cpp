@@ -32,6 +32,15 @@
 
 #define TMP_PATH "/tmp"
 
+#include <syslog.h>
+#include <fstream>
+
+/* WakeLock macros*/
+#define MAX_WAKE_LOCK_COMMAND_STRING 100
+#define WAKELOCK_NO_TIMEOUT 0
+#define WAKELOCK_RELEASE_AFTER_3_SEC 3000000000
+
+
 namespace adk {
 
 MediaPlayerPrivate::MediaPlayerPrivate() {
@@ -63,17 +72,48 @@ MediaPlayerPrivate::~MediaPlayerPrivate() {
     ClearMetadata();
 }
 
+void MediaPlayerPrivate::WakeLockToggle(bool lock, std::string lock_name, int delay_ms) {
+  if (lock_name.empty()) return;
+
+  syslog(LOG_INFO, "Wakelock: %s, status:%s, timeout:%ums \n",
+         lock_name.c_str(), lock ? "lock" : "unlock", delay_ms);
+
+  long long delay = delay_ms * 1000000ll;
+  std::ofstream wakelock_file;
+  wakelock_file.open("/sys/power/wake_lock");
+
+  if (lock) {
+    if (delay != WAKELOCK_NO_TIMEOUT) {
+      wakelock_file << lock_name << " " << delay << std::endl;
+    } else {
+      wakelock_file << lock_name << std::endl;
+    }
+  } else {
+    // acquire lock permanently
+    wakelock_file << lock_name << std::endl;
+    // acquire lock using 3 sec timeout in order to release it.
+    wakelock_file << lock_name << " " << WAKELOCK_RELEASE_AFTER_3_SEC
+                  << std::endl;
+  }
+
+  if (wakelock_file.bad())
+    syslog(LOG_INFO, "Failed to acquire %s %s \n", lock_name.c_str(),
+           lock ? "lock" : "unlock");
+  else
+    syslog(LOG_INFO, "Success to acquire %s %s\n", lock_name.c_str(),
+           lock ? "lock" : "unlock");
+
+  wakelock_file.close();
+}
+
+
 void MediaPlayerPrivate::SystemWakeLockToggle(bool lock) {
-    std::string data = "mediaplayer_" + app_name;
+    std::string lock_name = "mediaplayer_" + app_name;
 
     if (lock) {
-        std::ofstream lock_file("/sys/power/wake_lock");
-        lock_file << data;
-        lock_file.close();
+        WakeLockToggle(true, lock_name,0);
     } else {
-        std::ofstream unlock_file("/sys/power/wake_unlock");
-        unlock_file << data;
-        unlock_file.close();
+        WakeLockToggle(false,lock_name,0);
     }
 }
 
@@ -163,6 +203,13 @@ gboolean MediaPlayerPrivate::BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *
         case GST_MESSAGE_EOS: {
             if (priv->onEndOfStream)
                 priv->onEndOfStream();
+
+            /// Note: Releasing wake lock after EOS.
+            /// Cases of playlist, loop and shuffle mode should be handled from within the App
+            if (priv->is_wake_lock_) {
+                priv->is_wake_lock_ = false;
+                priv->SystemWakeLockToggle(priv->is_wake_lock_);
+            }
             break;
         }
 
