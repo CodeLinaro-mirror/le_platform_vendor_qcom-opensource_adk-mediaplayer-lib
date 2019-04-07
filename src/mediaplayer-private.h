@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2018-2019, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -99,6 +99,9 @@ class MediaPlayerPrivate {
     std::function<void(void)> onPlay;
     std::function<void(void)> onPause;
     std::function<void(void)> onStop;
+
+    void WakeLockToggle(bool lock, std::string lock_name, int delay_ms);
+
 
  public:
     MediaPlayerPrivate();
