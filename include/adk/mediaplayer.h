@@ -121,11 +121,27 @@ class MediaPlayer {
         IPC
     };
 
+    /** The flag to select respective sink */
+    enum Flags {
+        /**< No flags to be set. */
+        None = 0x0,
+        /**< Enable timestamping of data being played. */
+        Timestamp = 0x1,
+        /**< Enable buffering of data. Use this if pushing buffers with
+         * PushBuffer() and the data source might be a slow or unreliable
+         * network. */
+        EnableBuffering = 0x2,
+    };
+
+    using Properties = std::map<std::string, std::string>;
+
     /** Create a MediaPlayer instance. The given application name must be
      * unique across the system. The stream type is used by system policy to
      * determine behaviour (for example, it may be that only one music stream
      * can be playing at a time. */
-    static std::unique_ptr<MediaPlayer> Create(std::string app_name, StreamType type = Music);
+    static std::unique_ptr<MediaPlayer> Create(std::string app_name,
+        StreamType type = Music, Flags flags = MediaPlayer::Flags::None,
+        Properties properties = {});
 
     /** Media information used when the media source is application provided
      * buffers.
@@ -201,6 +217,8 @@ class MediaPlayer {
 
     /** Pushes a buffer when the source is the application. */
     bool PushBuffer(void *data, size_t size);
+    /** Pushes a buffer when the source is the application along with buffer duration and timestamp */
+    bool PushBuffer(void *data, size_t size, std::chrono::nanoseconds duration, std::chrono::nanoseconds timestamp);
     /** Notifies the player that the stream has ended. */
     bool PushEndOfStream();
     /** Reports the amount of data currently buffered. */

@@ -38,6 +38,9 @@ MediaPlayerPrivate::MediaPlayerPrivate() {
 }
 
 MediaPlayerPrivate::~MediaPlayerPrivate() {
+    if (pipeline)
+        gst_element_set_state(GST_ELEMENT(pipeline), GST_STATE_NULL);
+
     g_main_loop_quit(main_loop);
 
     // Wait until the thread has actually shut down
@@ -54,12 +57,24 @@ MediaPlayerPrivate::~MediaPlayerPrivate() {
     if (appsrc)
         gst_object_unref(appsrc);
 
-    if (pipeline) {
-        gst_element_set_state(GST_ELEMENT(pipeline), GST_STATE_NULL);
+    if (pipeline)
         gst_object_unref(GST_OBJECT(pipeline));
-    }
 
     ClearMetadata();
+}
+
+void MediaPlayerPrivate::SystemWakeLockToggle(bool lock) {
+    std::string data = "mediaplayer_" + app_name;
+
+    if (lock) {
+        std::ofstream lock_file("/sys/power/wake_lock");
+        lock_file << data;
+        lock_file.close();
+    } else {
+        std::ofstream unlock_file("/sys/power/wake_unlock");
+        unlock_file << data;
+        unlock_file.close();
+    }
 }
 
 MediaPlayer::State MediaPlayerPrivate::StateToEnum(GstState state) {
@@ -153,8 +168,20 @@ gboolean MediaPlayerPrivate::BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *
 
         case GST_MESSAGE_STATE_CHANGED: {
             if (GST_MESSAGE_SRC(msg) == GST_OBJECT(priv->pipeline)) {
-                GstState new_state, pending_state;
-                gst_message_parse_state_changed(msg, NULL, &new_state, &pending_state);
+                GstState new_state, pending_state, old_state;
+                gst_message_parse_state_changed(msg, &old_state, &new_state, &pending_state);
+
+                /// Aquire the wake lock.
+                if ((pending_state == GST_STATE_PLAYING || new_state == GST_STATE_PLAYING) && (!priv->is_wake_lock_)) {
+                    priv->is_wake_lock_ = true;
+                    priv->SystemWakeLockToggle(priv->is_wake_lock_);
+                }
+
+                /// Release the wake lock.
+                if ((old_state == GST_STATE_PLAYING) && (priv->is_wake_lock_)) {
+                    priv->is_wake_lock_ = false;
+                    priv->SystemWakeLockToggle(priv->is_wake_lock_);
+                }
 
                 if (new_state == GST_STATE_PAUSED && pending_state == GST_STATE_PLAYING) {
                     auto start = priv->seek_offset.count();
@@ -810,7 +837,7 @@ bool MediaPlayerPrivate::StopCb() {
     return false;
 }
 
-bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type) {
+bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, MediaPlayer::Flags flags, MediaPlayer::Properties props) {
     if (type != MediaPlayer::StreamType::ControlOnly) {
         // Technically this needs to be called just once, but repeated calls will
         // have no effect
@@ -820,16 +847,36 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type) {
         // Creating pipeline with playbin
         pipeline = GST_PIPELINE(gst_element_factory_make("playbin", "player"));
 
-        pulse_sink = gst_element_factory_make("pulsesink", "audiosink");
+        if (flags & MediaPlayer::Flags::EnableBuffering) {
+            gint playbin_flags;
+
+            g_object_get(pipeline, "flags", &playbin_flags, NULL);
+            // Set GST_PLAY_FLAG_BUFFERING
+            g_object_set(pipeline, "flags", playbin_flags | (1 << 8), NULL);
+        }
 
         g_signal_connect(pipeline, "source-setup", G_CALLBACK(MediaPlayerPrivate::SourceSetup), this);
+        if (flags & MediaPlayer::Flags::Timestamp) {
+            // Use pulsedirectsink, which supports timestamping
+            pulse_sink = gst_element_factory_make("pulsedirectsink", "audiosink");
+            g_object_set(pulse_sink, "timestamp", TRUE, NULL);
+        } else {
+            // Use standard pulsesink for other cases
+            pulse_sink = gst_element_factory_make("pulsesink", "audiosink");
 
-        auto *props = gst_structure_new("property",
-            "media.role", G_TYPE_STRING, EnumToString(type),
-            NULL);
-        g_object_set(pulse_sink, "stream-properties", props, NULL);
+            auto *st = gst_structure_new("property",
+                "media.role", G_TYPE_STRING, EnumToString(type),
+                NULL);
+
+            for (auto prop : props) {
+                gst_structure_set(st, prop.first.c_str(), G_TYPE_STRING, prop.second.c_str(), NULL);
+            }
+
+            g_object_set(pulse_sink, "stream-properties", st, NULL);
+            gst_structure_free(st);
+        }
+
         g_object_set(pipeline, "audio-sink", pulse_sink, NULL);
-        gst_structure_free(props);
     }
 
     stream_type = type;
@@ -920,6 +967,20 @@ bool MediaPlayerPrivate::SetSource(std::function<void(size_t size)> needDataCb, 
 bool MediaPlayerPrivate::PushBuffer(void *data, size_t size) {
     auto gst_buffer = gst_buffer_new_and_alloc(size);
     gst_buffer_fill(gst_buffer, 0, data, size);
+
+    auto ret = gst_app_src_push_buffer(GST_APP_SRC(appsrc), gst_buffer);
+
+    return GstFlowReturnToBool(ret);
+}
+bool MediaPlayerPrivate::PushBuffer(void *data, size_t size, std::chrono::nanoseconds duration, std::chrono::nanoseconds timestamp) {
+    auto gst_buffer = gst_buffer_new_and_alloc(size);
+    gst_buffer_fill(gst_buffer, 0, data, size);
+
+    auto dur = duration.count();
+    auto ts = timestamp.count();
+
+    GST_BUFFER_PTS(gst_buffer) = ts;
+    GST_BUFFER_DURATION(gst_buffer) = dur;
 
     auto ret = gst_app_src_push_buffer(GST_APP_SRC(appsrc), gst_buffer);
 
