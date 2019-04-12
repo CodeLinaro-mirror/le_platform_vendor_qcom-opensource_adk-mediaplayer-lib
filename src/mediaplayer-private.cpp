@@ -911,9 +911,11 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
             // Use pulsedirectsink, which supports timestamping
             pulse_sink = gst_element_factory_make("pulsedirectsink", "audiosink");
             g_object_set(pulse_sink, "timestamp", TRUE, NULL);
+            g_object_set(pulse_sink, "provide-clock", FALSE, NULL);
         } else if (compressed_offload_flag && (type == MediaPlayer::StreamType::Music)) {
             pulse_sink = gst_element_factory_make("pulsedirectsink", "audiosink");
             g_object_set(pulse_sink, "device", "offload0", NULL);
+            g_object_set(pulse_sink, "provide-clock", FALSE, NULL);
         } else {
             // Use standard pulsesink for other cases
             pulse_sink = gst_element_factory_make("pulsesink", "audiosink");
