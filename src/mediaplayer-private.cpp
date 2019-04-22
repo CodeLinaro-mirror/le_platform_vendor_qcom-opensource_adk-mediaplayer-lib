@@ -912,6 +912,22 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
         if (flags & MediaPlayer::Flags::Timestamp) {
             // Use pulsedirectsink, which supports timestamping
             pulse_sink = gst_element_factory_make("pulsedirectsink", "audiosink");
+            g_object_set(pulse_sink, "provide-clock", FALSE, NULL);
+            // Because of limitations in pulsedirectsink we can't set
+            // the buffer in ms, so for now, assume multichannel
+            // playback (most common case for timestamped rendering),
+            // i.e. 12 channels, 16bits, 48KHz.
+            // Set tlength to 100ms to buffer as much as possible near
+            // the sinks (ideally should be max of playback latency so
+            // that most of the audio is buffered in PulseAudio instead
+            // of GStreamer)
+            g_object_set(pulse_sink, "tlength", 12 * 2 * 48000 * 100 / 1000, NULL);
+            // Set minreq to 5ms (size of a HDMI packet is currently 5.3ms)
+            g_object_set(pulse_sink, "minreq", 12 * 2 * 48000 * 5 / 1000, NULL);
+            // Set prebuf 50ms (balance between having enough data to
+            // fill the sinks despite needing to skip some late chunks,
+            // and delaying the playback start to have enough buffer)
+            g_object_set(pulse_sink, "prebuf", 12 * 2 * 48000 * 50 / 1000, NULL);
             g_object_set(pulse_sink, "timestamp", TRUE, NULL);
         } else {
             // Use standard pulsesink for other cases
