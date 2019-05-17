@@ -60,6 +60,7 @@ class MediaPlayerPrivate {
     std::thread thread;
     std::mutex mutex;
     std::condition_variable cond;
+    volatile bool thread_running = false;
 
     GMainLoop *main_loop;
     GMainContext *thread_main_context;
