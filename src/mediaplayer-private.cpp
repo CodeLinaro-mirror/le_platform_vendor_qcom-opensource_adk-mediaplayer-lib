@@ -29,6 +29,7 @@
 
 #include "mediaplayer-private.h"
 #include <adk/mediaplayer.h>
+#include <cmath>
 
 #define TMP_PATH "/tmp"
 
@@ -1139,6 +1140,61 @@ MediaPlayer::Result MediaPlayerPrivate::Stop() {
     return res;
 }
 
+void MediaPlayerPrivate::SetRateRequest(double rate) {
+    if (onRateChangeRequest && (std::abs(rate_-rate)>0.001)) {
+        onRateChangeRequest(rate);
+    }
+}
+
+void MediaPlayerPrivate::SetSupportedRateRange(double min, double max) {
+    min_rate_ = ((min==0) || (min >= 1.0))?1.0: min;
+    max_rate_ = (std::abs(max-1.0) > 0.001)?max:1.0;
+
+    if (d_bus && player_slot) {
+        sd_bus_emit_properties_changed(d_bus, "/org/mpris/MediaPlayer2",
+            "org.mpris.MediaPlayer2.Player", "MinimumRate", NULL);
+        sd_bus_emit_properties_changed(d_bus, "/org/mpris/MediaPlayer2",
+            "org.mpris.MediaPlayer2.Player", "MaximumRate", NULL);
+    }
+}
+
+double MediaPlayerPrivate::GetPlaybackRate() {
+    return rate_;
+}
+
+double MediaPlayerPrivate::GetMinPlaybackRate() {
+    return min_rate_;
+}
+
+double MediaPlayerPrivate::GetMaxPlaybackRate() {
+    return max_rate_;
+}
+
+bool MediaPlayerPrivate::SetRate(double rate) {
+    if (stream_type == MediaPlayer::StreamType::ControlOnly || set_source_buffer_) {
+        rate_ = rate;
+    } else {
+    // TODO: Set the rate on pipeline based on the rate provide if the type is URI
+        rate_ = rate;
+    }
+
+    if (d_bus && player_slot) {
+        sd_bus_emit_properties_changed(d_bus, "/org/mpris/MediaPlayer2",
+            "org.mpris.MediaPlayer2.Player", "Rate", NULL);
+    }
+    return true;
+}
+
+bool MediaPlayerPrivate::SetRate(double rate, std::chrono::seconds position) {
+    // TODO: Check if the type is application source buffer, valid position value and set the rate on the pipeline
+    return true;
+}
+
+bool MediaPlayerPrivate::SetRate(double rate, uint64_t offset) {
+    // TODO: Check if the type is application source buffer, valid offset value and set the rate on the pipeline
+    return true;
+}
+
 std::chrono::nanoseconds MediaPlayerPrivate::GetDuration() {
     gint64 duration;
 
@@ -1185,13 +1241,20 @@ MediaPlayer::Result MediaPlayerPrivate::Seek(std::chrono::nanoseconds position) 
     gst_element_get_state(GST_ELEMENT(pipeline), &current_state, NULL, GST_CLOCK_TIME_NONE);
     if (current_state == GST_STATE_READY || current_state == GST_STATE_NULL) {
         seek_offset = position;
+
+        if (d_bus && player_slot) {
+            sd_bus_emit_signal(d_bus, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "Seeked", "x", position/1000);
+        }
         return MediaPlayer::Result::Success;
     }
 
     /* for unknown format seek the duration may be -1 check for is_seekable */
     if (position <= GetDuration() || IsSeekable()) {
-        if (gst_element_seek(GST_ELEMENT(pipeline), 1.0, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH,
-                GST_SEEK_TYPE_SET, start, GST_SEEK_TYPE_NONE, GST_CLOCK_TIME_NONE)) {
+        if (gst_element_seek(GST_ELEMENT(pipeline), 1.0, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH, GST_SEEK_TYPE_SET,
+            start, GST_SEEK_TYPE_NONE, GST_CLOCK_TIME_NONE)) {
+            if (d_bus && player_slot) {
+                sd_bus_emit_signal(d_bus, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "Seeked", "x", position/1000);
+            }
             return MediaPlayer::Result::Success;
         }
     }
@@ -1387,6 +1450,10 @@ void MediaPlayerPrivate::SetPauseCb(std::function<void(void)> onPauseCb) {
 
 void MediaPlayerPrivate::SetStopCb(std::function<void(void)> onStopCb) {
     onStop = onStopCb;
+}
+
+void MediaPlayerPrivate::SetOnRateChangeRequestCallback(std::function<void(double)> onRateChangeRequestCb) {
+    onRateChangeRequest = onRateChangeRequestCb;
 }
 
 }  // namespace adk
