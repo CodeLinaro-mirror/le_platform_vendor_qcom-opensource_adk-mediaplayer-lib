@@ -80,6 +80,11 @@ class MediaPlayerPrivate {
     bool skip_async = false;
     MediaPlayer::LoopMode loop_mode_ = MediaPlayer::LoopMode::None;
     bool shuffle_status_ = false;
+    bool compressed_offload_flag = false;
+
+    double rate_ = 1.0;
+    double min_rate_ = 1.0;
+    double max_rate_ = 1.0;
 
     std::function<void(MediaPlayer::ErrorType error_type, std::string error_msg, std::string debug_msg)> onError;
     std::function<void(void)> onAsyncDone;
@@ -99,6 +104,7 @@ class MediaPlayerPrivate {
     std::function<void(void)> onPlay;
     std::function<void(void)> onPause;
     std::function<void(void)> onStop;
+    std::function<void(double)> onRateChangeRequest;
 
  public:
     MediaPlayerPrivate();
@@ -120,6 +126,14 @@ class MediaPlayerPrivate {
     MediaPlayer::Result Play();
     MediaPlayer::Result Pause();
     MediaPlayer::Result Stop();
+    void SetSupportedRateRange(double min, double max);
+    void SetRateRequest(double rate);
+    double GetPlaybackRate();
+    double GetMinPlaybackRate();
+    double GetMaxPlaybackRate();
+    bool SetRate(double rate);
+    bool SetRate(double rate, std::chrono::seconds position);
+    bool SetRate(double rate, uint64_t offset);
     std::chrono::nanoseconds GetDuration();
     std::chrono::nanoseconds GetPosition();
     MediaPlayer::Result Seek(std::chrono::nanoseconds position);
@@ -147,6 +161,7 @@ class MediaPlayerPrivate {
     void SetPlayCb(std::function<void(void)> onPlayCb);
     void SetPauseCb(std::function<void(void)> onPauseCb);
     void SetStopCb(std::function<void(void)> onStopCb);
+    void SetOnRateChangeRequestCallback(std::function<void(double)> onRateChangeRequestCb);
 
     void SystemWakeLockToggle(bool lock);
     MediaPlayer::State StateToEnum(GstState state);

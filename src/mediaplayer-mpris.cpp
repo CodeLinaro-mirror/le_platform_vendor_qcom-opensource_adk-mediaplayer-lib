@@ -285,7 +285,9 @@ static int property_get_rate(
     sd_bus_message *reply,
     void *userdata G_GNUC_UNUSED,
     sd_bus_error *error G_GNUC_UNUSED) {
-    return sd_bus_message_append(reply, "d", 1.0);
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+    auto rate = priv->GetPlaybackRate();
+    return sd_bus_message_append(reply, "d", rate);
 }
 
 static int property_set_rate(
@@ -297,12 +299,14 @@ static int property_set_rate(
     void *userdata G_GNUC_UNUSED,
     sd_bus_error *error G_GNUC_UNUSED) {
     double rate;
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
 
     int r = sd_bus_message_read(reply, "d", &rate);
     if (r < 0) {
         return r;
     }
 
+    priv->SetRateRequest(rate);
     return r;
 }
 
@@ -602,7 +606,10 @@ static int property_get_minimum_rate(
     sd_bus_message *reply,
     void *userdata G_GNUC_UNUSED,
     sd_bus_error *error G_GNUC_UNUSED) {
-    return sd_bus_message_append(reply, "d", 1.0);
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+    auto rate = priv->GetMinPlaybackRate();
+
+    return sd_bus_message_append(reply, "d", rate);
 }
 
 static int property_get_maximum_rate(
@@ -613,7 +620,9 @@ static int property_get_maximum_rate(
     sd_bus_message *reply,
     void *userdata G_GNUC_UNUSED,
     sd_bus_error *error G_GNUC_UNUSED) {
-    return sd_bus_message_append(reply, "d", 1.0);
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+    auto rate = priv->GetMaxPlaybackRate();
+    return sd_bus_message_append(reply, "d", rate);
 }
 
 static int property_get_can_go_next(
@@ -737,6 +746,7 @@ static const sd_bus_vtable mediaplayer_vtable[] = {
     SD_BUS_METHOD("OpenUri", "s", NULL, method_open_uri, 0),
     SD_BUS_METHOD("Seek", "x", NULL, method_seek, 0),
     SD_BUS_METHOD("SetPosition", "ox", NULL, method_set_position, 0),
+    SD_BUS_SIGNAL("Seeked", "x", 0),
     SD_BUS_PROPERTY("PlaybackStatus", "s", property_get_playback_status, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_WRITABLE_PROPERTY("LoopStatus", "s", property_get_loop_status, property_set_loop_status, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_WRITABLE_PROPERTY("Rate", "d", property_get_rate, property_set_rate, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
@@ -822,6 +832,7 @@ static const sd_bus_vtable control_only_mediaplayer_vtable[] = {
     SD_BUS_METHOD("Pause", NULL, NULL, control_only_method_pause, 0),
     SD_BUS_METHOD("PlayPause", NULL, NULL, control_only_method_play_pause, 0),
     SD_BUS_METHOD("Stop", NULL, NULL, control_only_method_stop, 0),
+    SD_BUS_SIGNAL("Seeked", "x", 0),
     SD_BUS_PROPERTY("PlaybackStatus", "s", property_get_playback_status, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_WRITABLE_PROPERTY("LoopStatus", "s", property_get_loop_status, property_set_loop_status, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_WRITABLE_PROPERTY("Rate", "d", property_get_rate, property_set_rate, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
