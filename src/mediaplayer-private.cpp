@@ -300,6 +300,7 @@ gboolean MediaPlayerPrivate::BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *
 
 gboolean MediaPlayerPrivate::MainloopIsRunning(MediaPlayerPrivate *priv) {
     // Wake up Create() now that the mainloop is running
+    priv->thread_running = true;
     priv->cond.notify_one();
 
     return FALSE;
@@ -936,10 +937,11 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
     std::unique_lock<std::mutex> lock(mutex);
 
     // Start up a thread for receiving callbacks from the pipeline's bus
+    thread_running = false;
     thread = std::thread(MediaPlayerPrivate::MainloopThread, this);
 
     // Wait until the thread is actually created
-    cond.wait(lock);
+    cond.wait(lock, [this] { return thread_running; });
 
     if (DBusInit() < 0)
         return false;
