@@ -34,9 +34,20 @@
 #include <gst/gst.h>
 
 #include <glib-unix.h>
-#include <systemd/sd-bus.h>
+
+#ifdef BASEMACHINE_qcs40x
+#    include <systemdq/sd-bus.h>
+#endif
+
+#ifdef BASEMACHINE_IPQx
+#    include <gio/gio.h>
+#    include <glib-unix.h>
+#    include <glib.h>
+#endif
+
 #include <condition_variable>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <mutex>
@@ -64,13 +75,23 @@ class MediaPlayerPrivate {
     std::mutex mutex;
     std::condition_variable cond;
     volatile bool thread_running = false;
+    std::unique_lock<std::mutex> lock;
 
     GMainLoop *main_loop;
     GMainContext *thread_main_context;
+    GSource *source = NULL;
 
+#ifdef BASEMACHINE_qcs40x
     sd_bus_slot *slot = NULL, *player_slot = NULL, *vm_match_slot = NULL;
     sd_bus *d_bus = NULL;
-    GSource *source = NULL;
+#endif
+
+#ifdef BASEMACHINE_IPQx
+    GDBusProxy *proxy = NULL;
+    GDBusConnection *connection = NULL;
+    guint dbus_id = 0;
+    guint registration_id = 0;
+#endif
 
     std::map<MediaPlayer::Tag, std::string> metadata;
     MediaPlayer::StreamType stream_type;
@@ -179,30 +200,26 @@ class MediaPlayerPrivate {
     void ControlOnlyStateChanged(MediaPlayer::State state);
     static gboolean BusCallback(GstBus *bus, GstMessage *msg, gpointer data);
     static gboolean MainloopIsRunning(MediaPlayerPrivate *priv);
-    static gboolean ProcessDBusRequest(gint fd, GIOCondition cond, gpointer user_data);
+    int DBusInit();
+    void MPRISInit();
+    void EmitSeekedSignal(gint64 value);
+    void EmitPropertyChangeSignal(std::string property);
     static void MainloopThread(MediaPlayerPrivate *priv);
     const char *EnumToString(MediaPlayer::StreamType type);
     MediaPlayer::Result GstToMediaPlayerResult(GstStateChangeReturn ret);
     bool GstFlowReturnToBool(GstFlowReturn ret);
     static void FillMetadata(const GstTagList *list, const gchar *tag, gpointer user_data);
     void ClearMetadata();
-    static int InitMuteCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
-    static int InitVolumeCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    void InitGlobalSetting();
     void InitialiseMuteStatus();
     void InitialiseVolumeStatus();
-    static int PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *err);
-    int DBusInit();
-    void MPRISInit();
-    void InitGlobalSetting();
     static void NeedDataCb(GstAppSrc *src, guint size, gpointer user_data);
     static void EnoughDataCb(GstAppSrc *src, gpointer user_data);
     static gboolean SeekDataCb(GstAppSrc *src, guint64 offset, gpointer user_data);
     static void SourceSetup(GstElement *pipeline, GstElement *source, gpointer user_data);
     void DBusDeinit();
-    static int MethodHandlerCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static void ElementSetupCb(GstElement *pipeline, GstElement *element, gpointer user_data);
     static void DecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer data);
-
     bool CanLoop();
     bool CanShuffle();
     bool CanGoNext();
@@ -212,6 +229,26 @@ class MediaPlayerPrivate {
     bool PauseCb();
     bool StopCb();
     void SetHigherSampleRate(bool flag);
+
+    // SD Bus method handlers.
+#ifdef BASEMACHINE_qcs40x
+    static gboolean ProcessDBusRequest(gint fd, GIOCondition cond, gpointer user_data);
+    static int InitMuteCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    static int InitVolumeCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    static int PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *err);
+    static int MethodHandlerCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+#endif
+
+    // GDBUS method handlers.
+#ifdef BASEMACHINE_IPQx
+    static gboolean GDBusInit(gpointer user_data);
+    static void on_name_acquired(GDBusConnection *connection, const gchar *name, gpointer user_data);
+    static void on_bus_acquired(GDBusConnection *connection, const gchar *name, gpointer user_data);
+    static void on_name_lost(GDBusConnection *connection, const gchar *name, gpointer user_data);
+    static void GDBusPropertiesChangedCb(GDBusConnection *connection, const gchar *sender_name, const gchar *object_path,
+        const gchar *interface_name, const gchar *signal_name, GVariant *parameters, gpointer user_data);
+    void UpdateProperty(std::string name);
+#endif
 };
 }  // namespace adk
 

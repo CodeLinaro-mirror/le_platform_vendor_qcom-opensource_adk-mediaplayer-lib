@@ -14,6 +14,13 @@ set(CMAKE_CXX_STANDARD 11)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+if(BASEMACHINE)
+    message("-- Detected BASEMACHINE = ${BASEMACHINE}")
+    add_definitions(-DBASEMACHINE_${BASEMACHINE})
+else()
+    message(FATAL_ERROR "Set BASEMACHINE type")
+endif()
+
 set(DATA_DIR "" CACHE PATH "Location of Media Files")
 
 # The expectation is that we don't set the DATA_DIR on local builds so tests
