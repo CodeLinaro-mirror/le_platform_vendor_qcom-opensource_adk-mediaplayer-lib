@@ -1495,18 +1495,23 @@ void MediaPlayerPrivate::ElementSetupCb(GstElement *pipeline G_GNUC_UNUSED, GstE
     if (factory)
         name = gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory));
 
-    if (g_strcmp0(name, "decodebin") == 0) {
-        g_signal_connect(element, "pad-added", G_CALLBACK(DecodebinPadAddedCb), priv);
-    }
-    if (g_strcmp0(name, "pulsesink") == 0) {
-        if (priv->channel_count == 1) {
-            // Set pulseaudio stream with PA_STREAM_NO_REMAP_CHANNELS
-            // Don't remap channels by their name, instead map them simply by their index
-            g_object_set(element, "stream-flags", 0x00000010, NULL);
-        } else {
-            // Set pulseaudio stream with PA_STREAM_NO_REMIX_CHANNELS to not
-            // upmix or downmix them to related channels
-            g_object_set(element, "stream-flags", 0x00000020, NULL);
+    if (name) {
+        if (g_strcmp0(name, "decodebin") == 0) {
+            g_signal_connect(element, "pad-added", G_CALLBACK(DecodebinPadAddedCb), priv);
+        } else if (g_strcmp0(name, "audioresample") == 0) {
+            if (priv->higher_sample_rate_flag)
+                g_object_set(element, "resample-method", 4, "quality", 0, NULL);
+        }
+        if (g_strcmp0(name, "pulsesink") == 0) {
+            if (priv->channel_count == 1) {
+                // Set pulseaudio stream with PA_STREAM_NO_REMAP_CHANNELS
+                // Don't remap channels by their name, instead map them simply by their index
+                g_object_set(element, "stream-flags", 0x00000010, NULL);
+            } else {
+                // Set pulseaudio stream with PA_STREAM_NO_REMIX_CHANNELS to not
+                // upmix or downmix them to related channels
+                g_object_set(element, "stream-flags", 0x00000020, NULL);
+            }
         }
     }
 }
@@ -1514,18 +1519,37 @@ void MediaPlayerPrivate::ElementSetupCb(GstElement *pipeline G_GNUC_UNUSED, GstE
 void MediaPlayerPrivate::DecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer user_data) {
     GstCaps *caps = NULL;
     auto priv = (MediaPlayerPrivate *)user_data;
+
+    priv->SetHigherSampleRate(false);
     caps = gst_pad_get_current_caps(pad);
+
     if (caps) {
         const GstStructure *s = NULL;
         const GValue *val = NULL;
         int channels = 0;
+        int rate = 0;
+
         s = gst_caps_get_structure(caps, 0);
+
         val = gst_structure_get_value(s, "channels");
         if (val) {
             channels = g_value_get_int(val);
             priv->channel_count = channels;
         }
+
+        val = NULL;
+        val = gst_structure_get_value(s, "rate");
+        if (val) {
+            rate = g_value_get_int(val);
+            if (rate > MAXRATE)
+                priv->SetHigherSampleRate(true);
+        }
         gst_caps_unref(caps);
     }
 }
+
+void MediaPlayerPrivate::SetHigherSampleRate(bool flag) {
+    higher_sample_rate_flag = flag;
+}
+
 }  // namespace adk

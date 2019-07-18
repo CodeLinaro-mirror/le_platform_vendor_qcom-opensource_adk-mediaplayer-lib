@@ -46,6 +46,8 @@
 #include <adk/config/config.h>
 #include <adk/mediaplayer.h>
 
+#define MAXRATE 384000
+
 namespace adk {
 
 class MediaPlayerPrivate {
@@ -83,6 +85,8 @@ class MediaPlayerPrivate {
     bool shuffle_status_ = false;
     bool compressed_offload_flag = false;
     std::unique_ptr<adk::config::Config> config_;
+    bool higher_sample_rate_flag = false;
+
     double rate_ = 1.0;
     double min_rate_ = 1.0;
     double max_rate_ = 1.0;
@@ -207,6 +211,7 @@ class MediaPlayerPrivate {
     bool PlayCb();
     bool PauseCb();
     bool StopCb();
+    void SetHigherSampleRate(bool flag);
 };
 }  // namespace adk
 

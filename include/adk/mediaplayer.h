@@ -218,7 +218,7 @@ class MediaPlayer {
     /** Set the Rate range to be supported by the player
       * param min_rate : The lowest playback rate supported, default 1.0 cant be 0, should be 1.0 or lesser value.
       * param max_rate : The highest playback rate supported, default 1.0 should be greater than 0. */
-    void SetSupportedRateRange(double min=1.0, double max=1.0);
+    void SetSupportedRateRange(double min = 1.0, double max = 1.0);
     /** Get the Current playback rate of the player */
     double GetPlaybackRate();
     /** Gets the Min playback rate currently set on the player */
@@ -228,7 +228,7 @@ class MediaPlayer {
     /** Sets the Playback Rate for the media item on the URI provided using SetSource
      * The rate should be a non-zero value with in the range set.
      * In case of application provided buffer, the method call just updates rate field but doesn't affect the data consumption.*/
-     bool SetRate(double rate);
+    bool SetRate(double rate);
     /** Sets the playback rate for the media buffer provided by the applilcation.
      * The position argument takes the current position of the stream, if not provided it is defaulted to 0.
      * Negative rate is not applicable when application buffer, application needs to process itself in this case and call the SetRate(double) with effective rate.
