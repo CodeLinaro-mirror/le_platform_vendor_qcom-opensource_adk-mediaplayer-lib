@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2018-2019, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -29,8 +29,18 @@
 
 #include "mediaplayer-private.h"
 #include <adk/mediaplayer.h>
+#include <cmath>
 
 #define TMP_PATH "/tmp"
+
+#include <syslog.h>
+#include <fstream>
+
+/* WakeLock macros*/
+#define MAX_WAKE_LOCK_COMMAND_STRING 100
+#define WAKELOCK_NO_TIMEOUT 0
+#define WAKELOCK_RELEASE_AFTER_3_SEC 3000000000
+
 
 namespace adk {
 
@@ -47,6 +57,7 @@ MediaPlayerPrivate::~MediaPlayerPrivate() {
     thread.join();
 
     g_main_loop_unref(main_loop);
+
     g_main_context_unref(thread_main_context);
 
     DBusDeinit();
@@ -63,17 +74,48 @@ MediaPlayerPrivate::~MediaPlayerPrivate() {
     ClearMetadata();
 }
 
+void MediaPlayerPrivate::WakeLockToggle(bool lock, std::string lock_name, int delay_ms) {
+  if (lock_name.empty()) return;
+
+  syslog(LOG_INFO, "Wakelock: %s, status:%s, timeout:%ums \n",
+         lock_name.c_str(), lock ? "lock" : "unlock", delay_ms);
+
+  long long delay = delay_ms * 1000000ll;
+  std::ofstream wakelock_file;
+  wakelock_file.open("/sys/power/wake_lock");
+
+  if (lock) {
+    if (delay != WAKELOCK_NO_TIMEOUT) {
+      wakelock_file << lock_name << " " << delay << std::endl;
+    } else {
+      wakelock_file << lock_name << std::endl;
+    }
+  } else {
+    // acquire lock permanently
+    wakelock_file << lock_name << std::endl;
+    // acquire lock using 3 sec timeout in order to release it.
+    wakelock_file << lock_name << " " << WAKELOCK_RELEASE_AFTER_3_SEC
+                  << std::endl;
+  }
+
+  if (wakelock_file.bad())
+    syslog(LOG_INFO, "Failed to acquire %s %s \n", lock_name.c_str(),
+           lock ? "lock" : "unlock");
+  else
+    syslog(LOG_INFO, "Success to acquire %s %s\n", lock_name.c_str(),
+           lock ? "lock" : "unlock");
+
+  wakelock_file.close();
+}
+
+
 void MediaPlayerPrivate::SystemWakeLockToggle(bool lock) {
-    std::string data = "mediaplayer_" + app_name;
+    std::string lock_name = "mediaplayer_" + app_name;
 
     if (lock) {
-        std::ofstream lock_file("/sys/power/wake_lock");
-        lock_file << data;
-        lock_file.close();
+        WakeLockToggle(true, lock_name,0);
     } else {
-        std::ofstream unlock_file("/sys/power/wake_unlock");
-        unlock_file << data;
-        unlock_file.close();
+        WakeLockToggle(false,lock_name,0);
     }
 }
 
@@ -163,6 +205,13 @@ gboolean MediaPlayerPrivate::BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *
         case GST_MESSAGE_EOS: {
             if (priv->onEndOfStream)
                 priv->onEndOfStream();
+
+            /// Note: Releasing wake lock after EOS.
+            /// Cases of playlist, loop and shuffle mode should be handled from within the App
+            if (priv->is_wake_lock_) {
+                priv->is_wake_lock_ = false;
+                priv->SystemWakeLockToggle(priv->is_wake_lock_);
+            }
             break;
         }
 
@@ -219,8 +268,11 @@ gboolean MediaPlayerPrivate::BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *
         }
 
         case GST_MESSAGE_TAG: {
-            gst_message_parse_tag(msg, &priv->tags);
+            GstTagList *tags = NULL;
+            gst_message_parse_tag(msg, &tags);
+            gst_tag_list_foreach(tags, MediaPlayerPrivate::FillMetadata, priv);
             priv->MetadataChanged();
+            gst_tag_list_unref(tags);
             break;
         }
 
@@ -248,6 +300,7 @@ gboolean MediaPlayerPrivate::BusCallback(GstBus *bus G_GNUC_UNUSED, GstMessage *
 
 gboolean MediaPlayerPrivate::MainloopIsRunning(MediaPlayerPrivate *priv) {
     // Wake up Create() now that the mainloop is running
+    priv->thread_running = true;
     priv->cond.notify_one();
 
     return FALSE;
@@ -415,11 +468,6 @@ void MediaPlayerPrivate::ClearMetadata() {
 
     if (!metadata.empty())
         metadata.clear();
-
-    if (tags)
-        gst_tag_list_unref(tags);
-
-    tags = NULL;
 }
 
 int MediaPlayerPrivate::InitMuteCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
@@ -863,18 +911,19 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
         } else {
             // Use standard pulsesink for other cases
             pulse_sink = gst_element_factory_make("pulsesink", "audiosink");
-
-            auto *st = gst_structure_new("property",
-                "media.role", G_TYPE_STRING, EnumToString(type),
-                NULL);
-
-            for (auto prop : props) {
-                gst_structure_set(st, prop.first.c_str(), G_TYPE_STRING, prop.second.c_str(), NULL);
-            }
-
-            g_object_set(pulse_sink, "stream-properties", st, NULL);
-            gst_structure_free(st);
         }
+
+        auto *st = gst_structure_new("property",
+            "media.role", G_TYPE_STRING, EnumToString(type),
+            "qti.adk.mediaplayerlib.name", G_TYPE_STRING, name.c_str(),
+            NULL);
+
+        for (auto prop : props) {
+            gst_structure_set(st, prop.first.c_str(), G_TYPE_STRING, prop.second.c_str(), NULL);
+        }
+
+        g_object_set(pulse_sink, "stream-properties", st, NULL);
+        gst_structure_free(st);
 
         g_object_set(pipeline, "audio-sink", pulse_sink, NULL);
     }
@@ -888,10 +937,11 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
     std::unique_lock<std::mutex> lock(mutex);
 
     // Start up a thread for receiving callbacks from the pipeline's bus
+    thread_running = false;
     thread = std::thread(MediaPlayerPrivate::MainloopThread, this);
 
     // Wait until the thread is actually created
-    cond.wait(lock);
+    cond.wait(lock, [this] { return thread_running; });
 
     if (DBusInit() < 0)
         return false;
@@ -1092,6 +1142,61 @@ MediaPlayer::Result MediaPlayerPrivate::Stop() {
     return res;
 }
 
+void MediaPlayerPrivate::SetRateRequest(double rate) {
+    if (onRateChangeRequest && (std::abs(rate_-rate)>0.001)) {
+        onRateChangeRequest(rate);
+    }
+}
+
+void MediaPlayerPrivate::SetSupportedRateRange(double min, double max) {
+    min_rate_ = ((min==0) || (min >= 1.0))?1.0: min;
+    max_rate_ = (std::abs(max-1.0) > 0.001)?max:1.0;
+
+    if (d_bus && player_slot) {
+        sd_bus_emit_properties_changed(d_bus, "/org/mpris/MediaPlayer2",
+            "org.mpris.MediaPlayer2.Player", "MinimumRate", NULL);
+        sd_bus_emit_properties_changed(d_bus, "/org/mpris/MediaPlayer2",
+            "org.mpris.MediaPlayer2.Player", "MaximumRate", NULL);
+    }
+}
+
+double MediaPlayerPrivate::GetPlaybackRate() {
+    return rate_;
+}
+
+double MediaPlayerPrivate::GetMinPlaybackRate() {
+    return min_rate_;
+}
+
+double MediaPlayerPrivate::GetMaxPlaybackRate() {
+    return max_rate_;
+}
+
+bool MediaPlayerPrivate::SetRate(double rate) {
+    if (stream_type == MediaPlayer::StreamType::ControlOnly || set_source_buffer_) {
+        rate_ = rate;
+    } else {
+    // TODO: Set the rate on pipeline based on the rate provide if the type is URI
+        rate_ = rate;
+    }
+
+    if (d_bus && player_slot) {
+        sd_bus_emit_properties_changed(d_bus, "/org/mpris/MediaPlayer2",
+            "org.mpris.MediaPlayer2.Player", "Rate", NULL);
+    }
+    return true;
+}
+
+bool MediaPlayerPrivate::SetRate(double rate, std::chrono::seconds position) {
+    // TODO: Check if the type is application source buffer, valid position value and set the rate on the pipeline
+    return true;
+}
+
+bool MediaPlayerPrivate::SetRate(double rate, uint64_t offset) {
+    // TODO: Check if the type is application source buffer, valid offset value and set the rate on the pipeline
+    return true;
+}
+
 std::chrono::nanoseconds MediaPlayerPrivate::GetDuration() {
     gint64 duration;
 
@@ -1138,13 +1243,20 @@ MediaPlayer::Result MediaPlayerPrivate::Seek(std::chrono::nanoseconds position) 
     gst_element_get_state(GST_ELEMENT(pipeline), &current_state, NULL, GST_CLOCK_TIME_NONE);
     if (current_state == GST_STATE_READY || current_state == GST_STATE_NULL) {
         seek_offset = position;
+
+        if (d_bus && player_slot) {
+            sd_bus_emit_signal(d_bus, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "Seeked", "x", position/1000);
+        }
         return MediaPlayer::Result::Success;
     }
 
     /* for unknown format seek the duration may be -1 check for is_seekable */
     if (position <= GetDuration() || IsSeekable()) {
-        if (gst_element_seek(GST_ELEMENT(pipeline), 1.0, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH,
-                GST_SEEK_TYPE_SET, start, GST_SEEK_TYPE_NONE, GST_CLOCK_TIME_NONE)) {
+        if (gst_element_seek(GST_ELEMENT(pipeline), 1.0, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH, GST_SEEK_TYPE_SET,
+            start, GST_SEEK_TYPE_NONE, GST_CLOCK_TIME_NONE)) {
+            if (d_bus && player_slot) {
+                sd_bus_emit_signal(d_bus, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "Seeked", "x", position/1000);
+            }
             return MediaPlayer::Result::Success;
         }
     }
@@ -1182,32 +1294,29 @@ std::map<MediaPlayer::Tag, std::string> MediaPlayerPrivate::GetMetadata() {
     if (stream_type == MediaPlayer::StreamType::ControlOnly)
         return metadata;
 
-    if (metadata.empty()) {
-        if (tags) {
-            gst_tag_list_foreach(tags, MediaPlayerPrivate::FillMetadata, this);
-            metadata[MediaPlayer::Tag::Duration] = std::to_string(GetDuration().count());
+    metadata[MediaPlayer::Tag::Duration] = std::to_string(GetDuration().count());
+
+    if (pulse_sink) {
+        GstPad *sink_pad = gst_element_get_static_pad(pulse_sink, "sink");
+        GstCaps *sink_caps = gst_pad_get_current_caps(sink_pad);
+
+        const GValue *val = gst_structure_get_value(gst_caps_get_structure(sink_caps, 0), "format");
+        if (G_VALUE_HOLDS_STRING(val)) {
+            metadata[MediaPlayer::Tag::SampleFormat] = g_value_get_string(val);
         }
 
-        if (pulse_sink) {
-            GstCaps *sink_caps = gst_pad_get_current_caps(gst_element_get_static_pad(pulse_sink, "sink"));
-
-            const GValue *val = gst_structure_get_value(gst_caps_get_structure(sink_caps, 0), "format");
-            if (G_VALUE_HOLDS_STRING(val)) {
-                metadata[MediaPlayer::Tag::SampleFormat] = g_value_get_string(val);
-            }
-
-            val = gst_structure_get_value(gst_caps_get_structure(sink_caps, 0), "channels");
-            if (G_VALUE_HOLDS_INT(val)) {
-                metadata[MediaPlayer::Tag::Channels] = std::to_string(g_value_get_int(val));
-            }
-
-            val = gst_structure_get_value(gst_caps_get_structure(sink_caps, 0), "rate");
-            if (G_VALUE_HOLDS_INT(val)) {
-                metadata[MediaPlayer::Tag::SampleRate] = std::to_string(g_value_get_int(val));
-            }
-
-            gst_caps_unref(sink_caps);
+        val = gst_structure_get_value(gst_caps_get_structure(sink_caps, 0), "channels");
+        if (G_VALUE_HOLDS_INT(val)) {
+            metadata[MediaPlayer::Tag::Channels] = std::to_string(g_value_get_int(val));
         }
+
+        val = gst_structure_get_value(gst_caps_get_structure(sink_caps, 0), "rate");
+        if (G_VALUE_HOLDS_INT(val)) {
+            metadata[MediaPlayer::Tag::SampleRate] = std::to_string(g_value_get_int(val));
+        }
+
+        gst_object_unref(GST_OBJECT(sink_pad));
+        gst_caps_unref(sink_caps);
     }
 
     return metadata;
@@ -1343,6 +1452,10 @@ void MediaPlayerPrivate::SetPauseCb(std::function<void(void)> onPauseCb) {
 
 void MediaPlayerPrivate::SetStopCb(std::function<void(void)> onStopCb) {
     onStop = onStopCb;
+}
+
+void MediaPlayerPrivate::SetOnRateChangeRequestCallback(std::function<void(double)> onRateChangeRequestCb) {
+    onRateChangeRequest = onRateChangeRequestCb;
 }
 
 }  // namespace adk

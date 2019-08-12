@@ -44,6 +44,7 @@ class FrontEnd {
 
     void OnMuteUpdated(bool mute_state);
     void OnVolumeUpdated(double volume);
+    void OnRateUpdateRequest(double rate);
 
  private:
     std::unique_ptr<adk::MediaPlayer> player_;

@@ -37,7 +37,7 @@
 using namespace std::placeholders;
 
 const char *commands[] = {"play", "pause", "stop", "getduration",
-    "getposition", "seek", "getmute", "getvolume", "setmute", "setvolume", "quit", "help", NULL};
+    "getposition", "seek", "setrate", "getmute", "getvolume", "setmute", "setvolume", "quit", "help", NULL};
 
 const char *commands_help[] = {"play <URI | ABSPATH>", NULL, NULL,
     NULL, NULL, "seek <hh:mm:ss>", NULL, NULL, NULL};
@@ -50,6 +50,10 @@ void FrontEnd::OnVolumeUpdated(double volume) {
     std::cout << "Volume Updated : " << volume << std::endl;
 }
 
+void FrontEnd::OnRateUpdateRequest(double rate) {
+    std::cout<< "Change Rate Request to " << rate << std::endl;
+    player_->SetRate(rate);
+}
 FrontEnd::FrontEnd()
     : player_(adk::MediaPlayer::Create("mediaplayer-cli")) {
     if (player_ == nullptr) {
@@ -58,9 +62,12 @@ FrontEnd::FrontEnd()
 
     auto onMuteUpdated = std::bind(std::mem_fn(&FrontEnd::OnMuteUpdated), this, _1);
     auto onVolumeUpdated = std::bind(std::mem_fn(&FrontEnd::OnVolumeUpdated), this, _1);
+    auto onRateRequestUpdate = std::bind(std::mem_fn(&FrontEnd::OnRateUpdateRequest), this, _1);
 
     player_->SetOnMuteUpdatedCb(onMuteUpdated);
     player_->SetOnVolumeUpdatedCb(onVolumeUpdated);
+    player_->SetOnRateChangeRequestCallback(onRateRequestUpdate);
+    player_->SetSupportedRateRange(-4.0, 5.0);
 }
 
 FrontEnd::~FrontEnd() {
@@ -121,6 +128,9 @@ bool FrontEnd::HandleInput(std::string cmd, std::string arg) {
         } else {
             std::cout << "Enter time in correct format" << std::endl;
         }
+    } else if (cmd == "setrate") {
+        double rate = std::stod(arg);
+        player_->SetRate(rate);
     } else if (cmd == "getmute") {
         std::cout << "Mute = " << player_->GetMute() << std::endl;
     } else if (cmd == "getvolume") {

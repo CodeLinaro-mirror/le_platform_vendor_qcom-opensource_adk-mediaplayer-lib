@@ -112,6 +112,33 @@ MediaPlayer::Result MediaPlayer::Stop() {
     return priv_->Stop();
 }
 
+void MediaPlayer::SetSupportedRateRange(double min, double max) {
+    return priv_->SetSupportedRateRange(min,max);
+}
+
+double MediaPlayer::GetPlaybackRate() {
+    return priv_->GetPlaybackRate();
+}
+
+double MediaPlayer::GetMinPlaybackRate() {
+    return priv_->GetMinPlaybackRate();
+}
+
+double MediaPlayer::GetMaxPlaybackRate() {
+    return priv_->GetMaxPlaybackRate();
+}
+
+bool MediaPlayer::SetRate(double rate) {
+    return priv_->SetRate(rate);
+}
+
+bool MediaPlayer::SetRate(double rate, std::chrono::seconds position) {
+    return priv_->SetRate(rate,position);
+}
+
+bool MediaPlayer::SetRate(double rate, uint64_t offset) {
+    return priv_->SetRate(rate, offset);
+}
 std::chrono::nanoseconds MediaPlayer::GetDuration() {
     return priv_->GetDuration();
 }
@@ -218,5 +245,8 @@ void MediaPlayer::SetPauseCb(std::function<void(void)> onPauseCb) {
 
 void MediaPlayer::SetStopCb(std::function<void(void)> onStopCb) {
     priv_->SetStopCb(onStopCb);
+}
+void MediaPlayer::SetOnRateChangeRequestCallback(std::function<void(double)> onRateChangeRequestCb) {
+    priv_->SetOnRateChangeRequestCallback(onRateChangeRequestCb);
 }
 }  // namespace adk
