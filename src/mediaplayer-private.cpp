@@ -937,6 +937,9 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
             pulse_sink = gst_element_factory_make("pulsesink", "audiosink");
             if (compressed_offload_flag)
                 g_object_set(pulse_sink, "device", "offload1", NULL);
+            // Set pulseaudio stream with PA_STREAM_NO_REMIX_CHANNELS to not
+            // upmix or downmix them to related channels
+            g_object_set(pulse_sink, "stream-flags", 0x00000020, NULL);
         }
 
         auto *st = gst_structure_new("property",
