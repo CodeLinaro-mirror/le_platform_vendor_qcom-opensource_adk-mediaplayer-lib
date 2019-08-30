@@ -86,6 +86,7 @@ class MediaPlayerPrivate {
     double rate_ = 1.0;
     double min_rate_ = 1.0;
     double max_rate_ = 1.0;
+    int channel_count = 1;
 
     std::function<void(MediaPlayer::ErrorType error_type, std::string error_msg, std::string debug_msg)> onError;
     std::function<void(void)> onAsyncDone;
@@ -108,7 +109,6 @@ class MediaPlayerPrivate {
     std::function<void(double)> onRateChangeRequest;
 
     void WakeLockToggle(bool lock, std::string lock_name, int delay_ms);
-
 
  public:
     MediaPlayerPrivate();
@@ -196,6 +196,9 @@ class MediaPlayerPrivate {
     static void SourceSetup(GstElement *pipeline, GstElement *source, gpointer user_data);
     void DBusDeinit();
     static int MethodHandlerCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    static void ElementSetupCb(GstElement *pipeline, GstElement *element, gpointer user_data);
+    static void DecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer data);
+
     bool CanLoop();
     bool CanShuffle();
     bool CanGoNext();

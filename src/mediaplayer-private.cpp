@@ -908,6 +908,9 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
         }
 
         g_signal_connect(pipeline, "source-setup", G_CALLBACK(MediaPlayerPrivate::SourceSetup), this);
+
+        g_signal_connect(pipeline, "element-setup", G_CALLBACK(MediaPlayerPrivate::ElementSetupCb), this);
+
         if ((flags & MediaPlayer::Flags::Timestamp) && compressed_offload_flag) {
             // Use pulsedirectsink, which supports timestamping
             pulse_sink = gst_element_factory_make("pulsedirectsink", "audiosink");
@@ -937,9 +940,6 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
             pulse_sink = gst_element_factory_make("pulsesink", "audiosink");
             if (compressed_offload_flag)
                 g_object_set(pulse_sink, "device", "offload1", NULL);
-            // Set pulseaudio stream with PA_STREAM_NO_REMIX_CHANNELS to not
-            // upmix or downmix them to related channels
-            g_object_set(pulse_sink, "stream-flags", 0x00000020, NULL);
         }
 
         auto *st = gst_structure_new("property",
@@ -1487,4 +1487,45 @@ void MediaPlayerPrivate::SetOnRateChangeRequestCallback(std::function<void(doubl
     onRateChangeRequest = onRateChangeRequestCb;
 }
 
+void MediaPlayerPrivate::ElementSetupCb(GstElement *pipeline G_GNUC_UNUSED, GstElement *element, gpointer user_data) {
+    auto priv = (MediaPlayerPrivate *)user_data;
+    gchar *name = NULL;
+    GstElementFactory *factory = gst_element_get_factory(element);
+
+    if (factory)
+        name = gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory));
+
+    if (g_strcmp0(name, "decodebin") == 0) {
+        g_signal_connect(element, "pad-added", G_CALLBACK(DecodebinPadAddedCb), priv);
+    }
+    if (g_strcmp0(name, "pulsesink") == 0) {
+        if (priv->channel_count == 1) {
+            // Set pulseaudio stream with PA_STREAM_NO_REMAP_CHANNELS
+            // Don't remap channels by their name, instead map them simply by their index
+            g_object_set(element, "stream-flags", 0x00000010, NULL);
+        } else {
+            // Set pulseaudio stream with PA_STREAM_NO_REMIX_CHANNELS to not
+            // upmix or downmix them to related channels
+            g_object_set(element, "stream-flags", 0x00000020, NULL);
+        }
+    }
+}
+
+void MediaPlayerPrivate::DecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer user_data) {
+    GstCaps *caps = NULL;
+    auto priv = (MediaPlayerPrivate *)user_data;
+    caps = gst_pad_get_current_caps(pad);
+    if (caps) {
+        const GstStructure *s = NULL;
+        const GValue *val = NULL;
+        int channels = 0;
+        s = gst_caps_get_structure(caps, 0);
+        val = gst_structure_get_value(s, "channels");
+        if (val) {
+            channels = g_value_get_int(val);
+            priv->channel_count = channels;
+        }
+        gst_caps_unref(caps);
+    }
+}
 }  // namespace adk

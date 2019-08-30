@@ -210,6 +210,32 @@ TEST_F(MediaPlayerTest, Stop) {
     EXPECT_EQ(adk::MediaPlayer::Success, player->Stop());
 }
 
+TEST_F(MediaPlayerTest, MultiSetSource) {
+    auto player = adk::MediaPlayer::Create("test-app-multi-setsource");
+
+    std::cout << " SetSourcePlay " << std::endl;
+    auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
+    auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+
+    player->SetOnErrorCb(onError);
+    player->SetOnAsyncDoneCb(onAsyncDone);
+
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
+    player->Play();
+    auto res = player->Pause();
+    EXPECT_TRUE(res == adk::MediaPlayer::Success || res == adk::MediaPlayer::Async);
+    if (res == adk::MediaPlayer::Async) {
+        EXPECT_TRUE(WaitForObserver());
+        EXPECT_TRUE(onAsyncDoneCalled);
+        onAsyncDoneCalled = false;
+    }
+    player->Stop();
+
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
+    res = player->Play();
+    EXPECT_TRUE(res == adk::MediaPlayer::Success || res == adk::MediaPlayer::Async);
+}
+
 TEST_F(MediaPlayerTest, Loop) {
     auto player = adk::MediaPlayer::Create("test-app-loop");
 
