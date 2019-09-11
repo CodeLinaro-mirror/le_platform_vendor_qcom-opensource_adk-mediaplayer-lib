@@ -41,7 +41,6 @@
 #define WAKELOCK_NO_TIMEOUT 0
 #define WAKELOCK_RELEASE_AFTER_3_SEC 3000000000
 
-
 namespace adk {
 
 MediaPlayerPrivate::MediaPlayerPrivate() {
@@ -76,47 +75,47 @@ MediaPlayerPrivate::~MediaPlayerPrivate() {
 }
 
 void MediaPlayerPrivate::WakeLockToggle(bool lock, std::string lock_name, int delay_ms) {
-  if (lock_name.empty()) return;
+    if (lock_name.empty())
+        return;
 
-  syslog(LOG_INFO, "Wakelock: %s, status:%s, timeout:%ums \n",
-         lock_name.c_str(), lock ? "lock" : "unlock", delay_ms);
+    syslog(LOG_INFO, "Wakelock: %s, status:%s, timeout:%ums \n",
+        lock_name.c_str(), lock ? "lock" : "unlock", delay_ms);
 
-  long long delay = delay_ms * 1000000ll;
-  std::ofstream wakelock_file;
-  wakelock_file.open("/sys/power/wake_lock");
+    long long delay = delay_ms * 1000000ll;
+    std::ofstream wakelock_file;
+    wakelock_file.open("/sys/power/wake_lock");
 
-  if (lock) {
-    if (delay != WAKELOCK_NO_TIMEOUT) {
-      wakelock_file << lock_name << " " << delay << std::endl;
+    if (lock) {
+        if (delay != WAKELOCK_NO_TIMEOUT) {
+            wakelock_file << lock_name << " " << delay << std::endl;
+        } else {
+            wakelock_file << lock_name << std::endl;
+        }
     } else {
-      wakelock_file << lock_name << std::endl;
+        // acquire lock permanently
+        wakelock_file << lock_name << std::endl;
+        // acquire lock using 3 sec timeout in order to release it.
+        wakelock_file << lock_name << " " << WAKELOCK_RELEASE_AFTER_3_SEC
+                      << std::endl;
     }
-  } else {
-    // acquire lock permanently
-    wakelock_file << lock_name << std::endl;
-    // acquire lock using 3 sec timeout in order to release it.
-    wakelock_file << lock_name << " " << WAKELOCK_RELEASE_AFTER_3_SEC
-                  << std::endl;
-  }
 
-  if (wakelock_file.bad())
-    syslog(LOG_INFO, "Failed to acquire %s %s \n", lock_name.c_str(),
-           lock ? "lock" : "unlock");
-  else
-    syslog(LOG_INFO, "Success to acquire %s %s\n", lock_name.c_str(),
-           lock ? "lock" : "unlock");
+    if (wakelock_file.bad())
+        syslog(LOG_INFO, "Failed to acquire %s %s \n", lock_name.c_str(),
+            lock ? "lock" : "unlock");
+    else
+        syslog(LOG_INFO, "Success to acquire %s %s\n", lock_name.c_str(),
+            lock ? "lock" : "unlock");
 
-  wakelock_file.close();
+    wakelock_file.close();
 }
-
 
 void MediaPlayerPrivate::SystemWakeLockToggle(bool lock) {
     std::string lock_name = "mediaplayer_" + app_name;
 
     if (lock) {
-        WakeLockToggle(true, lock_name,0);
+        WakeLockToggle(true, lock_name, 0);
     } else {
-        WakeLockToggle(false,lock_name,0);
+        WakeLockToggle(false, lock_name, 0);
     }
 }
 
@@ -888,7 +887,7 @@ bool MediaPlayerPrivate::StopCb() {
 
 bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, MediaPlayer::Flags flags, MediaPlayer::Properties props) {
     // Read value of compressed offload flag from database.
-    if(config_)
+    if (config_)
         config_->Read(&compressed_offload_flag, "mediaplayer.compressed_offload");
 
     if (type != MediaPlayer::StreamType::ControlOnly) {
@@ -909,10 +908,28 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
         }
 
         g_signal_connect(pipeline, "source-setup", G_CALLBACK(MediaPlayerPrivate::SourceSetup), this);
+
+        g_signal_connect(pipeline, "element-setup", G_CALLBACK(MediaPlayerPrivate::ElementSetupCb), this);
+
         if ((flags & MediaPlayer::Flags::Timestamp) && compressed_offload_flag) {
             // Use pulsedirectsink, which supports timestamping
             pulse_sink = gst_element_factory_make("pulsedirectsink", "audiosink");
             g_object_set(pulse_sink, "provide-clock", FALSE, NULL);
+            // Because of limitations in pulsedirectsink we can't set
+            // the buffer in ms, so for now, assume multichannel
+            // playback (most common case for timestamped rendering),
+            // i.e. 12 channels, 16bits, 48KHz.
+            // Set tlength to 100ms to buffer as much as possible near
+            // the sinks (ideally should be max of playback latency so
+            // that most of the audio is buffered in PulseAudio instead
+            // of GStreamer)
+            g_object_set(pulse_sink, "tlength", 12 * 2 * 48000 * 100 / 1000, NULL);
+            // Set minreq to 5ms (size of a HDMI packet is currently 5.3ms)
+            g_object_set(pulse_sink, "minreq", 12 * 2 * 48000 * 5 / 1000, NULL);
+            // Set prebuf 50ms (balance between having enough data to
+            // fill the sinks despite needing to skip some late chunks,
+            // and delaying the playback start to have enough buffer)
+            g_object_set(pulse_sink, "prebuf", 12 * 2 * 48000 * 50 / 1000, NULL);
             g_object_set(pulse_sink, "timestamp", TRUE, NULL);
         } else if (compressed_offload_flag && (type == MediaPlayer::StreamType::Music)) {
             pulse_sink = gst_element_factory_make("pulsedirectsink", "audiosink");
@@ -1155,14 +1172,14 @@ MediaPlayer::Result MediaPlayerPrivate::Stop() {
 }
 
 void MediaPlayerPrivate::SetRateRequest(double rate) {
-    if (onRateChangeRequest && (std::abs(rate_-rate)>0.001)) {
+    if (onRateChangeRequest && (std::abs(rate_ - rate) > 0.001)) {
         onRateChangeRequest(rate);
     }
 }
 
 void MediaPlayerPrivate::SetSupportedRateRange(double min, double max) {
-    min_rate_ = ((min==0) || (min >= 1.0))?1.0: min;
-    max_rate_ = (std::abs(max-1.0) > 0.001)?max:1.0;
+    min_rate_ = ((min == 0) || (min >= 1.0)) ? 1.0 : min;
+    max_rate_ = (std::abs(max - 1.0) > 0.001) ? max : 1.0;
 
     if (d_bus && player_slot) {
         sd_bus_emit_properties_changed(d_bus, "/org/mpris/MediaPlayer2",
@@ -1188,7 +1205,7 @@ bool MediaPlayerPrivate::SetRate(double rate) {
     if (stream_type == MediaPlayer::StreamType::ControlOnly || set_source_buffer_) {
         rate_ = rate;
     } else {
-    // TODO: Set the rate on pipeline based on the rate provide if the type is URI
+        // TODO: Set the rate on pipeline based on the rate provide if the type is URI
         rate_ = rate;
     }
 
@@ -1257,7 +1274,7 @@ MediaPlayer::Result MediaPlayerPrivate::Seek(std::chrono::nanoseconds position) 
         seek_offset = position;
 
         if (d_bus && player_slot) {
-            sd_bus_emit_signal(d_bus, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "Seeked", "x", position/1000);
+            sd_bus_emit_signal(d_bus, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "Seeked", "x", position / 1000);
         }
         return MediaPlayer::Result::Success;
     }
@@ -1265,9 +1282,9 @@ MediaPlayer::Result MediaPlayerPrivate::Seek(std::chrono::nanoseconds position) 
     /* for unknown format seek the duration may be -1 check for is_seekable */
     if (position <= GetDuration() || IsSeekable()) {
         if (gst_element_seek(GST_ELEMENT(pipeline), 1.0, GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH, GST_SEEK_TYPE_SET,
-            start, GST_SEEK_TYPE_NONE, GST_CLOCK_TIME_NONE)) {
+                start, GST_SEEK_TYPE_NONE, GST_CLOCK_TIME_NONE)) {
             if (d_bus && player_slot) {
-                sd_bus_emit_signal(d_bus, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "Seeked", "x", position/1000);
+                sd_bus_emit_signal(d_bus, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "Seeked", "x", position / 1000);
             }
             return MediaPlayer::Result::Success;
         }
@@ -1468,6 +1485,71 @@ void MediaPlayerPrivate::SetStopCb(std::function<void(void)> onStopCb) {
 
 void MediaPlayerPrivate::SetOnRateChangeRequestCallback(std::function<void(double)> onRateChangeRequestCb) {
     onRateChangeRequest = onRateChangeRequestCb;
+}
+
+void MediaPlayerPrivate::ElementSetupCb(GstElement *pipeline G_GNUC_UNUSED, GstElement *element, gpointer user_data) {
+    auto priv = (MediaPlayerPrivate *)user_data;
+    gchar *name = NULL;
+    GstElementFactory *factory = gst_element_get_factory(element);
+
+    if (factory)
+        name = gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory));
+
+    if (name) {
+        if (g_strcmp0(name, "decodebin") == 0) {
+            g_signal_connect(element, "pad-added", G_CALLBACK(DecodebinPadAddedCb), priv);
+        } else if (g_strcmp0(name, "audioresample") == 0) {
+            if (priv->higher_sample_rate_flag)
+                g_object_set(element, "resample-method", 4, "quality", 0, NULL);
+        }
+        if (g_strcmp0(name, "pulsesink") == 0) {
+            if (priv->channel_count == 1) {
+                // Set pulseaudio stream with PA_STREAM_NO_REMAP_CHANNELS
+                // Don't remap channels by their name, instead map them simply by their index
+                g_object_set(element, "stream-flags", 0x00000010, NULL);
+            } else {
+                // Set pulseaudio stream with PA_STREAM_NO_REMIX_CHANNELS to not
+                // upmix or downmix them to related channels
+                g_object_set(element, "stream-flags", 0x00000020, NULL);
+            }
+        }
+    }
+}
+
+void MediaPlayerPrivate::DecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer user_data) {
+    GstCaps *caps = NULL;
+    auto priv = (MediaPlayerPrivate *)user_data;
+
+    priv->SetHigherSampleRate(false);
+    caps = gst_pad_get_current_caps(pad);
+
+    if (caps) {
+        const GstStructure *s = NULL;
+        const GValue *val = NULL;
+        int channels = 0;
+        int rate = 0;
+
+        s = gst_caps_get_structure(caps, 0);
+
+        val = gst_structure_get_value(s, "channels");
+        if (val) {
+            channels = g_value_get_int(val);
+            priv->channel_count = channels;
+        }
+
+        val = NULL;
+        val = gst_structure_get_value(s, "rate");
+        if (val) {
+            rate = g_value_get_int(val);
+            if (rate > MAXRATE)
+                priv->SetHigherSampleRate(true);
+        }
+        gst_caps_unref(caps);
+    }
+}
+
+void MediaPlayerPrivate::SetHigherSampleRate(bool flag) {
+    higher_sample_rate_flag = flag;
 }
 
 }  // namespace adk
