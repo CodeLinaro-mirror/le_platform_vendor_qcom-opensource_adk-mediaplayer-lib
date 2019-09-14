@@ -51,7 +51,7 @@ void FrontEnd::OnVolumeUpdated(double volume) {
 }
 
 void FrontEnd::OnRateUpdateRequest(double rate) {
-    std::cout<< "Change Rate Request to " << rate << std::endl;
+    std::cout << "Change Rate Request to " << rate << std::endl;
     player_->SetRate(rate);
 }
 FrontEnd::FrontEnd()

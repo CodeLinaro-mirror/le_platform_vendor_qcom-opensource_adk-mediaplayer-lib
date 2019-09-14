@@ -113,7 +113,7 @@ MediaPlayer::Result MediaPlayer::Stop() {
 }
 
 void MediaPlayer::SetSupportedRateRange(double min, double max) {
-    return priv_->SetSupportedRateRange(min,max);
+    return priv_->SetSupportedRateRange(min, max);
 }
 
 double MediaPlayer::GetPlaybackRate() {
@@ -133,7 +133,7 @@ bool MediaPlayer::SetRate(double rate) {
 }
 
 bool MediaPlayer::SetRate(double rate, std::chrono::seconds position) {
-    return priv_->SetRate(rate,position);
+    return priv_->SetRate(rate, position);
 }
 
 bool MediaPlayer::SetRate(double rate, uint64_t offset) {
