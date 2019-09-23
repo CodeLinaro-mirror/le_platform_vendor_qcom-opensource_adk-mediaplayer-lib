@@ -862,18 +862,6 @@ gboolean MediaPlayerPrivate::GDBusInit(gpointer user_data) {
         if (priv->dbus_id == 0) {
             return TRUE;
         }
-
-        priv->proxy = g_dbus_proxy_new_for_bus_sync(G_BUS_TYPE_SESSION,  //A GBusType
-            G_DBUS_PROXY_FLAGS_NONE,                                     //Flags used when constructing the proxy
-            NULL,                                                        //GDBusInterfaceInfo
-            "com.qualcomm.qti.adk.audiomanager",                         //A bus name
-            "/com/qualcomm/qti/adk/audiomanager/global_controller",      //An object path
-            "org.freedesktop.DBus.Properties",                           //A D-Bus interface name
-            NULL,                                                        //GCancellable
-            &error);
-
-        if (error != NULL)
-            break;
     } while (false);
 
     if (error != NULL) {
@@ -886,7 +874,7 @@ gboolean MediaPlayerPrivate::GDBusInit(gpointer user_data) {
 
 void MediaPlayerPrivate::DBusDeinit() {
     if (proxy) {
-        gst_object_unref(proxy);
+        g_object_unref(proxy);
         proxy = NULL;
     }
 
@@ -954,6 +942,32 @@ void MediaPlayerPrivate::EmitSeekedSignal(gint64 value) {
     }
 }
 
+GDBusProxy *MediaPlayerPrivate::CreateProxy(GDBusConnection *connection, std::string service, std::string object_path, std::string interface) {
+    GError *error = NULL;
+    GDBusProxy *proxy = NULL;
+
+    if (connection) {
+        proxy = g_dbus_proxy_new_sync(connection,  //Connection id
+            G_DBUS_PROXY_FLAGS_NONE,               //Flags used when constructing the proxy
+            NULL,                                  //GDBusInterfaceInfo
+            service.c_str(),                       //A bus name
+            object_path.c_str(),                   //An object path
+            interface.c_str(),                     //A D-Bus interface name
+            NULL,                                  //GCancellable
+            &error);
+
+        if (error != NULL) {
+            g_error_free(error);
+            if (proxy != NULL)
+                g_object_unref(proxy);
+
+            return nullptr;
+        }
+    }
+
+    return proxy;
+}
+
 bool MediaPlayerPrivate::GetMute() {
     return mute_state;
 }
@@ -961,18 +975,19 @@ bool MediaPlayerPrivate::GetMute() {
 bool MediaPlayerPrivate::SetMute(bool value) {
     GError *error = NULL;
     GVariant *var = NULL;
+    bool res = true;
 
-    do {
-        if (proxy) {
-            var = g_dbus_proxy_call_sync(proxy,  //A GDBusProxy
-                "Set",                           //Name of method to invoke
-                g_variant_new("(ssv)", "com.qualcomm.qti.adk.audiomanager.global_controller", "Mute", g_variant_new("b", value)),
-                G_DBUS_CALL_FLAGS_NONE,
-                -1,    //The timeout in milliseconds
-                NULL,  //A GCancellable
-                &error);
-        }
-    } while (false);
+    if (proxy) {
+        var = g_dbus_proxy_call_sync(proxy,  //A GDBusProxy
+            "Set",                           //Name of method to invoke
+            g_variant_new("(ssv)", "com.qualcomm.qti.adk.audiomanager.global_controller", "Mute", g_variant_new("b", value)),
+            G_DBUS_CALL_FLAGS_NONE,
+            -1,    //The timeout in milliseconds
+            NULL,  //A GCancellable
+            &error);
+    } else {
+        res = false;
+    }
 
     if (var)
         g_variant_unref(var);
@@ -981,10 +996,11 @@ bool MediaPlayerPrivate::SetMute(bool value) {
             onError(MediaPlayer::ErrorType::IPC, "g_dbus_proxy_call_sync failed for set_mute() API", {});
 
         g_error_free(error);
-        return false;
+
+        res = false;
     }
 
-    return true;
+    return res;
 }
 
 double MediaPlayerPrivate::GetVolume() {
@@ -997,6 +1013,7 @@ bool MediaPlayerPrivate::SetVolume(double value) {
 
     GError *error = NULL;
     GVariant *var = NULL;
+    bool res = true;
 
     if (proxy) {
         var = g_dbus_proxy_call_sync(proxy,  //A GDBusProxy
@@ -1006,6 +1023,8 @@ bool MediaPlayerPrivate::SetVolume(double value) {
             -1,    //The timeout in milliseconds
             NULL,  //A GCancellable
             &error);
+    } else {
+        res = false;
     }
 
     if (var)
@@ -1013,14 +1032,16 @@ bool MediaPlayerPrivate::SetVolume(double value) {
     if (error) {
         if (onError)
             onError(MediaPlayer::ErrorType::IPC, "g_dbus_proxy_call_sync failed for set_volume() API", {});
+
         g_error_free(error);
 
-        return false;
+        res = false;
     }
 
-    return true;
+    return res;
 }
 
+// Get initial value of volume status of system.
 void MediaPlayerPrivate::InitialiseVolumeStatus() {
     GError *error = NULL;
     GVariant *value = NULL;
@@ -1054,10 +1075,13 @@ void MediaPlayerPrivate::InitialiseVolumeStatus() {
     return;
 }
 
+// Get initial value of mute status of system.
 void MediaPlayerPrivate::InitialiseMuteStatus() {
     GError *error = NULL;
     GVariant *value = NULL;
-
+    proxy = CreateProxy(connection, "com.qualcomm.qti.adk.audiomanager",
+        "/com/qualcomm/qti/adk/audiomanager/global_controller",
+        "org.freedesktop.DBus.Properties");
     if (proxy != NULL) {
         value = g_dbus_proxy_call_sync(proxy,  //A GDBusProxy
             "Get",                             //Name of method to invoke
