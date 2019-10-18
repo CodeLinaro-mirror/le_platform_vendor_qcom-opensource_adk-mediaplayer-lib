@@ -610,7 +610,7 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
 
         g_signal_connect(pipeline, "element-setup", G_CALLBACK(MediaPlayerPrivate::ElementSetupCb), this);
 
-        if ((flags & MediaPlayer::Flags::Timestamp) && compressed_offload_flag) {
+        if (flags & MediaPlayer::Flags::Timestamp) {
             // Use pulsedirectsink, which supports timestamping
             pulse_sink = gst_element_factory_make("pulsedirectsink", "audiosink");
             g_object_set(pulse_sink, "provide-clock", FALSE, NULL);
