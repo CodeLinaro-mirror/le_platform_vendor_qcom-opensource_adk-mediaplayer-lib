@@ -87,8 +87,8 @@ class MediaPlayerPrivate {
 #endif
 
 #ifdef BASEMACHINE_IPQx
-    GDBusProxy *proxy = NULL;
     GDBusConnection *connection = NULL;
+    GDBusProxy *proxy = NULL;
     guint dbus_id = 0;
     guint registration_id = 0;
 #endif
@@ -245,6 +245,7 @@ class MediaPlayerPrivate {
     static void on_name_acquired(GDBusConnection *connection, const gchar *name, gpointer user_data);
     static void on_bus_acquired(GDBusConnection *connection, const gchar *name, gpointer user_data);
     static void on_name_lost(GDBusConnection *connection, const gchar *name, gpointer user_data);
+    static GDBusProxy *CreateProxy(GDBusConnection *connection, std::string service, std::string object_path, std::string interface);
     static void GDBusPropertiesChangedCb(GDBusConnection *connection, const gchar *sender_name, const gchar *object_path,
         const gchar *interface_name, const gchar *signal_name, GVariant *parameters, gpointer user_data);
     void UpdateProperty(std::string name);

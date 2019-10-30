@@ -182,13 +182,13 @@ class MPRISTest : public ::testing::Test {
     GDBusProxy *CreateProxy(std::string service, std::string object_path, std::string interface) {
         GError *error = NULL;
 
-        GDBusProxy *proxy = g_dbus_proxy_new_for_bus_sync(G_BUS_TYPE_SESSION,  //A GBusType
-            G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START,                              //Flags used when constructing the proxy
-            NULL,                                                              //GDBusInterfaceInfo
-            service.c_str(),                                                   //A bus name
-            object_path.c_str(),                                               //An object path
-            interface.c_str(),                                                 //A D-Bus interface name
-            NULL,                                                              //GCancellable
+        GDBusProxy *proxy = g_dbus_proxy_new_sync(connection,  //Connection id
+            G_DBUS_PROXY_FLAGS_NONE,                           //Flags used when constructing the proxy
+            NULL,                                              //GDBusInterfaceInfo
+            service.c_str(),                                   //A bus name
+            object_path.c_str(),                               //An object path
+            interface.c_str(),                                 //A D-Bus interface name
+            NULL,                                              //GCancellable
             &error);
 
         if (error != NULL) {
