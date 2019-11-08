@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018-2019, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2018-2020, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -619,7 +619,7 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
             // either or the audio could arrive too late.
             // Similarly, there is no need for prebuffering (but we do want it
             // to be non-zero to allow auto-uncorking of the stream).
-            // And minreq doesn't matter since we work with whole packets. 
+            // And minreq doesn't matter since we work with whole packets.
             g_object_set(pulse_sink, "timestamp", TRUE, "tlength", 1, "minreq", 1, "prebuf", 1, NULL);
         } else if (compressed_offload_flag && (type == MediaPlayer::StreamType::Music)) {
             pulse_sink = gst_element_factory_make("pulsedirectsink", "audiosink");
@@ -1117,11 +1117,11 @@ void MediaPlayerPrivate::ElementSetupCb(GstElement *pipeline G_GNUC_UNUSED, GstE
                     // Don't remap channels by their name, instead map them simply by their index
                     g_object_set(element, "stream-flags", 0x00000010, NULL);
                 }
-            } else {
-                // Set pulseaudio stream with PA_STREAM_NO_REMIX_CHANNELS to not
-                // upmix or downmix them to related channels
-                g_object_set(element, "stream-flags", 0x00000020, NULL);
-            }
+            }  // else if (priv->channel_count > 2){
+               // Set pulseaudio stream with PA_STREAM_NO_REMIX_CHANNELS to not
+               // upmix or downmix them to related channels
+               //g_object_set(element, "stream-flags", 0x00000020, NULL);
+            //}
         }
     }
 }
