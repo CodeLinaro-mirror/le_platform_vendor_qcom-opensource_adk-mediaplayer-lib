@@ -54,8 +54,8 @@ void FrontEnd::OnRateUpdateRequest(double rate) {
     std::cout << "Change Rate Request to " << rate << std::endl;
     player_->SetRate(rate);
 }
-FrontEnd::FrontEnd()
-    : player_(adk::MediaPlayer::Create("mediaplayer-cli")) {
+FrontEnd::FrontEnd(adk::MediaPlayer::StreamType stream_type)
+    : player_(adk::MediaPlayer::Create("mediaplayer-cli", stream_type)) {
     if (player_ == nullptr) {
         std::cout << "Player Can't be Created" << std::endl;
     }
@@ -196,8 +196,34 @@ void FrontEnd::Run() {
     }
 }
 
-int main() {
-    FrontEnd app;
+static adk::MediaPlayer::StreamType DetectStreamType(char *stream_type) {
+    if (strcmp("music", stream_type) == 0) {
+        return adk::MediaPlayer::StreamType::Music;
+    } else if (strcmp("cue", stream_type) == 0) {
+        return adk::MediaPlayer::StreamType::Cue;
+    } else if (strcmp("tone", stream_type) == 0) {
+        return adk::MediaPlayer::StreamType::Tone;
+    } else if (strcmp("alarm", stream_type) == 0) {
+        return adk::MediaPlayer::StreamType::Alarm;
+    } else if (strcmp("voiceui", stream_type) == 0) {
+        return adk::MediaPlayer::StreamType::VoiceUI;
+    } else if (strcmp("call", stream_type) == 0) {
+        return adk::MediaPlayer::StreamType::Call;
+    } else {
+        std::cout << "No valid stream type choosing Music as defualt" << std::endl;
+        return adk::MediaPlayer::StreamType::Music;
+    }
+}
+
+int main(int argc G_GNUC_UNUSED, char *argv[]) {
+    adk::MediaPlayer::StreamType stream_type = adk::MediaPlayer::StreamType::Music;
+    if (argv[1] != NULL) {
+        stream_type = DetectStreamType(argv[1]);
+    } else {
+        std::cout << "No stream type given setting Music as defualt" << std::endl;
+    }
+
+    FrontEnd app(stream_type);
 
     app.Run();
 

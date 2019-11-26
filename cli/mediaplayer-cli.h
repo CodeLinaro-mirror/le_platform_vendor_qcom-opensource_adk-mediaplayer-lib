@@ -36,7 +36,7 @@
 
 class FrontEnd {
  public:
-    FrontEnd();
+    FrontEnd(adk::MediaPlayer::StreamType stream_type);
     ~FrontEnd();
     void Run();
     void Usage();
