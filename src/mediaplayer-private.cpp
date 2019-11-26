@@ -42,7 +42,6 @@
 #define WAKELOCK_RELEASE_AFTER_3_SEC 3000000000
 
 namespace adk {
-
 MediaPlayerPrivate::MediaPlayerPrivate() {
     config_ = adk::config::Config::Create(CONFIG_FILENAME);
 }
@@ -629,7 +628,7 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
         } else {
             // Use standard pulsesink for other cases
             pulse_sink = gst_element_factory_make("pulsesink", "audiosink");
-            if (compressed_offload_flag)
+            if (compressed_offload_flag || type != MediaPlayer::StreamType::Music)
                 g_object_set(pulse_sink, "device", "offload1", NULL);
         }
 
@@ -1114,10 +1113,10 @@ void MediaPlayerPrivate::ElementSetupCb(GstElement *pipeline G_GNUC_UNUSED, GstE
             if (priv->channel_count == 1) {
                 // AVS Speech Reponses are MONO, Remap channels for better user experience
                 if (priv->stream_type != MediaPlayer::StreamType::VoiceUI) {
-                   // Set pulseaudio stream with PA_STREAM_NO_REMAP_CHANNELS
-                   // Don't remap channels by their name, instead map them simply by their index
-                   g_object_set(element, "stream-flags", 0x00000010, NULL);
-               }
+                    // Set pulseaudio stream with PA_STREAM_NO_REMAP_CHANNELS
+                    // Don't remap channels by their name, instead map them simply by their index
+                    g_object_set(element, "stream-flags", 0x00000010, NULL);
+                }
             } else {
                 // Set pulseaudio stream with PA_STREAM_NO_REMIX_CHANNELS to not
                 // upmix or downmix them to related channels
