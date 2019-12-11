@@ -69,6 +69,17 @@ class MediaPlayerPrivate {
     GstCaps *caps = NULL;
     GstElement *pulse_sink = NULL;
     GstElement *play_sink = NULL;
+    GstElement *dolby_postproc_bin = NULL;
+    GstElement *datdownmix = NULL;
+    GstElement *dap = NULL;
+    GstElement *audioresampler = NULL;
+    GstElement *virtualx_postproc_bin = NULL;
+    GstElement *soundx;
+    GstElement *mcdyn;
+    gboolean is_dap_plugin_available;
+    gboolean is_soundx_plugin_available;
+    gboolean is_mcdyn_plugin_available;
+
     bool set_source_buffer_ = false;
     bool is_raw_format_ = false;
     bool is_wake_lock_ = false;
@@ -136,6 +147,8 @@ class MediaPlayerPrivate {
     std::function<void(double)> onRateChangeRequest;
 
     void WakeLockToggle(bool lock, std::string lock_name, int delay_ms);
+    void create_virtualx_postproc_bin();
+    void create_dolby_postproc_bin();
 
  public:
     MediaPlayerPrivate();

@@ -1166,4 +1166,120 @@ void MediaPlayerPrivate::SetHigherSampleRate(bool flag) {
     higher_sample_rate_flag = flag;
 }
 
+void  MediaPlayerPrivate::create_virtualx_postproc_bin()
+{
+    GstPad *pad;
+
+    virtualx_postproc_bin = gst_bin_new("Virtualx-PostProc-Bin");
+    g_assert(virtualx_postproc_bin);
+    g_object_ref_sink(virtualx_postproc_bin);
+
+    soundx = gst_element_factory_make("soundx", "soundx");
+    if (soundx) {
+        g_object_set(G_OBJECT(soundx), "soundx-out-mode", 4, NULL);
+        is_soundx_plugin_available = TRUE;
+    } else {
+        GST_CAT_WARNING(GST_CAT_DEFAULT, "DTS Soundx not found! Soundx post processing is disabled");
+        soundx = gst_element_factory_make("identity", "soundx_passthrough");
+        is_soundx_plugin_available = FALSE;
+    }
+
+    mcdyn = gst_element_factory_make("mcdyn", "mcdynamics");
+    if (mcdyn) {
+        g_object_set(G_OBJECT(mcdyn), "mcd-mbhl-mvol-step", 100, NULL);
+        is_mcdyn_plugin_available = TRUE;
+    } else {
+        GST_CAT_WARNING(GST_CAT_DEFAULT, "DTS mcdynamics not found! mcdynamics post processing is disabled");
+        mcdyn = gst_element_factory_make("identity", "mcdynamics_passthrough");
+        is_mcdyn_plugin_available = FALSE;
+    }
+
+    GST_DEBUG_OBJECT (virtualx_postproc_bin, "adding %" GST_PTR_FORMAT, soundx);
+    gst_bin_add(GST_BIN(virtualx_postproc_bin), soundx);
+
+    GST_DEBUG_OBJECT (virtualx_postproc_bin, "adding %" GST_PTR_FORMAT, mcdyn);
+    gst_bin_add(GST_BIN(virtualx_postproc_bin), mcdyn);
+
+    /* ghost src and sink pads for dolby_postproc_bin */
+    pad = gst_element_get_static_pad(soundx, "sink");
+    gst_element_add_pad(virtualx_postproc_bin, gst_ghost_pad_new("sink", pad));
+    gst_object_unref(pad);
+    pad = gst_element_get_static_pad(mcdyn, "src");
+    gst_element_add_pad(virtualx_postproc_bin, gst_ghost_pad_new("src", pad));
+    gst_object_unref(pad);
+
+    GST_DEBUG_OBJECT(virtualx_postproc_bin, "linking..soundx->mcdyn");
+    if (!gst_element_link_pads(soundx, "src", mcdyn, "sink")) {
+        g_printerr("Could not link soundx to mcdyn \n");
+
+    }
+
+}
+
+void MediaPlayerPrivate::create_dolby_postproc_bin ()
+{
+    GstPad *pad;
+
+    dolby_postproc_bin = gst_bin_new("Dolby-PostProc-Bin");
+    g_assert(dolby_postproc_bin);
+    g_object_ref_sink(dolby_postproc_bin);
+
+    dap = gst_element_factory_make("dap", "dap");
+    if (dap) {
+        is_dap_plugin_available = TRUE;
+    }
+    else {
+        GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby DAP not found! DAP post processing is disabled");
+        dap = gst_element_factory_make("identity", "dap_passthrough");
+        g_object_set(G_OBJECT(dap), "signal-handoffs", FALSE, NULL);
+        is_dap_plugin_available = FALSE;
+    }
+
+    if (is_dap_plugin_available)
+        datdownmix = gst_element_factory_make("datdownmix", "datdownmix");
+
+    if (datdownmix == NULL) {
+        datdownmix = gst_element_factory_make("identity", "datdownmix_passthrough");
+        g_object_set(G_OBJECT(datdownmix), "signal-handoffs", FALSE, NULL);
+    }
+
+    if (is_dap_plugin_available)
+        audioresampler = gst_element_factory_make("audioresampler", "audioresampler");
+
+    if (audioresampler)
+        g_object_set(G_OBJECT(audioresampler), "mode", 1, NULL );
+    else {
+        audioresampler = gst_element_factory_make("identity", "audioresampler_passthrough");
+        g_object_set(G_OBJECT(audioresampler), "signal-handoffs", FALSE, NULL);
+    }
+
+    GST_DEBUG_OBJECT (dolby_postproc_bin, "adding %" GST_PTR_FORMAT, dap);
+    gst_bin_add(GST_BIN(dolby_postproc_bin), dap);
+
+    GST_DEBUG_OBJECT (dolby_postproc_bin, "adding %" GST_PTR_FORMAT, datdownmix);
+    gst_bin_add(GST_BIN(dolby_postproc_bin), datdownmix);
+
+    GST_DEBUG_OBJECT (dolby_postproc_bin, "adding %" GST_PTR_FORMAT, audioresampler);
+    gst_bin_add(GST_BIN(dolby_postproc_bin), audioresampler);
+
+    /* ghost src and sink pads for dolby_postproc_bin */
+    pad = gst_element_get_static_pad(audioresampler, "sink");
+    gst_element_add_pad(dolby_postproc_bin, gst_ghost_pad_new("sink", pad));
+    gst_object_unref(pad);
+    pad = gst_element_get_static_pad(dap, "src");
+    gst_element_add_pad(dolby_postproc_bin, gst_ghost_pad_new("src", pad));
+    gst_object_unref(pad);
+
+    GST_DEBUG_OBJECT(dolby_postproc_bin, "linking..audioresampler->datdownmix");
+    if (!gst_element_link_pads(audioresampler, "src", datdownmix, "sink")) {
+        g_printerr("Could not link audioresampler to datdownmix\n");
+        return;
+    }
+
+    GST_DEBUG_OBJECT(dolby_postproc_bin, "linking..datdownmix->dap");
+    if (!gst_element_link_pads(datdownmix, "src", dap, "sink")) {
+        g_printerr("Could not link datdownmix to dap\n");
+    }
+}
+
 }  // namespace adk
