@@ -594,21 +594,25 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
         if (!gst_init_check(0, NULL, NULL))
             return false;
 
-        // Creating pipeline with playbin
-        pipeline = GST_PIPELINE(gst_element_factory_make("playbin", "player"));
+         pipeline = GST_PIPELINE(gst_pipeline_new ("audio-player"));
+        // Creating pipeline with uridecodebin
+        uridecodebin = gst_element_factory_make("uridecodebin", "player");
 
         if (flags & MediaPlayer::Flags::EnableBuffering) {
-            gint playbin_flags;
-
-            g_object_get(pipeline, "flags", &playbin_flags, NULL);
             // Set GST_PLAY_FLAG_BUFFERING
-            g_object_set(pipeline, "flags", playbin_flags | (1 << 8), NULL);
+            g_object_set(pipeline, "use-buffering", 1 << 8, NULL);
         }
 
-        g_signal_connect(pipeline, "source-setup", G_CALLBACK(MediaPlayerPrivate::SourceSetup), this);
+        g_signal_connect(uridecodebin, "source-setup", G_CALLBACK(MediaPlayerPrivate::SourceSetup), this);
 
-        g_signal_connect(pipeline, "element-setup", G_CALLBACK(MediaPlayerPrivate::ElementSetupCb), this);
+         /* TODO need equivalent handling in uridecodebin */
+        //g_signal_connect(pipeline, "element-setup", G_CALLBACK(MediaPlayerPrivate::ElementSetupCb), this);
+        play_sink = gst_element_factory_make("playsink", "playsink");
 
+        gst_bin_add_many (GST_BIN (pipeline),uridecodebin, play_sink, NULL);
+
+        gst_element_link(uridecodebin, play_sink);
+ 
         if (flags & MediaPlayer::Flags::Timestamp) {
             // Use pulsedirectsink, which supports timestamping
             pulse_sink = gst_element_factory_make("pulsedirectsink", "audiosink");
@@ -644,7 +648,7 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
         g_object_set(pulse_sink, "stream-properties", st, NULL);
         gst_structure_free(st);
 
-        g_object_set(pipeline, "audio-sink", pulse_sink, NULL);
+        g_object_set(play_sink, "audio-sink", pulse_sink, NULL);
     }
 
     stream_type = type;

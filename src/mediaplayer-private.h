@@ -65,8 +65,10 @@ class MediaPlayerPrivate {
  private:
     GstPipeline *pipeline = NULL;
     GstAppSrc *appsrc = NULL;
+    GstElement *uridecodebin = NULL;
     GstCaps *caps = NULL;
     GstElement *pulse_sink = NULL;
+    GstElement *play_sink = NULL;
     bool set_source_buffer_ = false;
     bool is_raw_format_ = false;
     bool is_wake_lock_ = false;
