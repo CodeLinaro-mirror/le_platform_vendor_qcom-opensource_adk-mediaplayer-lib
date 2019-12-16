@@ -38,7 +38,7 @@
 #include <vector>
 #include "gtest/gtest.h"
 
-#define LOCAL_MEDIA_FILE_SHORT "file:///usr/share/sounds/alsa/Front_Center.wav"
+#define LOCAL_MEDIA_FILE_SHORT "file:///data/Front_Center.wav"
 #define LOCAL_MEDIA_FILE_LONG "file://" DATA_PATH "/audio.ogg"
 #define BAD_LOCAL_MEDIA_FILE "file:///dev/zero"
 #define COVER_ART DATA_PATH "/image.png"

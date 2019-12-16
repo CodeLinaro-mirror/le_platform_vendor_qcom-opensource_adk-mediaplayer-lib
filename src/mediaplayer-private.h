@@ -232,6 +232,7 @@ class MediaPlayerPrivate {
     static void EnoughDataCb(GstAppSrc *src, gpointer user_data);
     static gboolean SeekDataCb(GstAppSrc *src, guint64 offset, gpointer user_data);
     static void SourceSetup(GstElement *pipeline, GstElement *source, gpointer user_data);
+    static void UriDecodeBinPadAdded(GstElement *dec, GstPad *pad, gpointer data);
     void DBusDeinit();
     static void ElementSetupCb(GstElement *pipeline, GstElement *element, gpointer user_data);
     static void DecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer data);

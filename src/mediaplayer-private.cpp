@@ -600,18 +600,20 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
 
         if (flags & MediaPlayer::Flags::EnableBuffering) {
             // Set GST_PLAY_FLAG_BUFFERING
-            g_object_set(pipeline, "use-buffering", 1 << 8, NULL);
+            g_object_set(uridecodebin, "use-buffering", 1 << 8, NULL);
         }
 
         g_signal_connect(uridecodebin, "source-setup", G_CALLBACK(MediaPlayerPrivate::SourceSetup), this);
 
          /* TODO need equivalent handling in uridecodebin */
         //g_signal_connect(pipeline, "element-setup", G_CALLBACK(MediaPlayerPrivate::ElementSetupCb), this);
+        g_signal_connect (uridecodebin, "pad-added", G_CALLBACK (MediaPlayerPrivate::UriDecodeBinPadAdded), this);
         play_sink = gst_element_factory_make("playsink", "playsink");
 
         gst_bin_add_many (GST_BIN (pipeline),uridecodebin, play_sink, NULL);
+        create_dolby_postproc_bin();
 
-        gst_element_link(uridecodebin, play_sink);
+        //gst_element_link(uridecodebin, play_sink);
  
         if (flags & MediaPlayer::Flags::Timestamp) {
             // Use pulsedirectsink, which supports timestamping
@@ -692,7 +694,7 @@ bool MediaPlayerPrivate::SetSource(std::string uri) {
     auto ret = gst_element_set_state(GST_ELEMENT(pipeline), GST_STATE_READY);
 
     if (ret == GST_STATE_CHANGE_SUCCESS) {
-        g_object_set(pipeline, "uri", uri.c_str(), NULL);
+        g_object_set(uridecodebin, "uri", uri.c_str(), NULL);
         ClearMetadata();
         return true;
     }
@@ -720,7 +722,7 @@ bool MediaPlayerPrivate::SetSource(MediaPlayer::MediaInfo info, std::function<vo
     ClearMetadata();
 
     /* set appsrc to playbin */
-    g_object_set(pipeline, "uri", "appsrc://", NULL);
+    g_object_set(uridecodebin, "uri", "appsrc://", NULL);
 
     return true;
 }
@@ -1128,6 +1130,10 @@ void MediaPlayerPrivate::ElementSetupCb(GstElement *pipeline G_GNUC_UNUSED, GstE
             //}
         }
     }
+}
+
+void MediaPlayerPrivate::UriDecodeBinPadAdded(GstElement *dec, GstPad *pad, gpointer data)
+{
 }
 
 void MediaPlayerPrivate::DecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer user_data) {
