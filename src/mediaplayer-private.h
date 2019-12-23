@@ -45,6 +45,7 @@
 #    include <glib.h>
 #endif
 
+#define ENABLE_LIVE_SRC 1
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
@@ -64,13 +65,12 @@ namespace adk {
 class MediaPlayerPrivate {
  private:
     GstPipeline *pipeline = NULL;
-    GstAppSrc *appsrc = NULL;
-    GstElement *uridecodebin = NULL;
     GstCaps *caps = NULL;
     GstElement *pulse_sink = NULL;
-    GstElement * pulse_direct_src = NULL;
-    GstElement * caps_filter;
     GstElement *play_sink = NULL;
+    GstElement * pulse_direct_src = NULL;
+    GstElement * pulsesrc = NULL;
+    GstElement * caps_filter;
     GstElement *dolby_postproc_bin = NULL;
     GstElement *datdownmix = NULL;
     GstElement *dap = NULL;
@@ -81,12 +81,13 @@ class MediaPlayerPrivate {
     gboolean is_dap_plugin_available;
     gboolean is_soundx_plugin_available;
     gboolean is_mcdyn_plugin_available;
-
+    bool isPcm = false;
+    bool isDsd = false;
+    GstElement *uridecodebin = NULL;
+    GstAppSrc *appsrc = NULL;
     bool set_source_buffer_ = false;
     bool is_raw_format_ = false;
     bool is_wake_lock_ = false;
-    bool isPcm = false;
-    bool isDsd = false;
 
     std::thread thread;
     std::mutex mutex;
@@ -158,10 +159,10 @@ class MediaPlayerPrivate {
     MediaPlayerPrivate();
     ~MediaPlayerPrivate();
     bool Init(std::string app_name, MediaPlayer::StreamType type, MediaPlayer::Flags flags, MediaPlayer::Properties props);
+    bool SetSource(std::string deviceName, std::string deviceInfo);
     bool SetSource(std::string uri);
     bool SetSource(MediaPlayer::MediaInfo info, std::function<void(size_t size)> needDataCb, std::function<void(uint64_t offset)> seekDataCb, std::function<void(void)> enoughDataCb);
     bool SetSource(std::function<void(size_t size)> needDataCb, std::function<void(uint64_t size)> seekDataCb, std::function<void(void)> enoughDataCb);
-    bool SetSource(std::string deviceName, std::string deviceInfo);
     bool PushBuffer(void *data, size_t size);
     bool PushBuffer(void *data, size_t size, std::chrono::nanoseconds duration, std::chrono::nanoseconds timestamp);
     bool PushEndOfStream();
