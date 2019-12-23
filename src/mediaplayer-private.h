@@ -68,6 +68,8 @@ class MediaPlayerPrivate {
     GstElement *uridecodebin = NULL;
     GstCaps *caps = NULL;
     GstElement *pulse_sink = NULL;
+    GstElement * pulse_direct_src = NULL;
+    GstElement * caps_filter;
     GstElement *play_sink = NULL;
     GstElement *dolby_postproc_bin = NULL;
     GstElement *datdownmix = NULL;
@@ -83,6 +85,8 @@ class MediaPlayerPrivate {
     bool set_source_buffer_ = false;
     bool is_raw_format_ = false;
     bool is_wake_lock_ = false;
+    bool isPcm = false;
+    bool isDsd = false;
 
     std::thread thread;
     std::mutex mutex;
@@ -157,6 +161,7 @@ class MediaPlayerPrivate {
     bool SetSource(std::string uri);
     bool SetSource(MediaPlayer::MediaInfo info, std::function<void(size_t size)> needDataCb, std::function<void(uint64_t offset)> seekDataCb, std::function<void(void)> enoughDataCb);
     bool SetSource(std::function<void(size_t size)> needDataCb, std::function<void(uint64_t size)> seekDataCb, std::function<void(void)> enoughDataCb);
+    bool SetSource(std::string deviceName, std::string deviceInfo);
     bool PushBuffer(void *data, size_t size);
     bool PushBuffer(void *data, size_t size, std::chrono::nanoseconds duration, std::chrono::nanoseconds timestamp);
     bool PushEndOfStream();

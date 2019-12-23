@@ -609,8 +609,10 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
         //g_signal_connect(pipeline, "element-setup", G_CALLBACK(MediaPlayerPrivate::ElementSetupCb), this);
         g_signal_connect (uridecodebin, "pad-added", G_CALLBACK (MediaPlayerPrivate::UriDecodeBinPadAdded), this);
         play_sink = gst_element_factory_make("playsink", "playsink");
+        pulse_direct_src = gst_element_factory_make("pulsedirectsrc", "pulsedirectsrc");
+        caps_filter = gst_element_factory_make("capsfilter", "capsfilter");
 
-        gst_bin_add_many (GST_BIN (pipeline),uridecodebin, play_sink, NULL);
+        gst_bin_add_many (GST_BIN (pipeline),uridecodebin, pulse_direct_src,caps_filter, play_sink, NULL);
         create_dolby_postproc_bin();
 
         //gst_element_link(uridecodebin, play_sink);
@@ -735,6 +737,31 @@ bool MediaPlayerPrivate::SetSource(std::function<void(size_t size)> needDataCb, 
     return SetSource(unknown_media_format, needDataCb, seekDataCb, enoughDataCb);
 }
 
+bool MediaPlayerPrivate::SetSource(std::string deviceName, std::string deviceInfo) {
+
+    int i;
+    gsize size;
+    GstCaps * caps = gst_caps_from_string(deviceInfo.c_str());
+    if (caps != NULL )
+        size = gst_caps_get_size(caps);
+    else
+        return false;
+
+    for (i = 0; i < size; ++i) {
+        GstStructure *s = gst_caps_get_structure(caps, i);
+        if (gst_structure_has_name(s, "audio/x-raw"))
+            isPcm = TRUE;
+        else if (gst_structure_has_name(s, "audio/x-dsd"))
+            isDsd = TRUE;
+        
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "\t%s %s\n", (i == 0) ? "caps  :" : "       ", deviceInfo.c_str());
+        
+    }
+
+    g_object_set(G_OBJECT(pulse_direct_src), "device", deviceName.c_str(), NULL );
+    g_object_set(G_OBJECT(caps_filter), "caps", caps, NULL );
+    return true;
+}
 bool MediaPlayerPrivate::PushBuffer(void *data, size_t size) {
     auto gst_buffer = gst_buffer_new_and_alloc(size);
     gst_buffer_fill(gst_buffer, 0, data, size);
