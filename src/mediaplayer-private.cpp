@@ -30,6 +30,7 @@
 #include "mediaplayer-private.h"
 #include <adk/mediaplayer.h>
 #include <cmath>
+#include <stdio.h>
 
 #define TMP_PATH "/tmp"
 
@@ -598,8 +599,38 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type, Me
         play_sink = gst_element_factory_make("playsink", "playsink");
 #ifdef ENABLE_LIVE_SRC
         pulsesrc = gst_element_factory_make("pulsesrc", "pulsesrc");
-        pulse_direct_src = gst_element_factory_make("pulsedirectsrc", "pulsedirectsrc");
+        pulsedirectsrc = gst_element_factory_make("pulsedirectsrc", "pulsedirectsrc");
+        g_object_set(G_OBJECT(pulsedirectsrc), "encoding-format", "dsd", NULL );
         caps_filter = gst_element_factory_make("capsfilter", "capsfilter");
+
+        stream_detect = gst_element_factory_make("dolbystreamdetect", "iec61937parser");
+        if ( stream_detect ) {
+            is_stream_detect_plugin_available = TRUE;
+        } else {
+            GST_CAT_WARNING(GST_CAT_DEFAULT, "Iec61937parser is not found! IEC Streams will be dropped ");
+            stream_detect = gst_element_factory_make("identity","iec61937parser_passthrough");
+            is_stream_detect_plugin_available = FALSE;
+        }
+        pcm_stream_detect = gst_element_factory_make("pcmstreamdetect", "pcmdetector");
+        if (!pcm_stream_detect) {
+            GST_CAT_WARNING(GST_CAT_DEFAULT, "pcmdetector is not found! Adding identity element instead.");
+            pcm_stream_detect = gst_element_factory_make("identity","pcmdetector_passthrough");
+        }
+        pulsedirectsink = gst_element_factory_make("pulsedirectsink", "pulsedirectsink");
+#if 0
+         g_object_set(G_OBJECT(app_ctx.pulsedirectsink), "tlength", 32768, "device", "offload0", NULL );
+
+         app_ctx.avdec = gst_element_factory_make("avdec_dsd_msbf_planar", "avdec");
+         g_assert(app_ctx.avdec);
+         g_object_ref_sink(app_ctx.avdec);
+
+         if (latency == LATENCY_LOW)
+            g_object_set(G_OBJECT(app_ctx.pulsesrc), "stream-flags", 0x0000220f, "buffer-time", (gint64)40000, "latency-time", (gint64)10000, NULL );
+         else
+            g_object_set(G_OBJECT(app_ctx.pulsesrc), "stream-flags", 0x0000220f, "buffer-time", (gint64)600000, NULL );
+
+#endif
+        avdec_dsd = gst_element_factory_make("avdec_dsd_msbf_planar", "avdec"); 
         create_dolby_postproc_bin();
 #else
         // Creating pipeline with uridecodebin
@@ -710,7 +741,7 @@ bool MediaPlayerPrivate::SetSource(std::string deviceName, std::string deviceInf
 
     }
 
-    g_object_set(G_OBJECT(pulse_direct_src), "device", deviceName.c_str(), NULL );
+    g_object_set(G_OBJECT(pulsedirectsrc), "device", deviceName.c_str(), NULL );
     g_object_set(G_OBJECT(caps_filter), "caps", caps, NULL );
     return true;
 }
@@ -1318,5 +1349,203 @@ void MediaPlayerPrivate::create_dolby_postproc_bin ()
         g_printerr("Could not link datdownmix to dap\n");
     }
 }
+void MediaPlayerPrivate::create_decoder_bin()
+{
+    GstPad *pad;
+
+    /* create result bin */
+    bin = gst_bin_new("Decoder-Bin");
+    g_assert(bin);
+    g_object_ref_sink(bin);
+
+    /* create elements  */
+    ddpdec = gst_element_factory_make("ddpdec", "ddp_decoder");
+    if (ddpdec) {
+        g_object_ref_sink(ddpdec);
+        if (!disable_ddp_force_timeslice_decoding)
+            g_object_set(G_OBJECT(ddpdec), "force-timeslice-decoding", true, NULL );
+            is_ddpdec_plugin_available = TRUE;
+    } else {
+        GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby Digital Plus decoder not found! All the ddp buffers will be dropped");
+        ddpdec = gst_element_factory_make("valve", "ddp_decoder_valve");
+        g_object_set(G_OBJECT(ddpdec), "drop", TRUE, NULL );
+        is_ddpdec_plugin_available = FALSE;
+    }
+
+    matdec = gst_element_factory_make("matdec", "mat_decoder");
+    if (matdec) {
+        g_object_ref_sink(matdec);
+        is_matdec_plugin_available = TRUE;
+    } else {
+        GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby MAT decoder not found! All the MAT buffers will be dropped");
+        matdec = gst_element_factory_make("valve", "mat_decoder_valve");
+        g_object_set(G_OBJECT(matdec), "drop", TRUE, NULL );
+        is_matdec_plugin_available = FALSE;
+    }
+
+    thdec = gst_element_factory_make("thdec", "truehd_decoder");
+    if (thdec) {
+        is_thdec_plugin_available = TRUE;
+    } else {
+        thdec = gst_element_factory_make("identity", "truehd_decoder_passthrough");
+        GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby TrueHD decoder not found! All the TrueHD buffers will be dropped");
+        is_thdec_plugin_available = FALSE;
+    }
+
+    dtsxdec = gst_element_factory_make("dtsxdec", "dtsx_decoder");
+    if (dtsxdec) {
+        g_object_set(G_OBJECT(dtsxdec), "spkrout", dts_spkr_mask, NULL );
+        g_object_set(G_OBJECT(dtsxdec), "sett1ccmode", sett1ccmode, NULL );
+        g_object_set(G_OBJECT(dtsxdec), "extpp_basslevel", extpp_basslevel, NULL );
+        g_object_set(G_OBJECT(dtsxdec), "extpp_dynamics", extpp_dynamics, NULL );
+        g_object_set(G_OBJECT(dtsxdec), "extpp_speakersize", extpp_speakersize, NULL );
+        g_object_set(G_OBJECT(dtsxdec), "small-speaker-mask", tbhdx_small_spkr_mask, NULL );
+        is_dtsdec_plugin_available = TRUE;
+    } else {
+        GST_CAT_WARNING(GST_CAT_DEFAULT, "DTS decoder not found! All the dts buffers will be dropped");
+        dtsxdec = gst_element_factory_make("valve", "dtsx_decoder_valve");
+        g_object_set(G_OBJECT(dtsxdec), "drop", TRUE, NULL );
+        g_object_ref_sink(dtsxdec);
+        is_dtsdec_plugin_available = FALSE;
+    }
+
+    oar = gst_element_factory_make("oar", "oar");
+    if (oar) {
+        g_object_ref_sink(oar);
+        g_object_set(G_OBJECT(oar), "speaker-bitfield", 1039, NULL );
+        is_oar_plugin_available = TRUE;
+    } else {
+        GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby OAR not found! Atmos processing is disabled");
+        oar = gst_element_factory_make("identity", "oar_passthrough");
+        g_object_set(G_OBJECT(oar), "signal-handoffs", FALSE, NULL);
+        g_object_ref_sink(oar);
+        is_oar_plugin_available = FALSE;
+    }
+
+    decbin = gst_element_factory_make("decodebin", "decoderbin");
+    if (decbin) {
+        g_object_ref_sink(decbin);
+        //g_signal_connect(decbin, "pad-added", G_CALLBACK(new_dec_pad_cb), this);
+        is_dec_bin_available = TRUE;
+    } else {
+        GST_CAT_WARNING(GST_CAT_DEFAULT, "Decode bin not found! All the non dolby encoded buffers will be dropped");
+        decbin = gst_element_factory_make("valve", "decbin_parser_valve");
+        g_object_set(G_OBJECT(decbin), "drop", TRUE, NULL );
+        g_object_ref_sink(decbin);
+        is_dec_bin_available = FALSE;
+    }
+
+    identity_src = gst_element_factory_make("identity", "identity_src");
+    g_assert(identity_src);
+    g_object_set(G_OBJECT(identity_src), "signal-handoffs", FALSE, NULL);
+
+    identity_sink = gst_element_factory_make("identity", "identity_sink");
+    g_assert(identity_sink);
+    g_object_set(G_OBJECT(identity_sink), "signal-handoffs", FALSE, NULL);
+    create_decoder_bin();
+    /* Create default graph */
+    switch (dolby_graph) {
+        case GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP:
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "Creating graph : GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP");
+            GST_DEBUG_OBJECT (bin, "adding %" GST_PTR_FORMAT, identity_src);
+            gst_bin_add(GST_BIN(bin), identity_src);
+            GST_DEBUG_OBJECT (bin, "adding %" GST_PTR_FORMAT, ddpdec);
+            gst_bin_add(GST_BIN(bin), ddpdec);
+            GST_DEBUG_OBJECT (bin, "adding %" GST_PTR_FORMAT, oar);
+            gst_bin_add(GST_BIN(bin), oar);
+            GST_DEBUG_OBJECT (bin, "adding %" GST_PTR_FORMAT, dolby_postproc_bin);
+            gst_bin_add(GST_BIN(bin), dolby_postproc_bin);
+            GST_DEBUG_OBJECT (bin, "adding %" GST_PTR_FORMAT, identity_sink);
+            gst_bin_add(GST_BIN(bin), identity_sink);
+            GST_DEBUG_OBJECT(bin, "linking..identity_src->ddpdec");
+            if (!gst_element_link_pads(identity_src, "src", ddpdec, "sink")) {
+                g_printerr("Could not link identity_src to ddpdec\n");
+                exit(-1);
+            }
+
+            GST_DEBUG_OBJECT(bin, "linking..ddpdec->oar");
+            if (!gst_element_link_pads(ddpdec, "src", oar, "sink")) {
+                g_printerr("Could not link ddpdec to oar\n");
+                exit(-1);
+            }
+
+            GST_DEBUG_OBJECT(bin, "linking..oar->dolby_postproc_bin");
+            if (!gst_element_link_pads(oar, "src", dolby_postproc_bin, "sink")) {
+                g_printerr("Could not link oar to dolby_postproc_bin\n");
+                exit(-1);
+            }
+
+            GST_DEBUG_OBJECT(bin, "linking..dolby_postproc_bin->identity_sink");
+            if (!gst_element_link_pads(dolby_postproc_bin, "src", identity_sink, "sink")) {
+                g_printerr("Could not link dolby_postproc_bin to identity_sink\n");
+                exit(-1);
+            }
+        break;
+        case GST_GRAPH_TYPE_DOLBY_DEC_DAP:
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "Creating graph : GST_GRAPH_TYPE_DOLBY_DEC_DAP");
+            GST_DEBUG_OBJECT (bin, "adding %" GST_PTR_FORMAT, identity_src);
+            gst_bin_add(GST_BIN(bin), identity_src);
+            GST_DEBUG_OBJECT (bin, "adding %" GST_PTR_FORMAT, ddpdec);
+            gst_bin_add(GST_BIN(bin), ddpdec);
+            GST_DEBUG_OBJECT (bin, "adding %" GST_PTR_FORMAT, dolby_postproc_bin);
+            gst_bin_add(GST_BIN(bin), dolby_postproc_bin);
+            GST_DEBUG_OBJECT (bin, "adding %" GST_PTR_FORMAT, identity_sink);
+            gst_bin_add(GST_BIN(bin), identity_sink);
+
+            GST_DEBUG_OBJECT(bin, "linking..identity_src->ddpdec");
+            if (!gst_element_link_pads(identity_src, "src", ddpdec, "sink")) {
+                g_printerr("Could not link identity_src to ddpdec\n");
+                exit(-1);
+            }
+
+            GST_DEBUG_OBJECT(bin, "linking..ddpdec->dolby_postproc_bin");
+            if (!gst_element_link_pads(ddpdec, "src", dolby_postproc_bin, "sink")) {
+                g_printerr("Could not link ddpdec to dolby_postproc_bin\n");
+                exit(-1);
+            }
+
+            GST_DEBUG_OBJECT(bin, "linking..dolby_postproc_bin->identity_sink");
+            if (!gst_element_link_pads(dolby_postproc_bin, "src", identity_sink, "sink")) {
+                g_printerr("Could not link dolby_postproc_bin to identity_sink\n");
+                exit(-1);
+            }
+        break;
+        case GST_GRAPH_TYPE_DOLBY_DEC_ONLY:
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "Creating graph : GST_GRAPH_TYPE_DOLBY_DEC_ONLY");
+            GST_DEBUG_OBJECT (bin, "adding %" GST_PTR_FORMAT, identity_src);
+            gst_bin_add(GST_BIN(bin), identity_src);
+            GST_DEBUG_OBJECT (bin, "adding %" GST_PTR_FORMAT, ddpdec);
+            gst_bin_add(GST_BIN(bin), ddpdec);
+            GST_DEBUG_OBJECT (bin, "adding %" GST_PTR_FORMAT, identity_sink);
+            gst_bin_add(GST_BIN(bin), identity_sink);
+            GST_DEBUG_OBJECT(bin, "linking..identity_src->ddpdec");
+            if (!gst_element_link_pads(identity_src, "src", ddpdec, "sink")) {
+                g_printerr("Could not link identity_src to ddpdec\n");
+                exit(-1);
+            }
+
+            GST_DEBUG_OBJECT(bin, "linking..ddpdec->identity_sink");
+            if (!gst_element_link_pads(ddpdec, "src", identity_sink, "sink")) {
+                g_printerr("Could not link ddpdec to identity_sink\n");
+                exit(-1);
+            }
+        break;
+        default:
+        break;
+    }
+
+    cur_codec_type = GST_CODEC_TYPE_DDP;
+
+    /* ghost src and sink pads */
+    pad = gst_element_get_static_pad(identity_src, "sink");
+    gst_element_add_pad(bin, gst_ghost_pad_new("sink", pad));
+    gst_object_unref(pad);
+
+    pad = gst_element_get_static_pad(identity_sink, "src");
+    gst_element_add_pad(bin, gst_ghost_pad_new("src", pad));
+    gst_object_unref(pad);
+
+}
+
 #endif
 }  // namespace adk

@@ -58,29 +58,157 @@
 #include <adk/config/config.h>
 #include <adk/mediaplayer.h>
 
+typedef enum {
+    GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP,
+    GST_GRAPH_TYPE_DOLBY_DEC_DAP,
+    GST_GRAPH_TYPE_DOLBY_DEC_ONLY,
+} gst_dolby_graph_type_t;
+
+typedef enum {
+    GST_GRAPH_TYPE_DTSX_ONLY,
+    GST_GRAPH_TYPE_DTSX_VIRTUALX
+} gst_dts_graph_type_t;
+
+typedef enum {
+    GST_CODEC_TYPE_DDP,
+    GST_CODEC_TYPE_DD,
+    GST_CODEC_TYPE_MAT,
+    GST_CODEC_TYPE_THD,
+    GST_CODEC_TYPE_DTSX,
+    GST_CODEC_TYPE_MP3,
+    GST_CODEC_TYPE_AAC,
+    GST_CODEC_TYPE_WMA,
+    GST_CODEC_TYPE_ALS
+} gst_codec_type_t;
+
+typedef enum {
+    GST_STREAM_TYPE_PCM,
+    GST_STREAM_TYPE_PCM_ZERO,
+    GST_STREAM_TYPE_ENCODED,
+    GST_STREAM_TYPE_DTS_CD,
+    GST_STREAM_TYPE_DSD,
+    GST_STREAM_TYPE_ERROR
+} gst_stream_type_t;
+
+typedef enum {
+    GST_SOURCE_FORMAT_PCM,
+    GST_SOURCE_FORMAT_IEC61937,
+    GST_SOURCE_FORMAT_DSD,
+    GST_SOURCE_FORMAT_ALL
+} gst_source_format_t;
+
+typedef enum {
+    GST_DEVICE_SOURCE_HDMI,
+    GST_DEVICE_SOURCE_SPDIF,
+    GST_DEVICE_SOURCE_LINEIN
+} gst_device_type_t;
+
+typedef enum {
+    GST_DEVICE_INACTIVE,
+    GST_DEVICE_ACTIVE,
+} gst_device_status_t;
+
+typedef enum {
+    PCM_NO_POSTPROC,
+    PCM_DOLBY_DAP_POSTPROC,
+    PCM_DTS_VIRTUALX_POSTPROC,
+}gst_pcm_postproc_path;
+
+typedef enum {
+    GST_STREAM_CONFIG_PROP_UNKNOWN,
+    GST_STREAM_CONFIG_PROP_PCM,
+    GST_STREAM_CONFIG_PROP_DDP,
+    GST_STREAM_CONFIG_PROP_MAT,
+    GST_STREAM_CONFIG_PROP_DTSX,
+    GST_STREAM_CONFIG_PROP_DAP,
+    GST_STREAM_CONFIG_PROP_GLOBAL
+} gst_stream_config_property_type;
+
 #define MAXRATE 384000
+#define GST_DEVICE_NAMELEN (2048)
+
+/* Default values for static params */
+#define GST_DOLBY_SPKR_MASK 1039
+#define GST_DOLBY_VIRT_FRONT_ANGLE 15
+#define GST_DOLBY_VIRT_SURR_ANGLE 30
+#define GST_DOLBY_VIRT_HIEGHT_ANGLE 15
+#define GST_DTS_SPKR_MASK 47
+#define GST_DTS_SETT1CCMODE 1
+#define GST_DTS_EXTPP_BASSLEVEL 0.334
+#define GST_DTS_EXTPP_DYNAMICS 0.3
+#define GST_DTS_EXTPP_SPEAKERSIZE 3
+#define GST_DTS_TBHDX_SMALL_SPKR_MASK 7
+#define GST_DOLBY_VIRT_REAR_SURR_ANGLE 0
+
+#define DSD_PATH_NATIVE 1
+#define DSD_PATH_NON_NATIVE 2
 
 namespace adk {
 
 class MediaPlayerPrivate {
  private:
     GstPipeline *pipeline = NULL;
+    GstElement * bin = NULL;
     GstCaps *caps = NULL;
     GstElement *pulse_sink = NULL;
     GstElement *play_sink = NULL;
-    GstElement * pulse_direct_src = NULL;
+    GstElement * pulsedirectsrc = NULL;
+    GstElement * pulsedirectsink = NULL;
     GstElement * pulsesrc = NULL;
-    GstElement * caps_filter;
+    GstElement * caps_filter = NULL;
+    GstElement * avdec_dsd = NULL;
+    GstElement * ddpdec = NULL;
+    GstElement * matdec = NULL;
+    GstElement * thdec = NULL;
+    GstElement * dtsxdec = NULL;
+    GstElement * oar = NULL;;
+    GstElement * stream_detect = NULL;
+    GstElement * pcm_stream_detect = NULL;
+    GstElement * decbin = NULL;
     GstElement *dolby_postproc_bin = NULL;
     GstElement *datdownmix = NULL;
     GstElement *dap = NULL;
     GstElement *audioresampler = NULL;
     GstElement *virtualx_postproc_bin = NULL;
-    GstElement *soundx;
-    GstElement *mcdyn;
-    gboolean is_dap_plugin_available;
-    gboolean is_soundx_plugin_available;
-    gboolean is_mcdyn_plugin_available;
+    GstElement *soundx = NULL;
+    GstElement *mcdyn = NULL;
+    GstElement *identity_sink = NULL;
+    GstElement *identity_src = NULL;
+    gst_codec_type_t cur_codec_type;
+    gst_codec_type_t new_codec_type;
+    gboolean is_dap_plugin_available = FALSE;
+    gboolean is_soundx_plugin_available = FALSE;
+    gboolean is_mcdyn_plugin_available = FALSE;
+    gboolean is_stream_detect_plugin_available = FALSE;
+    gboolean disable_ddp_force_timeslice_decoding = FALSE;
+    gboolean is_ddpdec_plugin_available = FALSE;
+    gboolean is_matdec_plugin_available = FALSE;
+    gboolean is_thdec_plugin_available = FALSE;
+    gboolean is_dtsdec_plugin_available = FALSE;
+    gboolean is_oar_plugin_available = FALSE;
+    gboolean is_dec_bin_available = FALSE; 
+    //gint source = GST_DEVICE_SOURCE_HDMI;
+    gint format = GST_SOURCE_FORMAT_ALL;
+    gchar *sink_name = NULL;
+    gboolean print_available_sink_devices_and_exit = 0;
+    gint64 spkr_mask = GST_DOLBY_SPKR_MASK;
+    gint dts_spkr_mask = GST_DTS_SPKR_MASK;
+    gint sett1ccmode = GST_DTS_SETT1CCMODE;
+    gint tbhdx_small_spkr_mask = GST_DTS_TBHDX_SMALL_SPKR_MASK;
+    gdouble extpp_basslevel = GST_DTS_EXTPP_BASSLEVEL;
+    gdouble extpp_dynamics = GST_DTS_EXTPP_DYNAMICS;
+    gint extpp_speakersize = GST_DTS_EXTPP_SPEAKERSIZE;
+    gboolean module_init_error = FALSE;
+    gst_dolby_graph_type_t dolby_graph = GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP;
+    gst_dts_graph_type_t dts_graph = GST_GRAPH_TYPE_DTSX_ONLY;
+    gint pcm_postproc_path = PCM_NO_POSTPROC;
+    gboolean pause_frames = FALSE;
+    gboolean stream_type_unknown = FALSE;
+    gchar *cur_device_name = NULL;
+    enum { LATENCY_UNSET, LATENCY_NORMAL, LATENCY_LOW } latency = LATENCY_UNSET;
+    gboolean dsd_path = DSD_PATH_NATIVE;
+    gboolean chosen_dsd_path = DSD_PATH_NATIVE;
+
     bool isPcm = false;
     bool isDsd = false;
     GstElement *uridecodebin = NULL;
@@ -154,6 +282,7 @@ class MediaPlayerPrivate {
     void WakeLockToggle(bool lock, std::string lock_name, int delay_ms);
     void create_virtualx_postproc_bin();
     void create_dolby_postproc_bin();
+    void create_decoder_bin();
 
  public:
     MediaPlayerPrivate();
