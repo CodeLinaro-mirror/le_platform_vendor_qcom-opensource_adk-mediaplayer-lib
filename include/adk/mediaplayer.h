@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2018-2020, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -36,7 +36,7 @@
 #include <memory>
 #include <string>
 #include <tuple>
-
+#include "mediaplayer_properties.h"
 /** \mainpage
  *
  * \section intro Introduction
@@ -131,6 +131,10 @@ class MediaPlayer {
          * PushBuffer() and the data source might be a slow or unreliable
          * network. */
         EnableBuffering = 0x2,
+        /**< EnableLiveSource will enable dolby and dts decoders in the
+         *gstreamer pipeline */
+        EnableLiveSource = 0x04,
+
     };
 
     using Properties = std::map<std::string, std::string>;
@@ -180,7 +184,12 @@ class MediaPlayer {
      * this function is called.
      */
     bool SetSource(MediaInfo info, std::function<void(size_t size)> needDataCb, std::function<void(uint64_t offset)> seekDataCb = {}, std::function<void(void)> enoughDataCb = {});
-
+    /** Sets the source for live sources hdmi, spdif, linein.
+     * Note that Play call is not required because SetSource sets pipeline
+     * to PLAYING state internally.
+     * We need to call DeviceRemoved() between two SetSource call.
+    */
+    bool SetSource(setup_info_t info);
     /** This version of SetSource() can be used when the media format to be
      * provided is not know before hand. Note that this will not work for
      * uncompressed data, where there is no way to automatically detect the
@@ -191,7 +200,13 @@ class MediaPlayer {
      * bytes.
      */
     bool SetSource(std::function<void(size_t size)> needDataCb, std::function<void(uint64_t offset)> seekDataCb = {}, std::function<void(void)> enoughDataCb = {});
-
+    /**Set the live source pipeline to NULL state.
+    */
+    void DeviceRemoved();
+    /** TBD needs to be removed with new PP apis*/
+    void SetDolbyGraph(std::string graph);
+    /** TBD needs to be removed with new PP apis*/
+    void SetVirtualXGraph(std::string graph);
     /** Requests that the next track be played. Note that this will just
      * trigger a callback (see SetNextCb()) as the library does not implement
      * support for playlists. */

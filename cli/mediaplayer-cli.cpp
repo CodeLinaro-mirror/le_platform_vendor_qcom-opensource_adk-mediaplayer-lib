@@ -161,7 +161,6 @@ bool FrontEnd::HandleInput(std::string cmd, std::string arg) {
     } else {
         std::cout << "Wrong Input" << std::endl;
     }
-
     return true;
 }
 
