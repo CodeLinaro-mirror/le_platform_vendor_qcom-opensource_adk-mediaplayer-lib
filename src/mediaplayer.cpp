@@ -207,6 +207,10 @@ bool MediaPlayer::SetVolume(double value) {
     return priv_->SetVolume(value);
 }
 
+uint64_t MediaPlayer::GetPipelineDelay() {
+    return priv_->GetTotalDelay();
+}
+
 void MediaPlayer::SetOnErrorCb(std::function<void(ErrorType error_type, std::string error_msg, std::string debug_msg)> onErrorCb) {
     priv_->SetOnErrorCb(onErrorCb);
 }
@@ -268,5 +272,9 @@ void MediaPlayer::SetStopCb(std::function<void(void)> onStopCb) {
 }
 void MediaPlayer::SetOnRateChangeRequestCallback(std::function<void(double)> onRateChangeRequestCb) {
     priv_->SetOnRateChangeRequestCallback(onRateChangeRequestCb);
+}
+
+void MediaPlayer::SetOnPipelineDelayChangeCb(std::function<void(uint64_t)> onPipelineDelayChangeCb) {
+    priv_->SetOnTotalPipelineDelayChangeCb(onPipelineDelayChangeCb);
 }
 }  // namespace adk

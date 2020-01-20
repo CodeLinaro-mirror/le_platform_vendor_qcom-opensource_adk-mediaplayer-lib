@@ -28,6 +28,7 @@
  */
 
 #include "mediaplayer-private.h"
+
 #include <adk/mediaplayer.h>
 #include <cmath>
 #include <iostream>
@@ -35,6 +36,7 @@
 #define TMP_PATH "/tmp"
 
 #include <syslog.h>
+
 #include <fstream>
 
 /* WakeLock macros*/
@@ -48,6 +50,8 @@ GST_DEBUG_CATEGORY(mediaplayerlib_debug);
 namespace adk {
 MediaPlayerPrivate::MediaPlayerPrivate() {
     config_ = adk::config::Config::Create(CONFIG_FILENAME);
+    InitPPPropMatchTables();
+    InitDelayTables();
 }
 
 MediaPlayerPrivate::~MediaPlayerPrivate() {
@@ -966,9 +970,9 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
 
     InitGlobalSetting();
 
-    if (stream_type == MediaPlayer::StreamType::ControlOnly)
+    if (stream_type == MediaPlayer::StreamType::ControlOnly) {
         return true;
-    else {
+    } else {
         if (pipeline)
             return true;
         else
@@ -1016,36 +1020,36 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
     GstCaps *caps;
     int blocksize;
     gchar *encoding_format = (gchar *)info.encoding_formats_.at(0).c_str();
-    params_.sample_rate_ = info.sample_spec_.rate_;
-    params_.channels_ = info.sample_spec_.channels_;
-    guint64 channel_mask = GetChannelMaskFromChannelMap(params_.channels_, info.channel_map_);
+    params_.sampling_rate = info.sample_spec_.rate_;
+    params_.channels = info.sample_spec_.channels_;
+    guint64 channel_mask = GetChannelMaskFromChannelMap(params_.channels, info.channel_map_);
 
     if (!g_strcmp0(encoding_format, "unknown-iec61937")) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, " Its unknown-iec61937 !!!");
         encoding_format = "audio/x-iec61937";
-        blocksize = (params_.sample_rate_ * 4) / 100;
+        blocksize = (params_.sampling_rate * 4) / 100;
         caps = gst_caps_new_simple(encoding_format, "payload-type",
-            G_TYPE_STRING, "normal", "rate", G_TYPE_INT, params_.sample_rate_, NULL);
+            G_TYPE_STRING, "normal", "rate", G_TYPE_INT, params_.sampling_rate, NULL);
     } else if (!g_strcmp0(encoding_format, "unknown-4x-iec61937")) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, " Its unknown-4x-iec61937 !!!");
         encoding_format = "audio/x-iec61937";
-        params_.sample_rate_ = params_.sample_rate_ / 4;
-        blocksize = (params_.sample_rate_ * 16) / 100;
+        params_.sampling_rate = params_.sampling_rate / 4;
+        blocksize = (params_.sampling_rate * 16) / 100;
         caps = gst_caps_new_simple(encoding_format, "payload-type",
-            G_TYPE_STRING, "4x", "rate", G_TYPE_INT, params_.sample_rate_, NULL);
+            G_TYPE_STRING, "4x", "rate", G_TYPE_INT, params_.sampling_rate, NULL);
 
     } else if (!g_strcmp0(encoding_format, "unknown-hbr-iec61937")) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, " Its unknown-hbr-iec61937 !!!");
         encoding_format = "audio/x-iec61937";
-        blocksize = (params_.sample_rate_ * 16) / 100;
+        blocksize = (params_.sampling_rate * 16) / 100;
         caps = gst_caps_new_simple(encoding_format, "payload-type",
-            G_TYPE_STRING, "hbr", "rate", G_TYPE_INT, params_.sample_rate_, NULL);
+            G_TYPE_STRING, "hbr", "rate", G_TYPE_INT, params_.sampling_rate, NULL);
     } else if (!g_strcmp0(encoding_format, "pcm")) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, " Its PCM !!!");
         encoding_format = "audio/x-raw";
         caps = gst_caps_new_simple(encoding_format, "layout", G_TYPE_STRING,
-            "interleaved", "rate", G_TYPE_INT, params_.sample_rate_, "channels",
-            G_TYPE_INT, params_.channels_, "channel-mask", GST_TYPE_BITMASK, channel_mask, "format", G_TYPE_STRING, "S16LE", NULL);
+            "interleaved", "rate", G_TYPE_INT, params_.sampling_rate, "channels",
+            G_TYPE_INT, params_.channels, "channel-mask", GST_TYPE_BITMASK, channel_mask, "format", G_TYPE_STRING, "S16LE", NULL);
     } else {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, " Bad Source Format !!!");
     }
@@ -1930,8 +1934,8 @@ bool MediaPlayerPrivate::SetSource(MediaPlayer::MediaInfo info,
     if (is_live_src_)
         return false;
     DecodeBinDelayParams params;
-    params.sample_rate_ = 0;
-    params.channels_ = 0;
+    params.sampling_rate = 0;
+    params.channels = 0;
 
     if (!info.format.empty()) {
         caps_ = gst_caps_from_string(info.format.c_str());
@@ -1945,19 +1949,19 @@ bool MediaPlayerPrivate::SetSource(MediaPlayer::MediaInfo info,
         const GValue *val = gst_structure_get_value(
             gst_caps_get_structure(caps_, 0), "channels");
         if (G_VALUE_HOLDS_INT(val)) {
-            params.channels_ = g_value_get_int(val);
+            params.channels = g_value_get_int(val);
         }
 
         val = gst_structure_get_value(
             gst_caps_get_structure(caps_, 0), "rate");
         if (G_VALUE_HOLDS_INT(val)) {
-            params.sample_rate_ = g_value_get_int(val);
-            ;
+            params.sampling_rate = g_value_get_int(val);
         }
 
         UpdateDelayOnDecoderBinChange(decoder_bin_elements, params);
     } else {
         std::vector<std::string> decoder_bin_elements;
+        decoder_bin_elements.push_back("appsrc");
         decoder_bin_elements.push_back("UNKNOWN");
         UpdateDelayOnDecoderBinChange(decoder_bin_elements, params);
     }
@@ -2399,6 +2403,10 @@ void MediaPlayerPrivate::SetOnRateChangeRequestCallback(
 
 void MediaPlayerPrivate::SetHigherSampleRate(bool flag) {
     higher_sample_rate_flag = flag;
+}
+
+void MediaPlayerPrivate::SetOnTotalPipelineDelayChangeCb(std::function<void(uint64_t)> onTotalPipelineDelayChangeCb) {
+    onTotalPipelineDelayChange = onTotalPipelineDelayChangeCb;
 }
 
 void MediaPlayerPrivate::DecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer user_data) {
@@ -3841,14 +3849,10 @@ GstCaps *MediaPlayerPrivate::set_dsd_non_native_caps(GstCaps *caps) {
 
     return new_caps;
 }
-void MediaPlayerPrivate::UpdateDelayOnDecoderBinChange(std::vector<std::string> decoder_bin_elements, DecodeBinDelayParams params) {
-    for (auto i = decoder_bin_elements.begin(); i != decoder_bin_elements.end(); ++i)
-        std::cout << *i << " ";
-    std::cout << "Sample Rate " << params.sample_rate_ << " Channels " << params.channels_ << std::endl;
-}
 
 void MediaPlayerPrivate::StreamTypeChanged(gst_stream_type_t new_stream_type, gst_codec_type_t codec_type, MediaPlayerPrivate *priv) {
     std::vector<std::string> decoder_bin_elements;
+    decoder_bin_elements.emplace_back(adk::mediaplayerlib::kLiveSourceBin);
     gst_stream_type_t stream_type;
     int32_t mat_val = 0;
     int32_t thd_val = 0;
@@ -3935,6 +3939,308 @@ char *MediaPlayerPrivate::StreamTypeToString(gst_stream_type_t stream_type, gst_
             return "INVALID";
     }
 }
-void MediaPlayerPrivate::InitPPElementWithSystemValue(std::string elem_name) {
+MediaPlayerPrivate::PPTable MediaPlayerPrivate::GetPPPropMatchTable(std::string elem_name) {
+    if (pp_prop_match.find(elem_name) != pp_prop_match.end()) {
+        return pp_prop_match[elem_name];
+    }
+    return {};
 }
+
+void MediaPlayerPrivate::UpdateGstElemPropertyStr(std::string elem_name, std::string dbus_prop_name, std::string value) {
+    GstElement *elem = gst_bin_get_by_name(GST_BIN(pipeline), elem_name.c_str());
+    PPTable pp_table = GetPPPropMatchTable(elem_name);
+
+    // TODO: check if the element is active in the pipeline
+    if (!elem) {
+        return;
+    }
+    if (pp_table.find(dbus_prop_name) != pp_table.end()) {
+        auto val = pp_table[dbus_prop_name];
+        switch (std::get<0>(val)) {
+            case GstElemPropType::kDirect:
+                if (std::get<2>(val) == Types::kStr) {
+                    std::string prop_name = std::get<1>(val);
+                    g_object_set(G_OBJECT(elem), prop_name.c_str(), value.c_str(), NULL);
+                }
+                break;
+            case GstElemPropType::kPointer:
+                std::get<3>(val)(&value);
+                break;
+        }
+    }
+}
+
+void MediaPlayerPrivate::VirtualizerFrontSpeakerAngle(void *value) {
+    virtualizer_t *virtualizer = NULL;
+    g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
+    auto val = *(uint8_t *)value;
+    virtualizer->virtualizer_front_speaker_angle = static_cast<uint32_t>(val);
+    g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
+}
+
+void MediaPlayerPrivate::VirtualizerSurroundSpeakerAngle(void *value) {
+    virtualizer_t *virtualizer = NULL;
+    g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
+    auto val = *(uint8_t *)value;
+    virtualizer->virtualizer_surround_speaker_angle = static_cast<uint32_t>(val);
+    g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
+}
+
+void MediaPlayerPrivate::VirtualizerRearSurroundSpeakerAngle(void *value) {
+    virtualizer_t *virtualizer = NULL;
+    g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
+    auto val = *(uint8_t *)value;
+    virtualizer->virtualizer_rear_surround_speaker_angle = static_cast<uint32_t>(val);
+    g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
+}
+
+void MediaPlayerPrivate::VirtualizerHeightSpeakerAngle(void *value) {
+    virtualizer_t *virtualizer = NULL;
+    g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
+    auto val = *(uint8_t *)value;
+    virtualizer->virtualizer_height_speaker_angle = static_cast<uint32_t>(val);
+    g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
+}
+
+void MediaPlayerPrivate::VirtualizerRearHeightSpeakerAngle(void *value) {
+    virtualizer_t *virtualizer = NULL;
+    g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
+    auto val = *(uint8_t *)value;
+    virtualizer->virtualizer_rear_height_speaker_angle = static_cast<uint32_t>(val);
+    g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
+}
+
+void MediaPlayerPrivate::IntelligentEqEnable(void *value) {
+    intelligent_equalizer_t *ieq = NULL;
+    g_object_get(G_OBJECT(dap), "intelligent-equalizer", &ieq, NULL);
+    auto val = *(uint32_t *)value;
+    ieq->ieq_en = static_cast<int32_t>(val);
+    g_object_set(G_OBJECT(dap), "intelligent-equalizer", ieq, NULL);
+}
+
+void MediaPlayerPrivate::IntelligentEqAmount(void *value) {
+    intelligent_equalizer_t *ieq = NULL;
+    g_object_get(G_OBJECT(dap), "intelligent-equalizer", &ieq, NULL);
+    auto val = *(uint8_t *)value;
+    ieq->ieq_set = static_cast<int32_t>(val);
+    g_object_set(G_OBJECT(dap), "intelligent-equalizer", ieq, NULL);
+}
+
+void MediaPlayerPrivate::VolumeLevelerAmount(void *value) {
+    volume_leveler_t *vol_leveler = NULL;
+    g_object_get(G_OBJECT(dap), "volume-leveler", &vol_leveler, NULL);
+    auto val = *(uint8_t *)value;
+    vol_leveler->volume_leveler_amount = static_cast<int32_t>(val);
+    g_object_set(G_OBJECT(dap), "volume-leveler", vol_leveler, NULL);
+}
+
+void MediaPlayerPrivate::VolumeLevelerInTarget(void *value) {
+    volume_leveler_t *vol_leveler = NULL;
+    g_object_get(G_OBJECT(dap), "volume-leveler", &vol_leveler, NULL);
+    auto val = *(int32_t *)value;
+    vol_leveler->volume_leveler_in_target = val;
+    g_object_set(G_OBJECT(dap), "volume-leveler", vol_leveler, NULL);
+}
+
+void MediaPlayerPrivate::VolumeLevelerOutTarget(void *value) {
+    volume_leveler_t *vol_leveler = NULL;
+    g_object_get(G_OBJECT(dap), "volume-leveler", &vol_leveler, NULL);
+    auto val = *(int32_t *)value;
+    vol_leveler->volume_leveler_out_target = val;
+    g_object_set(G_OBJECT(dap), "volume-leveler", vol_leveler, NULL);
+}
+
+void MediaPlayerPrivate::DialogEnhancerEnable(void *value) {
+    dialog_enhancer_t *dialog_enhancer = NULL;
+    g_object_get(G_OBJECT(dap), "dialog-enhancer", &dialog_enhancer, NULL);
+    auto val = *(uint32_t *)value;
+    dialog_enhancer->dialog_enhancer_enable = static_cast<bool>(val);
+    g_object_set(G_OBJECT(dap), "dialog-enhancer", dialog_enhancer, NULL);
+}
+
+void MediaPlayerPrivate::DialogEnhancerAmount(void *value) {
+    dialog_enhancer_t *dialog_enhancer = NULL;
+    g_object_get(G_OBJECT(dap), "dialog-enhancer", &dialog_enhancer, NULL);
+    auto val = *(uint8_t *)value;
+    dialog_enhancer->dialog_enhance_amt = static_cast<int32_t>(val);
+    g_object_set(G_OBJECT(dap), "dialog-enhancer", dialog_enhancer, NULL);
+}
+
+void MediaPlayerPrivate::DialogEnhancerDuckingAmt(void *value) {
+    dialog_enhancer_t *dialog_enhancer = NULL;
+    g_object_get(G_OBJECT(dap), "dialog-enhancer", &dialog_enhancer, NULL);
+    auto val = *(uint8_t *)value;
+    dialog_enhancer->dialog_enhance_ducking_amt = static_cast<int32_t>(val);
+    g_object_set(G_OBJECT(dap), "dialog-enhancer", dialog_enhancer, NULL);
+}
+
+void MediaPlayerPrivate::MiDialogEnhancerEn(void *value) {
+    media_intelligence_t *mi = NULL;
+    g_object_get(G_OBJECT(dap), "media-intelligence", &mi, NULL);
+    auto val = *(uint32_t *)value;
+    mi->mi_dialog_enhancer_en = static_cast<bool>(val);
+    g_object_set(G_OBJECT(dap), "media-intelligence", mi, NULL);
+}
+
+void MediaPlayerPrivate::MiVolLevelerEn(void *value) {
+    media_intelligence_t *mi = NULL;
+    g_object_get(G_OBJECT(dap), "media-intelligence", &mi, NULL);
+    auto val = *(uint32_t *)value;
+    mi->mi_vol_leveler_en = static_cast<bool>(val);
+    g_object_set(G_OBJECT(dap), "media-intelligence", mi, NULL);
+}
+
+void MediaPlayerPrivate::MiIeqEn(void *value) {
+    media_intelligence_t *mi = NULL;
+    g_object_get(G_OBJECT(dap), "media-intelligence", &mi, NULL);
+    auto val = *(uint32_t *)value;
+    mi->mi_ieq_en = static_cast<bool>(val);
+    g_object_set(G_OBJECT(dap), "media-intelligence", mi, NULL);
+}
+
+void MediaPlayerPrivate::MiSurroundBoostEn(void *value) {
+    media_intelligence_t *mi = NULL;
+    g_object_get(G_OBJECT(dap), "media-intelligence", &mi, NULL);
+    auto val = *(uint32_t *)value;
+    mi->mi_surround_boost_en = static_cast<bool>(val);
+    g_object_set(G_OBJECT(dap), "media-intelligence", mi, NULL);
+}
+
+void MediaPlayerPrivate::BassEnhancerEnable(void *value) {
+    bass_enhancer_t *bass_enhancer = NULL;
+    g_object_get(G_OBJECT(dap), "bass-enhancer", &bass_enhancer, NULL);
+    auto val = *(uint32_t *)value;
+    bass_enhancer->bass_enhancer_enable = static_cast<bool>(val);
+    g_object_set(G_OBJECT(dap), "bass-enhancer", bass_enhancer, NULL);
+}
+
+void MediaPlayerPrivate::BassEnhancerWidthSet(void *value) {
+    bass_enhancer_t *bass_enhancer = NULL;
+    g_object_get(G_OBJECT(dap), "bass-enhancer", &bass_enhancer, NULL);
+    auto val = *(int32_t *)value;
+    bass_enhancer->bass_enhancer_width_set = val;
+    g_object_set(G_OBJECT(dap), "bass-enhancer", bass_enhancer, NULL);
+}
+
+void MediaPlayerPrivate::BassEnhancerCutoffFreq(void *value) {
+    bass_enhancer_t *bass_enhancer = NULL;
+    g_object_get(G_OBJECT(dap), "bass-enhancer", &bass_enhancer, NULL);
+    auto val = *(int32_t *)value;
+    bass_enhancer->bass_enhancer_cutoff_freq = static_cast<uint32_t>(val);
+    g_object_set(G_OBJECT(dap), "bass-enhancer", bass_enhancer, NULL);
+}
+
+void MediaPlayerPrivate::BassEnhancerBoostSet(void *value) {
+    bass_enhancer_t *bass_enhancer = NULL;
+    g_object_get(G_OBJECT(dap), "bass-enhancer", &bass_enhancer, NULL);
+    auto val = *(int32_t *)value;
+    bass_enhancer->bass_enhancer_boost_set = val;
+    g_object_set(G_OBJECT(dap), "bass-enhancer", bass_enhancer, NULL);
+}
+
+void MediaPlayerPrivate::RegulatorEnable(void *value) {
+    audio_regulator_t *audio_reg = NULL;
+    g_object_get(G_OBJECT(dap), "audio-regulator", &audio_reg, NULL);
+    auto val = *(uint32_t *)value;
+    audio_reg->regulator_enable = static_cast<int32_t>(val);
+    g_object_set(G_OBJECT(dap), "audio-regulator", audio_reg, NULL);
+}
+
+void MediaPlayerPrivate::RegulatorSpeakerDistEnable(void *value) {
+    audio_regulator_t *audio_reg = NULL;
+    g_object_get(G_OBJECT(dap), "audio-regulator", &audio_reg, NULL);
+    auto val = *(uint32_t *)value;
+    audio_reg->regulator_speaker_dist_enable = static_cast<int32_t>(val);
+    g_object_set(G_OBJECT(dap), "audio-regulator", audio_reg, NULL);
+}
+
+void MediaPlayerPrivate::RegulatorRelaxationAmount(void *value) {
+    audio_regulator_t *audio_reg = NULL;
+    g_object_get(G_OBJECT(dap), "audio-regulator", &audio_reg, NULL);
+    auto val = *(uint8_t *)value;
+    audio_reg->regulator_relaxation_amount = static_cast<int32_t>(val);
+    g_object_set(G_OBJECT(dap), "audio-regulator", audio_reg, NULL);
+}
+
+void MediaPlayerPrivate::RegulatorTimbrePreservation(void *value) {
+    audio_regulator_t *audio_reg = NULL;
+    g_object_get(G_OBJECT(dap), "audio-regulator", &audio_reg, NULL);
+    auto val = *(uint8_t *)value;
+    audio_reg->regulator_timbre_preservation = static_cast<int32_t>(val);
+    g_object_set(G_OBJECT(dap), "audio-regulator", audio_reg, NULL);
+}
+
+uint64_t MediaPlayerPrivate::GetGSTPipelineDelay() {
+    return delay_fields.gst_pipeline_delay;
+}
+
+uint64_t MediaPlayerPrivate::GetTotalDelay() {
+    return delay_fields.gst_pipeline_delay + delay_fields.pa_delay;
+}
+
+void MediaPlayerPrivate::UpdateDelayOnDecoderBinChange(std::vector<std::string> decode_bin_formats, DecodeBinDelayParams params) {
+    uint64_t decode_bin_delay = 0;
+    if (decode_bin_formats.size() < 2) {
+        return;
+    }
+    if (decode_bin_formats[0] == std::string(adk::mediaplayerlib::kAppSrc) ||
+        decode_bin_formats[0] == std::string(adk::mediaplayerlib::kUridecodeBin)) {
+        if (decode_bin_formats[1] == adk::mediaplayerlib::kPcm) {
+            decode_bin_delay = params.channels;
+        } else {
+            decode_bin_delay = delay_fields.kDecDelayDefault;
+        }
+    } else if (decode_bin_formats[0] == std::string(adk::mediaplayerlib::kLiveSourceBin)) {
+        for (std::size_t i = 1; i < decode_bin_formats.size(); i++) {
+            std::string elem_name = decode_bin_formats[i];
+            if (elem_name == std::string(adk::mediaplayerlib::kPcm)) {
+                decode_bin_delay += params.channels;
+            } else if (decode_bin_delay_map.find(elem_name) != decode_bin_delay_map.end()) {
+                DecoderDelayTable delay_table = decode_bin_delay_map[elem_name];
+                if (delay_table.find(params) != delay_table.end()) {
+                    decode_bin_delay += delay_table[params];
+                } else {
+                    decode_bin_delay += delay_fields.kPluginDelayDefault;
+                }
+            } else {
+                decode_bin_delay += delay_fields.kPluginDelayDefault;
+            }
+        }
+    }
+    if (decode_bin_delay != delay_fields.decode_bin_delay) {
+        delay_fields.gst_pipeline_delay -= delay_fields.decode_bin_delay;
+        delay_fields.decode_bin_delay = decode_bin_delay;
+        delay_fields.gst_pipeline_delay += delay_fields.decode_bin_delay;
+        EmitPropertyChangeSignal("GSTPipelineDelay");
+        if (onTotalPipelineDelayChange) {
+            onTotalPipelineDelayChange(GetTotalDelay());
+        }
+    }
+}
+
+void MediaPlayerPrivate::UpdateDelayOnPPBinChange(std::vector<std::string> pp_bin_elements, PPBinDelayParams params) {
+    uint64_t pp_bin_delay = 0;
+    for (auto &elem_name : pp_bin_elements) {
+        if (pp_bin_delay_map.find(elem_name) != pp_bin_delay_map.end()) {
+            PPDelayTable delay_table = pp_bin_delay_map[elem_name];
+            if (delay_table.find(params) != delay_table.end()) {
+                pp_bin_delay += delay_table[params];
+            } else {
+                pp_bin_delay += delay_fields.kPluginDelayDefault;
+            }
+        } else {
+            pp_bin_delay += delay_fields.kPluginDelayDefault;
+        }
+    }
+    if (pp_bin_delay != delay_fields.pp_bin_delay) {
+        delay_fields.gst_pipeline_delay -= delay_fields.pp_bin_delay;
+        delay_fields.pp_bin_delay = pp_bin_delay;
+        delay_fields.gst_pipeline_delay += delay_fields.pp_bin_delay;
+        EmitPropertyChangeSignal("GSTPipelineDelay");
+        if (onTotalPipelineDelayChange) {
+            onTotalPipelineDelayChange(GetTotalDelay());
+        }
+    }
+}
+
 }  // namespace adk

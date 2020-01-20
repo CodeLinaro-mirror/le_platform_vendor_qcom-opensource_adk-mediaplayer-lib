@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018-2019, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2018-2020, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -729,6 +729,19 @@ static int property_get_can_shuffle(
     return sd_bus_message_append(reply, "b", priv->CanShuffle());
 }
 
+static int property_get_gst_pipeline_delay(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+
+    return sd_bus_message_append(reply, "t", priv->GetGSTPipelineDelay());
+}
+
 // The vtable of our little object, implements the org.mpris.MediaPlayer2 interface
 static const sd_bus_vtable root_mediaplayer_vtable[] = {
     SD_BUS_VTABLE_START(0),
@@ -764,6 +777,7 @@ static const sd_bus_vtable mediaplayer_vtable[] = {
     SD_BUS_PROPERTY("CanControl", "b", property_get_can_control, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_PROPERTY("CanLoop", "b", property_get_can_loop, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_PROPERTY("CanShuffle", "b", property_get_can_shuffle, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("GSTPipelineDelay", "t", property_get_gst_pipeline_delay, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_VTABLE_END};
 
 static int control_only_method_next(sd_bus_message *m, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
@@ -850,6 +864,7 @@ static const sd_bus_vtable control_only_mediaplayer_vtable[] = {
     SD_BUS_PROPERTY("CanControl", "b", property_get_can_control, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_PROPERTY("CanLoop", "b", property_get_can_loop, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_PROPERTY("CanShuffle", "b", property_get_can_shuffle, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("GSTPipelineDelay", "t", property_get_gst_pipeline_delay, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_VTABLE_END};
 
 void MediaPlayerPrivate::MPRISInit() {
@@ -898,10 +913,10 @@ void MediaPlayerPrivate::MPRISInit() {
 
 int MediaPlayerPrivate::PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *err G_GNUC_UNUSED) {
     auto priv = (MediaPlayerPrivate *)userdata;
-    const char *object;
-    int r = sd_bus_message_read_basic(m, 's', &object);
+    const char *iface_name;
+    int r = sd_bus_message_read_basic(m, 's', &iface_name);
 
-    if (strcmp(object, "com.qualcomm.qti.adk.audiomanager.global_controller") == 0) {
+    if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMGlobalControllerIface)) {
         const char *contents = NULL;
         char type;
         r = sd_bus_message_peek_type(m, &type, &contents);
@@ -916,7 +931,7 @@ int MediaPlayerPrivate::PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, voi
                 if (r < 0)
                     break;
                 r = sd_bus_message_enter_container(m, type, contents);
-                if (r < 0)
+                if (r <= 0)
                     break;
                 {
                     r = sd_bus_message_read_basic(m, 's', &contents);
@@ -976,14 +991,319 @@ int MediaPlayerPrivate::PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, voi
             if (r < 0)
                 return r;
         }
+    } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMDapIface)) {
+        return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kDap, m);
+    } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMSoundxIface)) {
+        return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kSoundx, m);
+    } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMMcdynamicsIface)) {
+        return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kMcdynamics, m);
+    } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMEffectsControllerIface)) {
+        return priv->HandleEffectsPropertyUpdate(m);
+    } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMDeviceControllerIface)) {
+        int r = sd_bus_message_enter_container(m, SD_BUS_TYPE_ARRAY, "{sv}");
+        if (r < 0) {
+            return r;
+        }
+        for (;;) {
+            r = sd_bus_message_enter_container(m, SD_BUS_TYPE_DICT_ENTRY, "sv");
+            if (r <= 0) {
+                break;
+            }
+            char *key;
+            sd_bus_message_read_basic(m, SD_BUS_TYPE_STRING, &key);
+            if (std::string(key) == "PADelay") {
+                uint64_t value;
+                r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "t");
+                if (r < 0) {
+                    // exit dict container
+                    sd_bus_message_exit_container(m);
+                    break;
+                }
+                r = sd_bus_message_read_basic(m, SD_BUS_TYPE_UINT64, &value);
+                priv->delay_fields.pa_delay = value;
+                if (priv->onTotalPipelineDelayChange) {
+                    priv->onTotalPipelineDelayChange(priv->GetTotalDelay());
+                }
+                // exit variant container
+                sd_bus_message_exit_container(m);
+            }
+            // exit dict container
+            sd_bus_message_exit_container(m);
+        }
+        // exit array container
+        sd_bus_message_exit_container(m);
+        if (r < 0) {
+            return r;
+        }
     }
 
     return 1;
 }
 
+int MediaPlayerPrivate::HandleEffectsPropertyUpdate(sd_bus_message *m) {
+    int r = sd_bus_message_enter_container(m, SD_BUS_TYPE_ARRAY, "{sv}");
+    if (r < 0) {
+        return r;
+    }
+    for (;;) {
+        r = sd_bus_message_enter_container(m, SD_BUS_TYPE_DICT_ENTRY, "sv");
+        if (r <= 0) {
+            break;
+        }
+        char* key;
+        sd_bus_message_read_basic(m, 's', &key);
+        if (std::string(key) == "SupportedEffects") {
+            r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "a{s(sb)}");
+            if (r < 0) {
+                // exit dict container and exit the loop
+                sd_bus_message_exit_container(m);
+                break;
+            }
+            std::unordered_map<std::string, bool> effects = ParseSupportedEffects(m);
+            for (auto &it : effects) {
+                UpdatePPElementStatus(it.first, it.second);
+            }
+            // exit variant container
+            sd_bus_message_exit_container(m);
+        }
+        // exit dict container
+        sd_bus_message_exit_container(m);
+    }
+    // exit array container
+    sd_bus_message_exit_container(m);
+    return r;
+}
+
+std::unordered_map<std::string, bool> MediaPlayerPrivate::ParseSupportedEffects(sd_bus_message *m) {
+    int r;
+    std::unordered_map<std::string, bool> effects_status;
+    r = sd_bus_message_enter_container(m, SD_BUS_TYPE_ARRAY, "{s(sb)}");
+    if (r < 0) {
+        return effects_status;
+    }
+    for (;;) {
+        r = sd_bus_message_enter_container(m, SD_BUS_TYPE_DICT_ENTRY, "s(sb)");
+        if (r <= 0) {
+            break;
+        }
+        char *uuid;
+        sd_bus_message_read_basic(m, 's', &uuid);
+        r = sd_bus_message_enter_container(m, SD_BUS_TYPE_STRUCT, "sb");
+        if (r < 0) {
+            // exit dict container
+            sd_bus_message_exit_container(m);
+            break;
+        }
+        char *name;
+        uint32_t status;
+        sd_bus_message_read(m, "sb", &name, &status);
+        if (effects_uuid_map.find(std::string(uuid)) != effects_uuid_map.end()) {
+            effects_status.emplace(effects_uuid_map[uuid], static_cast<bool>(status));
+        }
+        // exit struct container
+        sd_bus_message_exit_container(m);
+        // exit dict container
+        sd_bus_message_exit_container(m);
+    }
+    // exit array container
+    sd_bus_message_exit_container(m);
+    return effects_status;
+}
+
+int MediaPlayerPrivate::HandlePropertyUpdateOnGstElement(std::string elem_name, sd_bus_message *m) {
+    int r = sd_bus_message_enter_container(m, SD_BUS_TYPE_ARRAY, "{sv}");
+    if (r < 0) {
+        return r;
+    }
+    for (;;) {
+        r = sd_bus_message_enter_container(m, SD_BUS_TYPE_DICT_ENTRY, "sv");
+        if (r <= 0) {
+            break;
+        }
+        char *key;
+        r = sd_bus_message_read_basic(m, 's', &key);
+
+        const char *contents = NULL;
+        char type;
+        r = sd_bus_message_peek_type(m, &type, &contents);
+        if (r < 0) {
+            sd_bus_message_exit_container(m);
+            break;
+        }
+        r = sd_bus_message_enter_container(m, type, contents);
+        if (r < 0) {
+            sd_bus_message_exit_container(m);
+            break;
+        }
+        r = sd_bus_message_peek_type(m, &type, &contents);
+        switch (type) {
+            case SD_BUS_TYPE_INT32:
+                int32_t val_int32;
+                r = sd_bus_message_read_basic(m, 'i', &val_int32);
+                UpdateGstElemPropertyInt(elem_name, std::string(key), val_int32);
+                break;
+            case SD_BUS_TYPE_UINT32:
+                uint32_t val_uint32;
+                r = sd_bus_message_read_basic(m, 'u', &val_uint32);
+                UpdateGstElemPropertyInt(elem_name, std::string(key), val_uint32);
+                break;
+            case SD_BUS_TYPE_INT64:
+                int64_t val_int64;
+                r = sd_bus_message_read_basic(m, 'x', &val_int64);
+                UpdateGstElemPropertyInt(elem_name, std::string(key), val_int64);
+                break;
+            case SD_BUS_TYPE_UINT64:
+                uint64_t val_uint64;
+                r = sd_bus_message_read_basic(m, 't', &val_uint64);
+                UpdateGstElemPropertyInt(elem_name, std::string(key), val_uint64);
+                break;
+            case SD_BUS_TYPE_STRING:
+                char* val_str;
+                r = sd_bus_message_read_basic(m, 's', &val_str);
+                UpdateGstElemPropertyStr(elem_name, std::string(key), val_str);
+                break;
+            case SD_BUS_TYPE_DOUBLE:
+                double val_double;
+                r = sd_bus_message_read_basic(m, 'd', &val_double);
+                UpdateGstElemPropertyInt(elem_name, std::string(key), val_double);
+                break;
+            case SD_BUS_TYPE_BOOLEAN:
+                uint32_t val_bool;
+                r = sd_bus_message_read_basic(m, 'b', &val_bool);
+                UpdateGstElemPropertyInt(elem_name, std::string(key), val_bool);
+                break;
+            case SD_BUS_TYPE_BYTE:
+                uint8_t val_uint8;
+                r = sd_bus_message_read_basic(m, 'y', &val_uint8);
+                UpdateGstElemPropertyInt(elem_name, std::string(key), val_uint8);
+                break;
+            default:
+                // skip all messages of range type
+                std::string full_type = std::string(1, type) + std::string(contents);
+                r = sd_bus_message_skip(m, full_type.c_str());
+                break;
+        }
+        // exit variant
+        sd_bus_message_exit_container(m);
+        // exit dict entry
+        sd_bus_message_exit_container(m);
+    }
+    // exit array
+    sd_bus_message_exit_container(m);
+    return r;
+}
+
+std::vector<std::string> MediaPlayerPrivate::GetEnabledPPElementsList() {
+    std::vector<std::string> enabled_effects;
+    if (d_bus) {
+        int r;
+        sd_bus_message *reply;
+        sd_bus_error *err = nullptr;
+        {
+            std::lock_guard<std::mutex> bus_lock(dbus_mutex);
+            r = sd_bus_call_method(d_bus,
+                adk::mediaplayerlib::kAMServiceName,
+                adk::mediaplayerlib::kAMEffectsControllerObjPath,
+                adk::mediaplayerlib::kDbusPropIface,
+                "Get",
+                err,
+                &reply,
+                "ss",
+                adk::mediaplayerlib::kAMEffectsControllerIface,
+                "SupportedEffects");
+            if (!err) {
+                std::string signature = std::string(sd_bus_message_get_signature(reply, true));
+                if (!signature.empty()) {
+                    r = sd_bus_message_enter_container(reply, SD_BUS_TYPE_VARIANT, "a{s(sb)}");
+                    if (r < 0) {
+                        return enabled_effects;
+                    }
+                    std::unordered_map<std::string, bool> effects = ParseSupportedEffects(reply);
+                    for (auto &it : effects) {
+                        if (it.second) {
+                            enabled_effects.emplace_back(it.first);
+                        }
+                    }
+                    // exit variant container
+                    sd_bus_message_exit_container(reply);
+                }
+            }
+        }
+    }
+    return enabled_effects;
+}
+
+void MediaPlayerPrivate::InitPPElementWithSystemValue(std::string elem_name) {
+    if (d_bus) {
+        if (pp_elem_dbus_params_map.find(elem_name) != pp_elem_dbus_params_map.end()) {
+            auto params = pp_elem_dbus_params_map[elem_name];
+            std::string obj_path = std::string(adk::mediaplayerlib::kAMEffectsControllerObjPath)+"/";
+            obj_path += std::get<0>(params);
+            sd_bus_call_method_async(d_bus,
+                nullptr,
+                adk::mediaplayerlib::kAMServiceName,
+                obj_path.c_str(),
+                adk::mediaplayerlib::kDbusPropIface,
+                "GetAll",
+                std::get<2>(params),
+                this,
+                "s",
+                std::get<1>(params).c_str());
+        }
+    }
+}
+
+int MediaPlayerPrivate::DapGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error) {
+    auto priv = (MediaPlayerPrivate *)userdata;
+    const sd_bus_error *err;
+    err = sd_bus_message_get_error(m);
+    if (err) {
+        int r = sd_bus_error_get_errno(err);
+        return r;
+    }
+    return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kDap, m);
+}
+
+int MediaPlayerPrivate::SoundxGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error) {
+    auto priv = (MediaPlayerPrivate *)userdata;
+    const sd_bus_error *err;
+    err = sd_bus_message_get_error(m);
+    if (err) {
+        int r = sd_bus_error_get_errno(err);
+        return r;
+    }
+    return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kSoundx, m);
+}
+
+int MediaPlayerPrivate::McdynamicsGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error) {
+    auto priv = (MediaPlayerPrivate *)userdata;
+    const sd_bus_error *err;
+    err = sd_bus_message_get_error(m);
+    if (err) {
+        int r = sd_bus_error_get_errno(err);
+        return r;
+    }
+    return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kMcdynamics, m);
+}
+
 int MediaPlayerPrivate::DBusInit() {
     int res;
     std::string rule("type='signal',sender='com.qualcomm.qti.adk.audiomanager',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'");
+
+    effects_uuid_map = {
+        {adk::mediaplayerlib::kDapUuid, adk::mediaplayerlib::kDap},
+        {adk::mediaplayerlib::kSoundxUuid, adk::mediaplayerlib::kSoundx},
+        {adk::mediaplayerlib::kMcdynamicsUuid, adk::mediaplayerlib::kMcdynamics}
+    };
+
+    pp_elem_dbus_params_map = {
+        {adk::mediaplayerlib::kDap,
+            std::make_tuple(adk::mediaplayerlib::kDapUuid, adk::mediaplayerlib::kAMDapIface, &MediaPlayerPrivate::DapGetAllCb)},
+        {adk::mediaplayerlib::kSoundx,
+            std::make_tuple(adk::mediaplayerlib::kSoundxUuid, adk::mediaplayerlib::kAMSoundxIface, &MediaPlayerPrivate::SoundxGetAllCb)},
+        {adk::mediaplayerlib::kMcdynamics,
+            std::make_tuple(adk::mediaplayerlib::kMcdynamicsUuid, adk::mediaplayerlib::kAMMcdynamicsIface, &MediaPlayerPrivate::McdynamicsGetAllCb)}
+    };
 
     do {
         // Connect to the user bus this time
@@ -1056,8 +1376,12 @@ void MediaPlayerPrivate::DBusDeinit() {
 
 gboolean MediaPlayerPrivate::ProcessDBusRequest(gint fd G_GNUC_UNUSED, GIOCondition cond G_GNUC_UNUSED, gpointer user_data) {
     auto priv = (MediaPlayerPrivate *)user_data;
-    // Process requests
-    int r = sd_bus_process(priv->d_bus, NULL);
+    int r;
+    {
+        std::lock_guard<std::mutex> bus_lock(priv->dbus_mutex);
+        // Process requests
+        r = sd_bus_process(priv->d_bus, NULL);
+    }
 
     if (r < 0 && priv->onError) {
         priv->onError(MediaPlayer::ErrorType::GENERAL, strerror(-r), {});
