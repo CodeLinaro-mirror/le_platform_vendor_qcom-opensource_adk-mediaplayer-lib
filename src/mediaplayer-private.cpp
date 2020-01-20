@@ -1120,9 +1120,12 @@ void MediaPlayerPrivate::ElementSetupCb(GstElement *pipeline G_GNUC_UNUSED, GstE
         }
         if (g_strcmp0(name, "pulsesink") == 0) {
             if (priv->channel_count == 1) {
-                // Set pulseaudio stream with PA_STREAM_NO_REMAP_CHANNELS
-                // Don't remap channels by their name, instead map them simply by their index
-                g_object_set(element, "stream-flags", 0x00000010, NULL);
+                // AVS Speech Reponses are MONO, Remap channels for better user experience
+                if (priv->stream_type != MediaPlayer::StreamType::VoiceUI) {
+                   // Set pulseaudio stream with PA_STREAM_NO_REMAP_CHANNELS
+                   // Don't remap channels by their name, instead map them simply by their index
+                   g_object_set(element, "stream-flags", 0x00000010, NULL);
+               }
             } else {
                 // Set pulseaudio stream with PA_STREAM_NO_REMIX_CHANNELS to not
                 // upmix or downmix them to related channels
