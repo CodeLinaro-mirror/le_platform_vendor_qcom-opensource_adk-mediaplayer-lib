@@ -460,25 +460,19 @@ struct dap_dbus_handle {
     dpf_param_dynamic_datmos_dap dynamic_params;
 };
 
+/*structure to store dsd properties*/
+struct dsd_props {
+    int32_t channels;
+    uint32_t sample_rate;
+    uint32_t dsd_type;
+};
+
 class MediaPlayerPrivate {
  private:
     /* Live and non-live source common elements */
     enum class GstElemPropType {
         kDirect,
         kPointer
-    };
-
-    enum class Types {
-        kUnknown,
-        kUint8,
-        kInt32,
-        kUint32,
-        kInt64,
-        kUint64,
-        kBool,
-        kStr,
-        kDouble,
-        kVoidptr,
     };
 
     // structs to create hash functions for delay tables
@@ -547,6 +541,14 @@ class MediaPlayerPrivate {
     DelayFields delay_fields;
     std::unordered_map<std::string, DecoderDelayTable> decode_bin_delay_map_;
     std::unordered_map<std::string, PPDelayTable> pp_bin_delay_map_;
+
+    //type defined to hold the properties of decoder exposed by mediaplayer-lib that
+    //    are not the properties exposed by the gstreamer element
+    //map {PropertyName: PropertyName, PropertyType,
+    //    GetFunctionPointer, SetFunctionPointer}
+    typedef std::unordered_map<std::string, std::tuple<std::string, Types,
+        std::function<void(void*, int*)>, std::function<void(void*, int*)>>> DTable;
+    std::unordered_map<decoder_t, DTable> dec_prop_match;
 
     GstPipeline *pipeline_ = NULL;
     GstCaps *caps_ = NULL;
@@ -1084,6 +1086,23 @@ class MediaPlayerPrivate {
     uint64_t GetGSTPipelineDelay();
     // Returns the total delay of gst pipeline and pulse sink
     uint64_t GetTotalDelay();
+
+    //Decoder properties handlers
+    void InitDecPropMatchTables();
+    DTable GetDecPropMatchTable(decoder_t decoder);
+    GstElement *IsDecoderAvailable(decoder_t decoder);
+    int HandleDecoderSetProp(decoder_t decoder, std::string prop_name, void *value, Types type);
+    int HandleDecoderGetProp(decoder_t decoder, std::string prop_name, void *value, Types type);
+    void SetElemProperty(GstElement* elem, std::string prop_name, Types prop_type, void *value);
+    void GetElemProperty(GstElement* elem, std::string prop_name, Types prop_type, void *value);
+    void GetIDECSamplingRate(void* value, int* r);
+    void GetIDECChConfig(void* value, int* r);
+    void GetIDECDsdType(void* value, int* r);
+    void GetIDECDecSamplFreq(void* value, int* r);
+    void GetIDECOutputSamplingFrequency(void* value, int* r);
+    void GetIDECDecChConfig(void* value, int* r);
+    void SetIDECDecChConfig(void* value, int* r);
+    dsd_props dsd_props_;
 
     // SD Bus method handlers.
 #ifdef BASEMACHINE_qcs40x

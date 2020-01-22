@@ -345,4 +345,67 @@ void MediaPlayerPrivate::DapPropInitialize() {
     dap_props.dynamic_params.audio_regulator_timbre_preservation = QAP_DAP_CPDP_REGULATOR_TP_AMOUNT_DEFAULT;
 }
 
+void MediaPlayerPrivate::InitDecPropMatchTables() {
+    using std::placeholders::_1;
+    using std::placeholders::_2;
+    // For better readability, every entry of DTable, is intentionally arranged as follows:
+    // Line 1: <Dbus property name>
+    // Line 2: <property name, property type>
+    // Line 3: <get API, if any>
+    // Line 4: <set API, if any>
+    DTable ddp_prop_match = {
+    };
+
+    DTable mat_prop_match = {
+    };
+
+    DTable thd_prop_match = {
+    };
+
+    DTable dtsx_prop_match = {
+    };
+
+    DTable dsd_prop_match = {
+    };
+
+    DTable idec_prop_match = {
+        {"DecSamplFreq",
+            std::make_tuple("DecSamplFreq", Types::kUint32,
+            std::bind(&MediaPlayerPrivate::GetIDECDecSamplFreq, this, _1, _2),
+            nullptr)
+        },
+        /*{"OutputSamplingFrequency",
+            std::make_tuple("OutputSamplingFrequency", Types::kUint32,
+            std::bind(&MediaPlayerPrivate::GetIDECOutputSamplingFrequency, this, _1, _2),
+            nullptr)
+        },*/
+        {"DecChConfig",
+            std::make_tuple("DecChConfig", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetIDECDecChConfig, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetIDECDecChConfig, this, _1, _2))
+        },
+        {"SamplingRate",
+            std::make_tuple("SamplingRate", Types::kUint32,
+            std::bind(&MediaPlayerPrivate::GetIDECSamplingRate, this, _1, _2),
+            nullptr)
+        },
+        {"ChConfig",
+            std::make_tuple("ChConfig", Types::kUint32,
+            std::bind(&MediaPlayerPrivate::GetIDECChConfig, this, _1, _2),
+            nullptr)
+        },
+        {"DsdType",
+            std::make_tuple("DsdType", Types::kUint32,
+            std::bind(&MediaPlayerPrivate::GetIDECDsdType, this, _1, _2),
+            nullptr)
+        }
+    };
+
+    dec_prop_match[decoder_t::DDP] = ddp_prop_match;
+    dec_prop_match[decoder_t::MAT] = mat_prop_match;
+    dec_prop_match[decoder_t::THD] = thd_prop_match;
+    dec_prop_match[decoder_t::DTSX] = dtsx_prop_match;
+    dec_prop_match[decoder_t::DSD] = dsd_prop_match;
+    dec_prop_match[decoder_t::IDEC] = idec_prop_match;
+}
 }  // namespace adk
