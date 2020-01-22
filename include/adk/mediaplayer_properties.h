@@ -29,46 +29,6 @@
 
 #include <vector>
 
-/******** structure for ddp properties for initialization ***********/
-typedef struct {
-    std::string stream_type;
-    int32_t dual_mono;
-    int32_t audio_coding_mode;
-    int32_t lfe;
-    uint32_t custom_channel_map;
-    bool force_timeslice_decoding;
-    bool drop;
-}ddpdec_init_props_t;
-
-/******** structure for mat properties for initialization ***********/
-typedef struct {
-    int32_t stream_type;
-    bool drop;
-}matdec_init_props_t;
-
-/******** structure for thd properties for initialization ***********/
-typedef struct {
-    std::string stream_type;
-    uint32_t fbb_ch_summary;
-    uint32_t fba_ch;
-    uint32_t sync_word;
-}thdec_init_props_t;
-
-/******** structure for dtsx properties for initialization ***********/
-typedef struct {
-    uint32_t spkrout;
-    int32_t sett1ccmode;
-    bool drop;
-}dtsxdec_init_props_t;
-
-/******** structure for the decoder properties for initialization ***********/
-typedef struct {
-    ddpdec_init_props_t ddp;
-    matdec_init_props_t mat;
-    thdec_init_props_t thd;
-    dtsxdec_init_props_t dtsx;
-}decoder_init_props_t;
-
 /*********structure for format info****************/
 typedef struct {
     std::vector<std::string> encoding_formats_;
@@ -95,9 +55,8 @@ typedef struct {
 
 /********** structure to send for setting source***********/
 typedef struct {
-PASourceDeviceInfo_t device_info;
-decoder_init_props_t decoder_props;
-}setup_info_t;
+    PASourceDeviceInfo_t device_info;
+} setup_info_t;
 
 /************** data type to select decoder **********************************/
 typedef enum decoder_list {
@@ -105,29 +64,21 @@ typedef enum decoder_list {
     MAT,
     THD,
     DTSX,
-    DSD
-}decoder_t;
+    DSD,
+    IDEC
+} decoder_t;
 
-/************** data types for sending the properties requested  *************/
-typedef enum property_type
-{
-    INT32,
-    UINT32,
-    DOUBLE,
-    STRING
-}property_type_t;
-
-typedef union property_value
-{
-    int32_t INT32;
-    uint32_t UINT32;
-    double DOUBLE;
-    std::string STRING;
-} property_value_t;
-
-typedef struct get_property
-{
-    property_type_t type;
-    property_value_t value;
-}property_t;
-
+/*********** different data types ****************************/
+enum class Types {
+    kUnknown,
+    kUint8,
+    kUint16,
+    kInt32,
+    kUint32,
+    kInt64,
+    kUint64,
+    kBool,
+    kStr,
+    kDouble,
+    kVoidptr
+};

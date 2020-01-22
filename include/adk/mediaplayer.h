@@ -429,6 +429,20 @@ class MediaPlayer {
     */
     void SetSrcDelay(uint64_t delay);
 
+    /**Sets decoder property
+     *decoder - is a enum(decoder_t) of decoders, defined in mediaplayer_properties.h,
+     *property_name - is the name of the decoder property exposed by mediaplayer,
+     *value - is the pointer(provided by caller) to the value to be set for the property_name,
+     *type - is the type of the property*/
+    int HandleDecoderSetProp(decoder_t decoder, std::string property_name, void *value, Types type);
+
+    /**Gets decoder property
+     *decoder - is a enum(decoder_t) of decoders, defined in mediaplayer_properties.h,
+     *property_name - is the name of the decoder property exposed by mediaplayer,
+     *value - is the pointer(provided by caller) in which the value of queried property is filled,
+     *type - is the type of the property*/
+    int HandleDecoderGetProp(decoder_t decoder, std::string property_name, void *value, Types type);
+
  private:
     MediaPlayer();
 
