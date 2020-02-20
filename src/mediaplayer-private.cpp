@@ -753,41 +753,66 @@ void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
     GstCaps *caps = NULL;
 
     priv->SetHigherSampleRate(false);
-    GstPad *sinkpad = gst_element_get_static_pad(priv->pulsesink, "sink");
+
     caps = gst_pad_get_current_caps(pad);
     if (caps) {
         const GstStructure *s = NULL;
         const GValue *val = NULL;
+        guint64 channel_mask = 0;
         int channels = 0;
-        int rate = 0;
 
         s = gst_caps_get_structure(caps, 0);
 
         val = gst_structure_get_value(s, "channels");
         if (val) {
             channels = g_value_get_int(val);
-            priv->channel_count = channels;
+            priv->channel_count_ = channels;
         }
         val = NULL;
         val = gst_structure_get_value(s, "rate");
         if (val) {
-            rate = g_value_get_int(val);
-            if (rate > MAXRATE)
+            priv->sample_rate_ = g_value_get_int(val);
+            if (priv->sample_rate_ > MAXRATE)
                 priv->SetHigherSampleRate(true);
+        }
+
+        val = gst_structure_get_value(s, "channel-mask");
+        if (val) {
+            channel_mask = gst_value_get_bitmask(val);
+            priv->channel_mask_ = channel_mask;
         }
         gst_caps_unref(caps);
     }
-    if (gst_pad_link(pad, sinkpad) != GST_PAD_LINK_OK) {
+    GstPad *sinkpad = NULL;
+
+#ifdef BASEMACHINE_qcs40x
+    if (priv->melod_postproc_bin) {
+        priv->MelodLink();
+        sinkpad = gst_element_get_static_pad(priv->melod_postproc_bin, "sink");
     }
+#endif
+
+    if(!sinkpad) {
+        sinkpad = gst_element_get_static_pad(priv->pulsesink, "sink");
+    }
+
+    if (gst_pad_link(pad, sinkpad) != GST_PAD_LINK_OK) {
+        g_printerr("%s :: Line %d, gst_pad_link failed", __func__, __LINE__);
+    }
+
 }
 
 bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
     MediaPlayer::Flags flags, MediaPlayer::Properties props) {
     // Read value of compressed offload flag from database.
     GstPad *pad;
-    if (config_)
+    if (config_) {
         config_->Read(
             &compressed_offload_flag, "mediaplayer.compressed_offload");
+#ifdef BASEMACHINE_qcs40x
+        config_->Read(&melod_flag, "mediaplayer.melod");
+#endif
+    }
     if (type != MediaPlayer::StreamType::ControlOnly) {
         // Technically this needs to be called just once, but repeated calls
         // will have no effect
@@ -841,7 +866,13 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
         CreateDolbyPostprocBin();
         /* Create dtsx post proc bin (soundx->mcdyn) */
         CreateVirtualxPostprocBin();
-
+#ifdef BASEMACHINE_qcs40x
+        if (type == MediaPlayer::StreamType::Music && melod_flag) {
+            /* Create melod post proc bin
+             (audioconvert->drc->audioconvert->matrix->around->audioconvert->bassmanagement) */
+            CreateMelodPostprocBin();
+        }
+#endif
         if (flags & MediaPlayer::Flags::EnableLiveSource) {
             is_live_src_ = true;
             GST_CAT_DEBUG(GST_CAT_DEFAULT,
@@ -933,10 +964,19 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
 
                 g_signal_connect(uridecodebin, "source-setup",
                     G_CALLBACK(MediaPlayerPrivate::SourceSetup), this);
-
                 gst_bin_add_many(GST_BIN(pipeline), uridecodebin, pulsesink, NULL);
+#ifdef BASEMACHINE_qcs40x
+                if(melod_postproc_bin) {
+                    gst_bin_add(GST_BIN(pipeline), melod_postproc_bin);
+                    if(!gst_element_link(melod_postproc_bin, pulsesink)) {
+                        g_printerr("linking melod_postproc_bin to pulsesink failed\n");
+                        gst_bin_remove(GST_BIN(pipeline), melod_postproc_bin);
+                        g_object_unref(melod_postproc_bin);
+                        melod_postproc_bin = NULL;
+                    }
+                }
+#endif
                 g_signal_connect(uridecodebin, "pad-added", G_CALLBACK(PadAdded), this);
-                // gst_element_link(uridecodebin, pulsesink);
             }
         }
     }
@@ -2416,7 +2456,7 @@ void MediaPlayerPrivate::DecodebinPadAddedCb(GstElement *element, GstPad *pad, g
         val = gst_structure_get_value(s, "channels");
         if (val) {
             channels = g_value_get_int(val);
-            priv->channel_count = channels;
+            priv->channel_count_ = channels;
         }
         val = NULL;
         val = gst_structure_get_value(s, "rate");
@@ -2445,7 +2485,7 @@ void MediaPlayerPrivate::ElementSetupCb(GstElement *pipeline G_GNUC_UNUSED, GstE
                 g_object_set(element, "resample-method", 4, "quality", 0, NULL);
         }
         if (g_strcmp0(name, "pulsesink") == 0) {
-            if (priv->channel_count == 1) {
+            if (priv->channel_count_ == 1) {
                 // AVS Speech Reponses are MONO, Remap channels for better user experience
                 if (priv->stream_type != MediaPlayer::StreamType::VoiceUI) {
                     // Set pulseaudio stream with PA_STREAM_NO_REMAP_CHANNELS
@@ -3059,10 +3099,8 @@ GstPadProbeReturn MediaPlayerPrivate::sd_pad_probe_event_cb_caps(
         }
 
         GST_DEBUG_OBJECT(priv->pipeline, "linking..decoder_bin->pulsesink");
-        if (priv->decoder_bin)
-
-            if (priv->pulsesink)
-
+        if (priv->decoder_bin) {
+            if (priv->pulsesink) {
                 //	 if (!gst_element_link_pads(priv->decoder_bin, "src",
                 //priv->pulsesink, "audio_sink")) { if
                 // (!gst_element_link_pads_full(priv->decoder_bin, "src",
@@ -3072,6 +3110,8 @@ GstPadProbeReturn MediaPlayerPrivate::sd_pad_probe_event_cb_caps(
                     g_printerr("Could not link decoder_bin->pulsesink\n");
                     return GST_PAD_PROBE_DROP;
                 }
+            }
+        }
     } else {
         g_object_unref(dbin);
     }
@@ -3655,7 +3695,7 @@ GstPadProbeReturn MediaPlayerPrivate::sd_pad_probe_event_cb_pcm_detect(
                     /* If prev PCM detected type not equal to DTS CD */
                     if (priv->pcm_decoded_stream_type
                         != priv->new_stream_type) {
-                        /* Unlink PCM stream detector and Pulsesink */
+                        /* Unlink PCM stream detector and pulsesink */
                         GST_DEBUG_OBJECT(priv->pipeline,
                             "unlinking..pcm_stream_detect->pulsesink");
                         gst_element_unlink(
@@ -3701,7 +3741,7 @@ GstPadProbeReturn MediaPlayerPrivate::sd_pad_probe_event_cb_pcm_detect(
                 dbin =
                     gst_bin_get_by_name(GST_BIN(priv->pipeline), "Decoder-Bin");
                 if (dbin == NULL) {
-                    /* Unlink PCM stream detector and Pulsesink */
+                    /* Unlink PCM stream detector and pulsesink */
                     GST_DEBUG_OBJECT(priv->pipeline,
                         "unlinking..pcm_stream_detect->pulsesink");
                     gst_element_unlink(
@@ -3929,11 +3969,36 @@ char *MediaPlayerPrivate::StreamTypeToString(gst_stream_type_t stream_type, gst_
             return "INVALID";
     }
 }
+
 MediaPlayerPrivate::PPTable MediaPlayerPrivate::GetPPPropMatchTable(std::string elem_name) {
     if (pp_prop_match.find(elem_name) != pp_prop_match.end()) {
         return pp_prop_match[elem_name];
     }
     return {};
+}
+void MediaPlayerPrivate::UpdateGstElemPropertyChar(std::string elem_name, std::string dbus_prop_name, char *value) {
+    GstElement *elem = gst_bin_get_by_name(GST_BIN(pipeline), elem_name.c_str());
+    PPTable pp_table = GetPPPropMatchTable(elem_name);
+
+    // TODO: check if the element is active in the pipeline
+    if (!elem) {
+        g_printerr("elem is null, returning\n");
+        return;
+    }
+    if (pp_table.find(dbus_prop_name) != pp_table.end()) {
+        auto val = pp_table[dbus_prop_name];
+        switch (std::get<0>(val)) {
+            case GstElemPropType::kDirect:
+                if (std::get<2>(val) == Types::kStr) {
+                    std::string prop_name = std::get<1>(val);
+                    g_object_set(G_OBJECT(elem), prop_name.c_str(), value, NULL);
+                }
+                break;
+            case GstElemPropType::kPointer:
+                std::get<3>(val)(value);
+                break;
+        }
+    }
 }
 
 void MediaPlayerPrivate::UpdateGstElemPropertyStr(std::string elem_name, std::string dbus_prop_name, std::string value) {
@@ -3942,6 +4007,7 @@ void MediaPlayerPrivate::UpdateGstElemPropertyStr(std::string elem_name, std::st
 
     // TODO: check if the element is active in the pipeline
     if (!elem) {
+        g_printerr("elem is null, returning\n");
         return;
     }
     if (pp_table.find(dbus_prop_name) != pp_table.end()) {

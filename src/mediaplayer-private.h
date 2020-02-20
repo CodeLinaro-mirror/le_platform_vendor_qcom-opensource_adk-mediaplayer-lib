@@ -172,6 +172,8 @@ static const struct {
 #define GST_DTS_TBHDX_SMALL_SPKR_MASK 7
 #define GST_DOLBY_VIRT_REAR_SURR_ANGLE 0
 
+#define AROUND_PAR_EFFECT_STRENGTH_SPATIAL_RECOMMENDED 50
+
 namespace adk {
 
 class MediaPlayerPrivate {
@@ -299,6 +301,21 @@ class MediaPlayerPrivate {
     GstElement *mcdyn = NULL;
     GstElement *identity_sink = NULL;  // need to remove unused
     GstElement *identity_src = NULL;   // need to remove unused
+    GstElement *wavenc = NULL;
+#ifdef BASEMACHINE_qcs40x
+    GstPad *melod_bin_src_pad = NULL;
+    GstPad *melod_bin_sink_pad = NULL;
+    GstElement *melod_postproc_bin = NULL;
+    GstElement *melod_current = NULL; // last linked element in melod bin
+    GstElement *melod_bassmanagement = NULL;
+    GstElement *melod_matrix = NULL;
+    GstElement *melod_around = NULL;
+    GstElement *melod_drc = NULL;
+    GstElement *melod_audioconvert_drc = NULL;
+    GstElement *melod_audioconvert_matrix = NULL;
+    GstElement *melod_audioconvert_around = NULL;
+    GstElement *melod_audioconvert_bm = NULL;
+#endif
 
     bool disable_ddp_force_timeslice_decoding = false;
     gst_codec_type_t cur_codec_type;
@@ -335,6 +352,7 @@ class MediaPlayerPrivate {
     bool is_wake_lock_ = false;
     bool is_live_src_ = false;
 
+    // Gst Elements
     std::thread thread;
     std::mutex mutex;
     std::condition_variable cond;
@@ -382,7 +400,18 @@ class MediaPlayerPrivate {
     double rate_ = 1.0;
     double min_rate_ = 1.0;
     double max_rate_ = 1.0;
-    int channel_count = 1;
+    int sample_rate_ = 0;
+    int channel_count_ = 1;
+    guint64 channel_mask_ = 0;
+
+#ifdef BASEMACHINE_qcs40x
+    int hw_channel_count_ = 0;
+    int hw_height_channels_ = 0;
+    int melod_flag = 0;
+    std::unique_ptr<adk::config::Config> audiomanager_config_;
+    // max channels supported by bass management is 12
+    std::vector<uint16_t> channel_position_;
+#endif
 
     std::function<void(MediaPlayer::ErrorType error_type, std::string error_msg,
         std::string debug_msg)>
@@ -408,7 +437,9 @@ class MediaPlayerPrivate {
     std::function<void(uint64_t)> onTotalPipelineDelayChange;
 
     void WakeLockToggle(bool lock, std::string lock_name, int delay_ms);
-
+#ifdef BASEMACHINE_qcs40x
+    void CreateMelodPostprocBin();
+#endif
     void CreateVirtualxPostprocBin();
     void CreateDolbyPostprocBin();
     void CreateDecoderBin();
@@ -561,6 +592,7 @@ class MediaPlayerPrivate {
         PPTable pp_table = GetPPPropMatchTable(elem_name);
         // TODO: Check if the element is active in the pipeline
         if (!elem) {
+            g_printerr("element is null, returning\n");
             return;
         }
         if (pp_table.find(dbus_prop_name) != pp_table.end()) {
@@ -604,6 +636,7 @@ class MediaPlayerPrivate {
         }
     }
 
+    void UpdateGstElemPropertyChar(std::string elem_name, std::string dbus_prop_name, char *value);
     void UpdateGstElemPropertyStr(std::string elem_name, std::string dbus_prop_name, std::string value);
 
     // Callback functions for handling Dap pointer properties
@@ -659,6 +692,22 @@ class MediaPlayerPrivate {
     static int DapGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int SoundxGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int McdynamicsGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+
+    static int MelodGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    void EmptyMelodBin();
+    void MelodInit();
+    void MelodLink();
+    uint16_t StrToCHID(std::string channel_str);
+    uint16_t StrToCHIDAround(std::string channel_str);
+    uint16_t StrToCHIDMatrix(std::string channel_str);
+    GstAudioChannelPosition StrToGSTPosition(std::string channel_str);
+    uint16_t PositionToCHIDMatrix(GstAudioChannelPosition position);
+    uint16_t PositionToCHIDAround(GstAudioChannelPosition position);
+    void BMHelper(std::string key, void* value_p);
+    void DRCHelper(std::string key, void* value_p);
+    void MatrixHelper(std::string key, void* value_p);
+    void AroundHelper(std::string key, void* value_p);
+
 #endif
 
     // GDBUS method handlers.

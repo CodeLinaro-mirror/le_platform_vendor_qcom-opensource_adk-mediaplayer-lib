@@ -185,7 +185,33 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"SoundXAppFrtMcdynLowCross", std::make_tuple(GstElemPropType::kDirect, "soundx-app-frt-mcdyn-lowcross", Types::kDouble, nullptr)},
         {"SoundXAppFrtMcdynMidCross", std::make_tuple(GstElemPropType::kDirect, "soundx-app-frt-mcdyn-midcross", Types::kDouble, nullptr)}
     };
+#ifdef BASEMACHINE_qcs40x
+    PPTable melod_prop_match = {
+        {"BassManagementEnable", std::make_tuple(GstElemPropType::kPointer, "enable", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "enable", _1))},
+        {"BassManagementSubWooferOut", std::make_tuple(GstElemPropType::kPointer, "sub_woofer_out", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "sub_woofer_out", _1))},
+        {"BassManagementSurroundSpeakerLeft", std::make_tuple(GstElemPropType::kPointer, "surr_spk_left", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "surr_spk_left", _1))},
+        {"BassManagementSurroundSpeakerRight ", std::make_tuple(GstElemPropType::kPointer, "surr_spk_right", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "surr_spk_right", _1))},
+        {"BassManagementSpkSurrHeightLeft", std::make_tuple(GstElemPropType::kPointer, "surr_h_left", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "surr_h_left", _1))},
+        {"BassManagementSpkSurrHeightRight", std::make_tuple(GstElemPropType::kPointer, "surr_h_right", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "surr_h_right", _1))},
+        {"BassManagementCornerFreqBass", std::make_tuple(GstElemPropType::kPointer, "freq", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "freq", _1))},
+
+        {"DRCEnable", std::make_tuple(GstElemPropType::kPointer, "enable", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DRCHelper, this, "enable", _1))},
+        {"DRCMode", std::make_tuple(GstElemPropType::kPointer, "mode", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DRCHelper, this, "mode", _1))},
+        {"DRCRefLevel", std::make_tuple(GstElemPropType::kPointer, "ref_level", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DRCHelper, this, "ref_level", _1))},
+
+        {"MatrixEnable", std::make_tuple(GstElemPropType::kPointer, "enable", Types::kVoidptr, std::bind(&MediaPlayerPrivate::MatrixHelper, this, "enable", _1))},
+        {"MatrixMode", std::make_tuple(GstElemPropType::kPointer, "mode", Types::kVoidptr, std::bind(&MediaPlayerPrivate::MatrixHelper, this, "mode", _1))},
+
+        {"AroundProEnable", std::make_tuple(GstElemPropType::kPointer, "enable", Types::kVoidptr, std::bind(&MediaPlayerPrivate::AroundHelper, this, "enable", _1))},
+        {"AroundProEffect", std::make_tuple(GstElemPropType::kPointer, "effect", Types::kVoidptr, std::bind(&MediaPlayerPrivate::AroundHelper, this, "effect", _1))},
+        {"AroundProMode", std::make_tuple(GstElemPropType::kPointer, "mode", Types::kVoidptr, std::bind(&MediaPlayerPrivate::AroundHelper, this, "mode", _1))}
+
+    };
+#endif
     pp_prop_match = {
+#ifdef BASEMACHINE_qcs40x
+        {std::string(adk::mediaplayerlib::kMelodBin), melod_prop_match},
+#endif
         {std::string(adk::mediaplayerlib::kDap), dap_prop_match},
         {std::string(adk::mediaplayerlib::kSoundx), soundx_prop_match},
         {std::string(adk::mediaplayerlib::kMcdynamics), mcdyn_prop_match}
@@ -226,6 +252,11 @@ void MediaPlayerPrivate::InitDelayTables() {
         {std::string(adk::mediaplayerlib::kAac), aac_delay_table},
         {std::string(adk::mediaplayerlib::kMp3), mp3_delay_table}
     };
+#ifdef BASEMACHINE_qcs40x
+    PPDelayTable melod_delay_table = {
+        {{48000, 8}, 6}
+    };
+#endif
     PPDelayTable dap_delay_table = {
         {{48000, 8}, 6}
     };
@@ -239,6 +270,9 @@ void MediaPlayerPrivate::InitDelayTables() {
         {{48000, 8}, 6}
     };
     pp_bin_delay_map = {
+#ifdef BASEMACHINE_qcs40x
+        {std::string(adk::mediaplayerlib::kMelodBin), melod_delay_table},
+#endif
         {std::string(adk::mediaplayerlib::kDap), dap_delay_table},
         {std::string(adk::mediaplayerlib::kOar), oar_delay_table},
         {std::string(adk::mediaplayerlib::kSoundx), soundx_delay_table},

@@ -85,6 +85,8 @@ const char kDatDownmixPassthrough[] = "datdownmix-passthrough";
 const char kAudioResamplerPassthrough[] = "audioresampler-passthrough";
 const char kSoundx[] = "soundx";
 const char kMcdynamics[] = "mcdynamics";
+const char kMelod[] = "melod";
+const char kMelodBin[] = "melod_postproc_bin";
 
 // AudioManager Dbus strings
 const char kAMGlobalControllerIface[] = "com.qualcomm.qti.adk.audiomanager.global_controller";
@@ -98,10 +100,12 @@ const char kAMServiceName[] = "com.qualcomm.qti.adk.audiomanager";
 const char kDbusPropIface[] = "org.freedesktop.DBus.Properties";
 const char kAMEffectsControllerObjPath[] = "/com/qualcomm/qti/adk/audiomanager/effects";
 const char kAMEffectsControllerIface[] = "com.qualcomm.qti.adk.audiomanager.effects";
+const char kAMMelodIface[] = "com.qualcomm.qti.adk.audiomanager.melod";
 
 const char kDapUuid[] = "109ddea4d91c4969a2346fbe2ad0ef3a";
 const char kSoundxUuid[] = "ba53503374c641d0b2b02545f17a3a3c";
 const char kMcdynamicsUuid[] = "a380398a4f4e448d8a412b8f204a5605";
+const char kMelodUuid[] = "3bb071bf73994f2ebc5e4037ee75a5ff";
 
 }  // namespace mediaplayerlib
 }  // namespace adk
