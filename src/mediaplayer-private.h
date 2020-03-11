@@ -442,10 +442,6 @@ class MediaPlayerPrivate {
     static GstPadProbeReturn sd_pad_probe_event_cb_pcm_detect(
         GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
     void DBusDeinit();
-    static void ElementSetupCb(
-        GstElement *pipeline, GstElement *element, gpointer user_data);
-    static void DecodebinPadAddedCb(
-        GstElement *element, GstPad *pad, gpointer data);
     bool CanLoop();
     bool CanShuffle();
     bool CanGoNext();
