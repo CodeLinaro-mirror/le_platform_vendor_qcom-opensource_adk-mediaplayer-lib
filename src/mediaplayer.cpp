@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2018-2020, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -56,8 +56,24 @@ bool MediaPlayer::SetSource(MediaInfo info, std::function<void(size_t size)> nee
     return priv_->SetSource(info, needDataCb, seekDataCb, enoughDataCb);
 }
 
+bool MediaPlayer::SetSource(setup_info_t info) {
+    return priv_->SetSource(info);
+}
+
+void MediaPlayer::DeviceRemoved(){
+    priv_->DeviceRemoved();
+}
+
 bool MediaPlayer::SetSource(std::function<void(size_t size)> needDataCb, std::function<void(uint64_t size)> seekDataCb, std::function<void(void)> enoughDataCb) {
     return priv_->SetSource(needDataCb, seekDataCb, enoughDataCb);
+}
+
+void MediaPlayer::SetDolbyGraph(std::string graph){
+    priv_->SetDolbyGraph(graph);
+}
+
+void MediaPlayer::SetVirtualXGraph(std::string graph){
+    priv_->SetVirtualXGraph(graph);
 }
 
 bool MediaPlayer::PushBuffer(void *data, size_t size) {

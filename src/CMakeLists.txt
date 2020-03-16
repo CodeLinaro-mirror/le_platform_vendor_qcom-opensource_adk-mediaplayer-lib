@@ -8,6 +8,8 @@ find_package(Threads)
 pkg_check_modules(GST REQUIRED gstreamer-1.0)
 pkg_check_modules(GSTAPP REQUIRED gstreamer-app-1.0)
 pkg_check_modules(ADK_CONFIG REQUIRED adk-config)
+pkg_check_modules(GST_BASE REQUIRED gstreamer-base-1.0)
+pkg_check_modules(GST_AUD REQUIRED gstreamer-audio-1.0)
 
 if (CONFIG_MEDIAPLAYER_DB)
     message("-- Detected MediaPlayer Lib Database (CONFIG_MEDIAPLAYER_DB=${CONFIG_MEDIAPLAYER_DB})")
@@ -30,9 +32,9 @@ if("${BASEMACHINE}" MATCHES "qcs40x")
 
 	add_library(adk-mediaplayer SHARED ${COMMON_SOURCES} ${DBUS_SOURCES})
 
-	target_link_libraries(adk-mediaplayer Threads::Threads ${GST_LIBRARIES} ${SYSTEMD_LIBRARIES} ${GSTAPP_LIBRARIES} ${ADK_CONFIG_LIBRARIES})
-	target_include_directories(adk-mediaplayer PUBLIC ${GST_INCLUDE_DIRS} ${SYSTEMD_INCLUDE_DIRS} ${GSTAPP_INCLUDE_DIRS} ${ADK_CONFIG_INCLUDE_DIRS})
-	target_compile_options(adk-mediaplayer PUBLIC ${GST_CFLAGS_OTHER} ${SYSTEMD_CFLAGS_OTHER} ${GSTAPP_CFLAGS_OTHER})
+	target_link_libraries(adk-mediaplayer Threads::Threads ${GST_LIBRARIES} ${GST_BASE_LIBRARIES} ${SYSTEMD_LIBRARIES} ${GSTAPP_LIBRARIES} ${ADK_CONFIG_LIBRARIES} ${GST_AUD_LIBRARIES})
+	target_include_directories(adk-mediaplayer PUBLIC ${GST_INCLUDE_DIRS} ${GST_BASE_INCLUDE_DIR} ${SYSTEMD_INCLUDE_DIRS} ${GSTAPP_INCLUDE_DIRS} ${ADK_CONFIG_INCLUDE_DIRS} ${GST_AUD_INCLUDE_DIR})
+	target_compile_options(adk-mediaplayer PUBLIC ${GST_CFLAGS_OTHER} ${GST_BASE_CFLAGS_OTHER} ${SYSTEMD_CFLAGS_OTHER} ${GSTAPP_CFLAGS_OTHER} ${GST_AUD_CFLAGS_OTHER})
 elseif("${BASEMACHINE}" MATCHES "IPQx")
 	message("-- Building adk-mediaplayer-lib for IPQx (Cypress)")
 

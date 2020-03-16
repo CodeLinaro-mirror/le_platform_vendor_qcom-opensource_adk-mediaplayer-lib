@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018-2019, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2018-2020, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -32,17 +32,18 @@
 
 #include <gst/app/gstappsrc.h>
 #include <gst/gst.h>
+#include <gst/audio/audio-channels.h>
 
 #include <glib-unix.h>
 
 #ifdef BASEMACHINE_qcs40x
-#    include <systemdq/sd-bus.h>
+#include <systemdq/sd-bus.h>
 #endif
 
 #ifdef BASEMACHINE_IPQx
-#    include <gio/gio.h>
-#    include <glib-unix.h>
-#    include <glib.h>
+#include <gio/gio.h>
+#include <glib-unix.h>
+#include <glib.h>
 #endif
 
 #include <condition_variable>
@@ -57,19 +58,194 @@
 #include <adk/config/config.h>
 #include <adk/mediaplayer.h>
 
+#define PA_MAX_CHANNEL_POSITION 25
+
+typedef enum {
+    GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP,
+    GST_GRAPH_TYPE_DOLBY_DEC_DAP,
+    GST_GRAPH_TYPE_DOLBY_DEC_ONLY,
+} gst_dolby_graph_type_t;
+
+typedef enum {
+    GST_GRAPH_TYPE_DTSX_ONLY,
+    GST_GRAPH_TYPE_DTSX_VIRTUALX
+} gst_dts_graph_type_t;
+
+typedef enum {
+    GST_CODEC_TYPE_DDP,
+    GST_CODEC_TYPE_DD,
+    GST_CODEC_TYPE_MAT,
+    GST_CODEC_TYPE_THD,
+    GST_CODEC_TYPE_DTSX,
+    GST_CODEC_TYPE_DTS_CD,
+    GST_CODEC_TYPE_MP3,
+    GST_CODEC_TYPE_AAC,
+    GST_CODEC_TYPE_WMA,
+    GST_CODEC_TYPE_ALS
+} gst_codec_type_t;
+
+typedef enum {
+    GST_STREAM_TYPE_PCM,
+    GST_STREAM_TYPE_PCM_ZERO,
+    GST_STREAM_TYPE_ENCODED,
+    GST_STREAM_TYPE_DTS_CD,
+    GST_STREAM_TYPE_DSD,
+    GST_STREAM_TYPE_ERROR
+} gst_stream_type_t;
+
+typedef enum {
+    GST_SOURCE_FORMAT_PCM,
+    GST_SOURCE_FORMAT_IEC61937,
+    GST_SOURCE_FORMAT_DSD,
+    GST_SOURCE_FORMAT_UNKNOWN
+} gst_source_format_t;
+
+typedef enum {
+    GST_DEVICE_INACTIVE,
+    GST_DEVICE_ACTIVE,
+} gst_device_status_t;
+
+typedef enum {
+    PCM_NO_POSTPROC,
+    PCM_DOLBY_DAP_POSTPROC,
+    PCM_DTS_VIRTUALX_POSTPROC,
+} gst_pcm_postproc_path;
+
+typedef enum {
+    DSD_PATH_NATIVE,
+    DSD_PATH_NON_NATIVE,
+} gst_dsd_path;
+
+typedef enum { LATENCY_UNSET, LATENCY_NORMAL, LATENCY_LOW } latency_val;
+
+static const struct {
+                    gchar *pa_pos_name;
+                    GstAudioChannelPosition gst_pos;
+                } pa_gst_ch_pos_table [] = {
+                    {"mono", GST_AUDIO_CHANNEL_POSITION_MONO},
+                    {"front-left", GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT},
+                    {"front-right", GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT},
+                    {"front-center", GST_AUDIO_CHANNEL_POSITION_FRONT_CENTER},
+                    {"lfe", GST_AUDIO_CHANNEL_POSITION_LFE1},
+                    {"rear-left", GST_AUDIO_CHANNEL_POSITION_REAR_LEFT},
+                    {"rear-right", GST_AUDIO_CHANNEL_POSITION_REAR_RIGHT},
+                    {"front-left-of-center", GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT_OF_CENTER},
+                    {"front-right-of-center", GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT_OF_CENTER},
+                    {"rear-center", GST_AUDIO_CHANNEL_POSITION_REAR_CENTER},
+                    {"side-left", GST_AUDIO_CHANNEL_POSITION_SIDE_LEFT},
+                    {"side-right", GST_AUDIO_CHANNEL_POSITION_SIDE_RIGHT},
+                    {"top-front-left", GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_LEFT},
+                    {"top-front-right", GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_RIGHT},
+                    {"top-front-center", GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_CENTER},
+                    {"top-center", GST_AUDIO_CHANNEL_POSITION_TOP_CENTER},
+                    {"top-rear-left", GST_AUDIO_CHANNEL_POSITION_TOP_REAR_LEFT},
+                    {"top-rear-right", GST_AUDIO_CHANNEL_POSITION_TOP_REAR_RIGHT},
+                    {"top-side-left", GST_AUDIO_CHANNEL_POSITION_TOP_SIDE_LEFT},
+                    {"top-side-right", GST_AUDIO_CHANNEL_POSITION_TOP_SIDE_RIGHT},
+                    {"top-rear-center", GST_AUDIO_CHANNEL_POSITION_TOP_REAR_CENTER},
+                    {"front-left-wide", GST_AUDIO_CHANNEL_POSITION_WIDE_LEFT},
+                    {"front-right-wide", GST_AUDIO_CHANNEL_POSITION_WIDE_RIGHT},
+                    {"surround-left", GST_AUDIO_CHANNEL_POSITION_SURROUND_LEFT},
+                    {"surround-right", GST_AUDIO_CHANNEL_POSITION_SURROUND_RIGHT}
+                };
+typedef struct DecodeBinDelayParams_t {
+    gint sample_rate_;
+    gint channels_;
+}DecodeBinDelayParams;
+
 #define MAXRATE 384000
+#define GST_DEVICE_NAMELEN (2048)  
+
+/* Default values for static params */
+#define GST_DOLBY_SPKR_MASK 1039
+#define GST_DOLBY_VIRT_FRONT_ANGLE 15   
+#define GST_DOLBY_VIRT_SURR_ANGLE 30    
+#define GST_DOLBY_VIRT_HIEGHT_ANGLE 15  
+#define GST_DTS_SPKR_MASK 47
+#define GST_DTS_SETT1CCMODE 1
+#define GST_DTS_EXTPP_BASSLEVEL 0.334
+#define GST_DTS_EXTPP_DYNAMICS 0.3
+#define GST_DTS_EXTPP_SPEAKERSIZE 3
+#define GST_DTS_TBHDX_SMALL_SPKR_MASK 7
+#define GST_DOLBY_VIRT_REAR_SURR_ANGLE 0  
 
 namespace adk {
 
 class MediaPlayerPrivate {
  private:
+    /* Live and non-live source common elements */
     GstPipeline *pipeline = NULL;
+    GstElement *bin = NULL;
+    GstCaps *caps_ = NULL;
+    DecodeBinDelayParams params_;
+    GstElement *pulsesink = NULL;
+    GstElement *pulsedirectsrc = NULL;
+    GstElement *pulsedirectsink = NULL;
+    GstElement *pulsesrc = NULL;
+    GstElement *capsfilter = NULL;
+
+    /* Live source decoder elements */
+    GstElement *avdec_dsd = NULL;
+    GstElement *ddpdec = NULL;
+    GstElement *matdec = NULL;
+    GstElement *thdec = NULL;
+    GstElement *dtsxdec = NULL;
+    GstElement *oar = NULL;
+    ;
+    GstElement *decbin = NULL;
+
+    /* Live source decoder bin element */
+    GstElement *decoder_bin = NULL;
+
+    /* Live source parser elements */
+    GstElement *stream_detect = NULL;
+    GstElement *pcm_stream_detect = NULL;
+
+    /* Live source PP elements */
+    GstElement *dolby_postproc_bin = NULL;
+    GstElement *datdownmix = NULL;
+    GstElement *dap = NULL;
+    GstElement *audioresampler = NULL;
+    GstElement *virtualx_postproc_bin = NULL;
+    GstElement *soundx = NULL;
+    GstElement *mcdyn = NULL;
+    GstElement *identity_sink = NULL;  // need to remove unused
+    GstElement *identity_src = NULL;   // need to remove unused
+
+    bool disable_ddp_force_timeslice_decoding = false;
+    gst_codec_type_t cur_codec_type;
+    gst_codec_type_t new_codec_type;
+    // gint source = GST_DEVICE_SOURCE_HDMI;
+    gint format = GST_SOURCE_FORMAT_UNKNOWN;
+    gchar *sink_name = "splitter_music";
+    gboolean print_available_sink_devices_and_exit = 0;  // need to remove
+                                                         // unused
+    gint dts_spkr_mask = GST_DTS_SPKR_MASK;
+    gint sett1ccmode = GST_DTS_SETT1CCMODE;
+    gint tbhdx_small_spkr_mask = GST_DTS_TBHDX_SMALL_SPKR_MASK;
+    gdouble extpp_basslevel = GST_DTS_EXTPP_BASSLEVEL;
+    gdouble extpp_dynamics = GST_DTS_EXTPP_DYNAMICS;
+    gint extpp_speakersize = GST_DTS_EXTPP_SPEAKERSIZE;
+    gst_dolby_graph_type_t dolby_graph = GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP;
+    gst_dts_graph_type_t dts_graph = GST_GRAPH_TYPE_DTSX_ONLY;
+    gst_pcm_postproc_path pcm_postproc_path = PCM_NO_POSTPROC;
+    gboolean pause_frames = FALSE;
+    gboolean stream_type_unknown = FALSE;
+    gchar *cur_device_name = NULL;
+    latency_val latency = LATENCY_UNSET;
+    gboolean dsd_path = DSD_PATH_NATIVE;
+    gboolean chosen_dsd_path = DSD_PATH_NATIVE;
+    gst_stream_type_t cur_stream_type;
+    gst_stream_type_t new_stream_type;
+    gst_stream_type_t pcm_decoded_stream_type;
+    gst_device_status_t device_status;
+
+    GstElement *uridecodebin = NULL;
     GstAppSrc *appsrc = NULL;
-    GstCaps *caps = NULL;
-    GstElement *pulse_sink = NULL;
     bool set_source_buffer_ = false;
     bool is_raw_format_ = false;
     bool is_wake_lock_ = false;
+    bool is_live_src_ = false;
 
     std::thread thread;
     std::mutex mutex;
@@ -113,7 +289,9 @@ class MediaPlayerPrivate {
     double max_rate_ = 1.0;
     int channel_count = 1;
 
-    std::function<void(MediaPlayer::ErrorType error_type, std::string error_msg, std::string debug_msg)> onError;
+    std::function<void(MediaPlayer::ErrorType error_type, std::string error_msg,
+        std::string debug_msg)>
+        onError;
     std::function<void(void)> onAsyncDone;
     std::function<void(void)> onEndOfStream;
     std::function<void(MediaPlayer::State new_state)> onStateChanged;
@@ -135,15 +313,44 @@ class MediaPlayerPrivate {
 
     void WakeLockToggle(bool lock, std::string lock_name, int delay_ms);
 
+    void CreateVirtualxPostprocBin();
+    void CreateDolbyPostprocBin();
+    void CreateDecoderBin();
+    void SwapDecodersInDecoderBin();
+    GstCaps *set_dsd_non_native_caps(GstCaps *caps);
+    GstCaps *GetGstCaps(PASourceDeviceInfo_t info);
+    static void RaisePauseBurstSignal();
+    static gint SetPsrcOriginalBuffer(gpointer user_data);
+    static gint SetPsrcBufferMat(gpointer user_data);
+    static gboolean IsNonDolbyCodec(gst_codec_type_t codec_type);
+    void UpdateDelayOnDecoderBinChange(std::vector<std::string> decoder_bin_elements, DecodeBinDelayParams params);
+    void StreamTypeChanged(gst_stream_type_t new_stream_type, 
+        gst_codec_type_t codec_type, MediaPlayerPrivate *priv);
+    char * StreamTypeToString(gst_stream_type_t stream_type, gst_codec_type_t codec_type);
+    void InitPPElementWithSystemValue(std::string elem_name);
+    guint64 GetChannelMaskFromChannelMap(guint8 channels, std::vector<std::string> channel_map);
+    gint GetChannelPositionFromString(gchar *str);
+
  public:
     MediaPlayerPrivate();
     ~MediaPlayerPrivate();
-    bool Init(std::string app_name, MediaPlayer::StreamType type, MediaPlayer::Flags flags, MediaPlayer::Properties props);
+    bool Init(std::string app_name, MediaPlayer::StreamType type,
+        MediaPlayer::Flags flags, MediaPlayer::Properties props);
+    bool SetSource(setup_info_t info);
     bool SetSource(std::string uri);
-    bool SetSource(MediaPlayer::MediaInfo info, std::function<void(size_t size)> needDataCb, std::function<void(uint64_t offset)> seekDataCb, std::function<void(void)> enoughDataCb);
-    bool SetSource(std::function<void(size_t size)> needDataCb, std::function<void(uint64_t size)> seekDataCb, std::function<void(void)> enoughDataCb);
+    bool SetSource(MediaPlayer::MediaInfo info,
+        std::function<void(size_t size)> needDataCb,
+        std::function<void(uint64_t offset)> seekDataCb,
+        std::function<void(void)> enoughDataCb);
+    bool SetSource(std::function<void(size_t size)> needDataCb,
+        std::function<void(uint64_t size)> seekDataCb,
+        std::function<void(void)> enoughDataCb);
+    void DeviceRemoved();
+    void SetDolbyGraph(std::string graph);
+    void SetVirtualXGraph(std::string graph);
     bool PushBuffer(void *data, size_t size);
-    bool PushBuffer(void *data, size_t size, std::chrono::nanoseconds duration, std::chrono::nanoseconds timestamp);
+    bool PushBuffer(void *data, size_t size, std::chrono::nanoseconds duration,
+        std::chrono::nanoseconds timestamp);
     bool PushEndOfStream();
     size_t GetBufferLevel();
     bool Next();
@@ -175,22 +382,31 @@ class MediaPlayerPrivate {
     bool SetMute(bool value);
     double GetVolume();
     bool SetVolume(double value);
-    void SetOnErrorCb(std::function<void(MediaPlayer::ErrorType error_type, std::string error_msg, std::string debug_msg)> onErrorCb);
+    void SetOnErrorCb(std::function<void(MediaPlayer::ErrorType error_type,
+            std::string error_msg, std::string debug_msg)>
+            onErrorCb);
     void SetOnEndOfStreamCb(std::function<void(void)> onEndOfStreamCb);
     void SetOnAsyncDoneCb(std::function<void(void)> onAsyncDoneCb);
-    void SetOnStateChangedCb(std::function<void(MediaPlayer::State new_state)> onStateChangedCb);
+    void SetOnStateChangedCb(
+        std::function<void(MediaPlayer::State new_state)> onStateChangedCb);
     void SetOnMetadataChangedCb(std::function<void(void)> onMetadataChangedCb);
     void SetNextCb(std::function<void(void)> onNextCb);
     void SetPreviousCb(std::function<void(void)> onPreviousCb);
-    void SetLoopModeChangeCb(std::function<void(MediaPlayer::LoopMode)> onLoopModeChangeCb);
-    void SetShuffleStatusChangeCb(std::function<void(bool)> onShuffleStatusChangeCb);
-    void SetBufferingCb(std::function<void(unsigned int buffering_percent)> onBufferingCb);
-    void SetOnMuteUpdatedCb(std::function<void(bool mute_state)> onMuteUpdatedCb);
-    void SetOnVolumeUpdatedCb(std::function<void(double volume)> onVolumeUpdatedCb);
+    void SetLoopModeChangeCb(
+        std::function<void(MediaPlayer::LoopMode)> onLoopModeChangeCb);
+    void SetShuffleStatusChangeCb(
+        std::function<void(bool)> onShuffleStatusChangeCb);
+    void SetBufferingCb(
+        std::function<void(unsigned int buffering_percent)> onBufferingCb);
+    void SetOnMuteUpdatedCb(
+        std::function<void(bool mute_state)> onMuteUpdatedCb);
+    void SetOnVolumeUpdatedCb(
+        std::function<void(double volume)> onVolumeUpdatedCb);
     void SetPlayCb(std::function<void(void)> onPlayCb);
     void SetPauseCb(std::function<void(void)> onPauseCb);
     void SetStopCb(std::function<void(void)> onStopCb);
-    void SetOnRateChangeRequestCallback(std::function<void(double)> onRateChangeRequestCb);
+    void SetOnRateChangeRequestCallback(
+        std::function<void(double)> onRateChangeRequestCb);
 
     void SystemWakeLockToggle(bool lock);
     MediaPlayer::State StateToEnum(GstState state);
@@ -200,6 +416,7 @@ class MediaPlayerPrivate {
     void ControlOnlyStateChanged(MediaPlayer::State state);
     static gboolean BusCallback(GstBus *bus, GstMessage *msg, gpointer data);
     static gboolean MainloopIsRunning(MediaPlayerPrivate *priv);
+    static void PadAdded(GstElement *dec, GstPad *pad, gpointer data);
     int DBusInit();
     void MPRISInit();
     void EmitSeekedSignal(gint64 value);
@@ -208,18 +425,23 @@ class MediaPlayerPrivate {
     const char *EnumToString(MediaPlayer::StreamType type);
     MediaPlayer::Result GstToMediaPlayerResult(GstStateChangeReturn ret);
     bool GstFlowReturnToBool(GstFlowReturn ret);
-    static void FillMetadata(const GstTagList *list, const gchar *tag, gpointer user_data);
+    static void FillMetadata(
+        const GstTagList *list, const gchar *tag, gpointer user_data);
     void ClearMetadata();
     void InitGlobalSetting();
     void InitialiseMuteStatus();
     void InitialiseVolumeStatus();
     static void NeedDataCb(GstAppSrc *src, guint size, gpointer user_data);
     static void EnoughDataCb(GstAppSrc *src, gpointer user_data);
-    static gboolean SeekDataCb(GstAppSrc *src, guint64 offset, gpointer user_data);
-    static void SourceSetup(GstElement *pipeline, GstElement *source, gpointer user_data);
+    static gboolean SeekDataCb(
+        GstAppSrc *src, guint64 offset, gpointer user_data);
+    static void SourceSetup(
+        GstElement *pipeline, GstElement *source, gpointer user_data);
+    static GstPadProbeReturn sd_pad_probe_event_cb_caps(
+        GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
+    static GstPadProbeReturn sd_pad_probe_event_cb_pcm_detect(
+        GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
     void DBusDeinit();
-    static void ElementSetupCb(GstElement *pipeline, GstElement *element, gpointer user_data);
-    static void DecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer data);
     bool CanLoop();
     bool CanShuffle();
     bool CanGoNext();
@@ -232,22 +454,33 @@ class MediaPlayerPrivate {
 
     // SD Bus method handlers.
 #ifdef BASEMACHINE_qcs40x
-    static gboolean ProcessDBusRequest(gint fd, GIOCondition cond, gpointer user_data);
-    static int InitMuteCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
-    static int InitVolumeCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
-    static int PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *err);
-    static int MethodHandlerCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    static gboolean ProcessDBusRequest(
+        gint fd, GIOCondition cond, gpointer user_data);
+    static int InitMuteCb(
+        sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    static int InitVolumeCb(
+        sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    static int PropertiesChangedCb(
+        sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *err);
+    static int MethodHandlerCb(
+        sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
 #endif
 
     // GDBUS method handlers.
 #ifdef BASEMACHINE_IPQx
     static gboolean GDBusInit(gpointer user_data);
-    static void on_name_acquired(GDBusConnection *connection, const gchar *name, gpointer user_data);
-    static void on_bus_acquired(GDBusConnection *connection, const gchar *name, gpointer user_data);
-    static void on_name_lost(GDBusConnection *connection, const gchar *name, gpointer user_data);
-    static GDBusProxy *CreateProxy(GDBusConnection *connection, std::string service, std::string object_path, std::string interface);
-    static void GDBusPropertiesChangedCb(GDBusConnection *connection, const gchar *sender_name, const gchar *object_path,
-        const gchar *interface_name, const gchar *signal_name, GVariant *parameters, gpointer user_data);
+    static void on_name_acquired(
+        GDBusConnection *connection, const gchar *name, gpointer user_data);
+    static void on_bus_acquired(
+        GDBusConnection *connection, const gchar *name, gpointer user_data);
+    static void on_name_lost(
+        GDBusConnection *connection, const gchar *name, gpointer user_data);
+    static GDBusProxy *CreateProxy(GDBusConnection *connection,
+        std::string service, std::string object_path, std::string interface);
+    static void GDBusPropertiesChangedCb(GDBusConnection *connection,
+        const gchar *sender_name, const gchar *object_path,
+        const gchar *interface_name, const gchar *signal_name,
+        GVariant *parameters, gpointer user_data);
     void UpdateProperty(std::string name);
 #endif
 };
