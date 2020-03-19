@@ -31,8 +31,8 @@
 #define _MEDIAPLAYERPRIVATE__H
 
 #include <gst/app/gstappsrc.h>
-#include <gst/gst.h>
 #include <gst/audio/audio-channels.h>
+#include <gst/gst.h>
 
 #include <glib-unix.h>
 
@@ -116,58 +116,59 @@ typedef enum {
     DSD_PATH_NON_NATIVE,
 } gst_dsd_path;
 
-typedef enum { LATENCY_UNSET, LATENCY_NORMAL, LATENCY_LOW } latency_val;
+typedef enum { LATENCY_UNSET,
+    LATENCY_NORMAL,
+    LATENCY_LOW } latency_val;
 
 static const struct {
-                    gchar *pa_pos_name;
-                    GstAudioChannelPosition gst_pos;
-                } pa_gst_ch_pos_table [] = {
-                    {"mono", GST_AUDIO_CHANNEL_POSITION_MONO},
-                    {"front-left", GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT},
-                    {"front-right", GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT},
-                    {"front-center", GST_AUDIO_CHANNEL_POSITION_FRONT_CENTER},
-                    {"lfe", GST_AUDIO_CHANNEL_POSITION_LFE1},
-                    {"rear-left", GST_AUDIO_CHANNEL_POSITION_REAR_LEFT},
-                    {"rear-right", GST_AUDIO_CHANNEL_POSITION_REAR_RIGHT},
-                    {"front-left-of-center", GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT_OF_CENTER},
-                    {"front-right-of-center", GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT_OF_CENTER},
-                    {"rear-center", GST_AUDIO_CHANNEL_POSITION_REAR_CENTER},
-                    {"side-left", GST_AUDIO_CHANNEL_POSITION_SIDE_LEFT},
-                    {"side-right", GST_AUDIO_CHANNEL_POSITION_SIDE_RIGHT},
-                    {"top-front-left", GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_LEFT},
-                    {"top-front-right", GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_RIGHT},
-                    {"top-front-center", GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_CENTER},
-                    {"top-center", GST_AUDIO_CHANNEL_POSITION_TOP_CENTER},
-                    {"top-rear-left", GST_AUDIO_CHANNEL_POSITION_TOP_REAR_LEFT},
-                    {"top-rear-right", GST_AUDIO_CHANNEL_POSITION_TOP_REAR_RIGHT},
-                    {"top-side-left", GST_AUDIO_CHANNEL_POSITION_TOP_SIDE_LEFT},
-                    {"top-side-right", GST_AUDIO_CHANNEL_POSITION_TOP_SIDE_RIGHT},
-                    {"top-rear-center", GST_AUDIO_CHANNEL_POSITION_TOP_REAR_CENTER},
-                    {"front-left-wide", GST_AUDIO_CHANNEL_POSITION_WIDE_LEFT},
-                    {"front-right-wide", GST_AUDIO_CHANNEL_POSITION_WIDE_RIGHT},
-                    {"surround-left", GST_AUDIO_CHANNEL_POSITION_SURROUND_LEFT},
-                    {"surround-right", GST_AUDIO_CHANNEL_POSITION_SURROUND_RIGHT}
-                };
+    gchar *pa_pos_name;
+    GstAudioChannelPosition gst_pos;
+} pa_gst_ch_pos_table[] = {
+    {"mono", GST_AUDIO_CHANNEL_POSITION_MONO},
+    {"front-left", GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT},
+    {"front-right", GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT},
+    {"front-center", GST_AUDIO_CHANNEL_POSITION_FRONT_CENTER},
+    {"lfe", GST_AUDIO_CHANNEL_POSITION_LFE1},
+    {"rear-left", GST_AUDIO_CHANNEL_POSITION_REAR_LEFT},
+    {"rear-right", GST_AUDIO_CHANNEL_POSITION_REAR_RIGHT},
+    {"front-left-of-center", GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT_OF_CENTER},
+    {"front-right-of-center", GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT_OF_CENTER},
+    {"rear-center", GST_AUDIO_CHANNEL_POSITION_REAR_CENTER},
+    {"side-left", GST_AUDIO_CHANNEL_POSITION_SIDE_LEFT},
+    {"side-right", GST_AUDIO_CHANNEL_POSITION_SIDE_RIGHT},
+    {"top-front-left", GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_LEFT},
+    {"top-front-right", GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_RIGHT},
+    {"top-front-center", GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_CENTER},
+    {"top-center", GST_AUDIO_CHANNEL_POSITION_TOP_CENTER},
+    {"top-rear-left", GST_AUDIO_CHANNEL_POSITION_TOP_REAR_LEFT},
+    {"top-rear-right", GST_AUDIO_CHANNEL_POSITION_TOP_REAR_RIGHT},
+    {"top-side-left", GST_AUDIO_CHANNEL_POSITION_TOP_SIDE_LEFT},
+    {"top-side-right", GST_AUDIO_CHANNEL_POSITION_TOP_SIDE_RIGHT},
+    {"top-rear-center", GST_AUDIO_CHANNEL_POSITION_TOP_REAR_CENTER},
+    {"front-left-wide", GST_AUDIO_CHANNEL_POSITION_WIDE_LEFT},
+    {"front-right-wide", GST_AUDIO_CHANNEL_POSITION_WIDE_RIGHT},
+    {"surround-left", GST_AUDIO_CHANNEL_POSITION_SURROUND_LEFT},
+    {"surround-right", GST_AUDIO_CHANNEL_POSITION_SURROUND_RIGHT}};
 typedef struct DecodeBinDelayParams_t {
     gint sample_rate_;
     gint channels_;
-}DecodeBinDelayParams;
+} DecodeBinDelayParams;
 
 #define MAXRATE 384000
-#define GST_DEVICE_NAMELEN (2048)  
+#define GST_DEVICE_NAMELEN (2048)
 
 /* Default values for static params */
 #define GST_DOLBY_SPKR_MASK 1039
-#define GST_DOLBY_VIRT_FRONT_ANGLE 15   
-#define GST_DOLBY_VIRT_SURR_ANGLE 30    
-#define GST_DOLBY_VIRT_HIEGHT_ANGLE 15  
+#define GST_DOLBY_VIRT_FRONT_ANGLE 15
+#define GST_DOLBY_VIRT_SURR_ANGLE 30
+#define GST_DOLBY_VIRT_HIEGHT_ANGLE 15
 #define GST_DTS_SPKR_MASK 47
 #define GST_DTS_SETT1CCMODE 1
 #define GST_DTS_EXTPP_BASSLEVEL 0.334
 #define GST_DTS_EXTPP_DYNAMICS 0.3
 #define GST_DTS_EXTPP_SPEAKERSIZE 3
 #define GST_DTS_TBHDX_SMALL_SPKR_MASK 7
-#define GST_DOLBY_VIRT_REAR_SURR_ANGLE 0  
+#define GST_DOLBY_VIRT_REAR_SURR_ANGLE 0
 
 namespace adk {
 
@@ -324,9 +325,9 @@ class MediaPlayerPrivate {
     static gint SetPsrcBufferMat(gpointer user_data);
     static gboolean IsNonDolbyCodec(gst_codec_type_t codec_type);
     void UpdateDelayOnDecoderBinChange(std::vector<std::string> decoder_bin_elements, DecodeBinDelayParams params);
-    void StreamTypeChanged(gst_stream_type_t new_stream_type, 
+    void StreamTypeChanged(gst_stream_type_t new_stream_type,
         gst_codec_type_t codec_type, MediaPlayerPrivate *priv);
-    char * StreamTypeToString(gst_stream_type_t stream_type, gst_codec_type_t codec_type);
+    char *StreamTypeToString(gst_stream_type_t stream_type, gst_codec_type_t codec_type);
     void InitPPElementWithSystemValue(std::string elem_name);
     guint64 GetChannelMaskFromChannelMap(guint8 channels, std::vector<std::string> channel_map);
     gint GetChannelPositionFromString(gchar *str);
@@ -441,6 +442,8 @@ class MediaPlayerPrivate {
         GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
     static GstPadProbeReturn sd_pad_probe_event_cb_pcm_detect(
         GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
+    static void ElementSetupCb(GstElement *pipeline, GstElement *element, gpointer user_data);
+    static void DecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer data);
     void DBusDeinit();
     bool CanLoop();
     bool CanShuffle();
