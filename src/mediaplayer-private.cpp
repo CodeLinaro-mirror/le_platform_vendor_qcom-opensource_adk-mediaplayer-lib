@@ -387,9 +387,9 @@ gboolean MediaPlayerPrivate::BusCallback(
                     switch (new_state) {
                         case GST_STATE_PLAYING:
                             priv->StateChanged(MediaPlayer::State::Playing);
-                            if(priv->is_live_src_)
+                            if (priv->is_live_src_)
                                 priv->StreamTypeChanged(priv->cur_stream_type,
-                                priv->cur_codec_type,priv);
+                                    priv->cur_codec_type, priv);
                             break;
 
                         case GST_STATE_PAUSED:
@@ -773,14 +773,14 @@ void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
         gst_caps_unref(caps);
     }
     if (priv->channel_count == 1) {
-       // AVS Speech Reponses are MONO, Remap channels for better user
-       // experience
-       if (priv->stream_type != MediaPlayer::StreamType::VoiceUI) {
-           // Set pulseaudio stream with PA_STREAM_NO_REMAP_CHANNELS
-           // Don't remap channels by their name, instead map them
-           // simply by their index
-           g_object_set(priv->pulsesink, "stream-flags", 0x00000010, NULL);
-       }
+        // AVS Speech Reponses are MONO, Remap channels for better user
+        // experience
+        if (priv->stream_type != MediaPlayer::StreamType::VoiceUI) {
+            // Set pulseaudio stream with PA_STREAM_NO_REMAP_CHANNELS
+            // Don't remap channels by their name, instead map them
+            // simply by their index
+            g_object_set(priv->pulsesink, "stream-flags", 0x00000010, NULL);
+        }
     }
     if (gst_pad_link(pad, sinkpad) != GST_PAD_LINK_OK) {
     }
@@ -912,21 +912,37 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
             gst_object_unref(pad);
 
         } else {
-            // Creating pipeline with uridecodebin
-            uridecodebin = gst_element_factory_make("uridecodebin", "player");
+            if (compressed_offload_flag) {
+                gint playbin_flags;
+                // Creating pipeline with playbin as compressed offload is enabled
+                pipeline = GST_PIPELINE(gst_element_factory_make("playbin", "player"));
 
-            if (flags & MediaPlayer::Flags::EnableBuffering) {
-                // Set GST_PLAY_FLAG_BUFFERING
-                g_object_set(uridecodebin, "use-buffering", 1 << 8, NULL);
+                if (flags & MediaPlayer::Flags::EnableBuffering) {
+                    g_object_get(pipeline, "flags", &playbin_flags, NULL);
+                    // Set GST_PLAY_FLAG_BUFFERING
+                    g_object_set(pipeline, "flags", playbin_flags | (1 << 8), NULL);
+                }
+
+                g_signal_connect(pipeline, "source-setup", G_CALLBACK(MediaPlayerPrivate::SourceSetup), this);
+                g_signal_connect(pipeline, "element-setup", G_CALLBACK(MediaPlayerPrivate::ElementSetupCb), this);
+                g_object_set(pipeline, "audio-sink", pulsesink, NULL);
+
+            } else {
+                // Creating pipeline with uridecodebin
+                uridecodebin = gst_element_factory_make("uridecodebin", "player");
+
+                if (flags & MediaPlayer::Flags::EnableBuffering) {
+                    // Set GST_PLAY_FLAG_BUFFERING
+                    g_object_set(uridecodebin, "use-buffering", 1 << 8, NULL);
+                }
+
+                g_signal_connect(uridecodebin, "source-setup",
+                    G_CALLBACK(MediaPlayerPrivate::SourceSetup), this);
+
+                gst_bin_add_many(GST_BIN(pipeline), uridecodebin, pulsesink, NULL);
+                g_signal_connect(uridecodebin, "pad-added", G_CALLBACK(PadAdded), this);
+                // gst_element_link(uridecodebin, pulsesink);
             }
-
-            g_signal_connect(uridecodebin, "source-setup",
-                G_CALLBACK(MediaPlayerPrivate::SourceSetup), this);
-
-
-            gst_bin_add_many(GST_BIN(pipeline), uridecodebin, pulsesink, NULL);
-            g_signal_connect(uridecodebin, "pad-added", G_CALLBACK(PadAdded), this);
-            // gst_element_link(uridecodebin, pulsesink);
         }
     }
     stream_type = type;
@@ -962,28 +978,28 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
 gint MediaPlayerPrivate::GetChannelPositionFromString(gchar *str) {
     int i, position = GST_AUDIO_CHANNEL_POSITION_INVALID;
 
-        for(i = 0; i < PA_MAX_CHANNEL_POSITION; i++) {
-                if(!g_strcmp0(str, pa_gst_ch_pos_table[i].pa_pos_name)) {
-                        position = pa_gst_ch_pos_table[i].gst_pos;
-                        break;
-                }
+    for (i = 0; i < PA_MAX_CHANNEL_POSITION; i++) {
+        if (!g_strcmp0(str, pa_gst_ch_pos_table[i].pa_pos_name)) {
+            position = pa_gst_ch_pos_table[i].gst_pos;
+            break;
         }
-        return position;
+    }
+    return position;
 }
 
-guint64 MediaPlayerPrivate::GetChannelMaskFromChannelMap(guint8 channels,std::vector<std::string> channel_map) {
+guint64 MediaPlayerPrivate::GetChannelMaskFromChannelMap(guint8 channels, std::vector<std::string> channel_map) {
     GstAudioChannelPosition gst_channel_positions[channels];
     guint8 channel_index = 0;
     guint64 channel_mask = 0;
     gchar *word;
 
-   for(auto i =0 ; i < channel_map.size() ; i++){
+    for (auto i = 0; i < channel_map.size(); i++) {
         gst_channel_positions[channel_index++] = (GstAudioChannelPosition)GetChannelPositionFromString((gchar *)channel_map.at(i).c_str());
     }
 
-    if(channel_index >= channels && !gst_audio_channel_positions_to_mask(gst_channel_positions, channels, false, &channel_mask))
+    if (channel_index >= channels && !gst_audio_channel_positions_to_mask(gst_channel_positions, channels, false, &channel_mask))
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "Failed to get channel mask from positions");
-        std::cout << "channel mask before returning= "<<channel_mask<<std::endl;
+    std::cout << "channel mask before returning= " << channel_mask << std::endl;
     return channel_mask;
 }
 
@@ -993,7 +1009,7 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
     gchar *encoding_format = (gchar *)info.encoding_formats_.at(0).c_str();
     params_.sample_rate_ = info.sample_spec_.rate_;
     params_.channels_ = info.sample_spec_.channels_;
-    guint64 channel_mask = GetChannelMaskFromChannelMap(params_.channels_,info.channel_map_);
+    guint64 channel_mask = GetChannelMaskFromChannelMap(params_.channels_, info.channel_map_);
 
     if (!g_strcmp0(encoding_format, "unknown-iec61937")) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, " Its unknown-iec61937 !!!");
@@ -1155,9 +1171,9 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
                 pcm_stream_detect =
                     gst_element_factory_make("pcmstreamdetect", "pcmdetector");
                 pad = gst_element_get_static_pad(pcm_stream_detect, "src");
-  	        gst_pad_add_probe(pad,(GstPadProbeType)(GST_PAD_PROBE_TYPE_BLOCK | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM),
-				  sd_pad_probe_event_cb_pcm_detect, this, NULL);
-        	gst_object_unref(pad);
+                gst_pad_add_probe(pad, (GstPadProbeType)(GST_PAD_PROBE_TYPE_BLOCK | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM),
+                    sd_pad_probe_event_cb_pcm_detect, this, NULL);
+                gst_object_unref(pad);
                 gst_bin_add(GST_BIN(pipeline), pcm_stream_detect);
                 if (pcm_postproc_path == PCM_NO_POSTPROC) {
                     GST_DEBUG_OBJECT(
@@ -1876,6 +1892,7 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
 bool MediaPlayerPrivate::SetSource(std::string uri) {
     if (is_live_src_)
         return false;
+
     if (set_source_buffer_) {
         return false;
     }
@@ -1886,7 +1903,10 @@ bool MediaPlayerPrivate::SetSource(std::string uri) {
     auto ret = gst_element_set_state(GST_ELEMENT(pipeline), GST_STATE_READY);
 
     if (ret == GST_STATE_CHANGE_SUCCESS) {
-        g_object_set(uridecodebin, "uri", uri.c_str(), NULL);
+        if (compressed_offload_flag)
+            g_object_set(pipeline, "uri", uri.c_str(), NULL);
+        else
+            g_object_set(uridecodebin, "uri", uri.c_str(), NULL);
         ClearMetadata();
         return true;
     }
@@ -1913,16 +1933,17 @@ bool MediaPlayerPrivate::SetSource(MediaPlayer::MediaInfo info,
         decoder_bin_elements.push_back("appsrc");
         decoder_bin_elements.push_back(info.format);
 
-        const GValue * val = gst_structure_get_value(
+        const GValue *val = gst_structure_get_value(
             gst_caps_get_structure(caps_, 0), "channels");
-        if(G_VALUE_HOLDS_INT(val)) {
-             params.channels_ = g_value_get_int(val);
+        if (G_VALUE_HOLDS_INT(val)) {
+            params.channels_ = g_value_get_int(val);
         }
 
         val = gst_structure_get_value(
             gst_caps_get_structure(caps_, 0), "rate");
         if (G_VALUE_HOLDS_INT(val)) {
-             params.sample_rate_ = g_value_get_int(val);;
+            params.sample_rate_ = g_value_get_int(val);
+            ;
         }
 
         UpdateDelayOnDecoderBinChange(decoder_bin_elements, params);
@@ -1943,8 +1964,13 @@ bool MediaPlayerPrivate::SetSource(MediaPlayer::MediaInfo info,
 
     ClearMetadata();
 
-    /* set appsrc to playbin */
-    g_object_set(uridecodebin, "uri", "appsrc://", NULL);
+    if (compressed_offload_flag) {
+        /* set appsrc to playbin */
+        g_object_set(pipeline, "uri", "appsrc://", NULL);
+    } else {
+        /* set appsrc to uridecodebin */
+        g_object_set(uridecodebin, "uri", "appsrc://", NULL);
+    }
 
     return true;
 }
@@ -2362,9 +2388,66 @@ void MediaPlayerPrivate::SetOnRateChangeRequestCallback(
     onRateChangeRequest = onRateChangeRequestCb;
 }
 
-
 void MediaPlayerPrivate::SetHigherSampleRate(bool flag) {
     higher_sample_rate_flag = flag;
+}
+
+void MediaPlayerPrivate::DecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer user_data) {
+    GstCaps *caps = NULL;
+    auto priv = (MediaPlayerPrivate *)user_data;
+
+    priv->SetHigherSampleRate(false);
+    caps = gst_pad_get_current_caps(pad);
+
+    if (caps) {
+        const GstStructure *s = NULL;
+        const GValue *val = NULL;
+        int channels = 0;
+        int rate = 0;
+
+        s = gst_caps_get_structure(caps, 0);
+        val = gst_structure_get_value(s, "channels");
+        if (val) {
+            channels = g_value_get_int(val);
+            priv->channel_count = channels;
+        }
+        val = NULL;
+        val = gst_structure_get_value(s, "rate");
+        if (val) {
+            rate = g_value_get_int(val);
+            if (rate > MAXRATE)
+                priv->SetHigherSampleRate(true);
+        }
+        gst_caps_unref(caps);
+    }
+}
+
+void MediaPlayerPrivate::ElementSetupCb(GstElement *pipeline G_GNUC_UNUSED, GstElement *element, gpointer user_data) {
+    auto priv = (MediaPlayerPrivate *)user_data;
+    gchar *name = NULL;
+    GstElementFactory *factory = gst_element_get_factory(element);
+
+    if (factory)
+        name = gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory));
+
+    if (name) {
+        if (g_strcmp0(name, "decodebin") == 0) {
+            g_signal_connect(element, "pad-added", G_CALLBACK(DecodebinPadAddedCb), priv);
+        } else if (g_strcmp0(name, "audioresample") == 0) {
+            if (priv->higher_sample_rate_flag)
+                g_object_set(element, "resample-method", 4, "quality", 0, NULL);
+        }
+        if (g_strcmp0(name, "pulsesink") == 0) {
+            if (priv->channel_count == 1) {
+                // AVS Speech Reponses are MONO, Remap channels for better user experience
+                if (priv->stream_type != MediaPlayer::StreamType::VoiceUI) {
+                    // Set pulseaudio stream with PA_STREAM_NO_REMAP_CHANNELS
+                    // Don't remap channels by their name, instead map them simply by their index
+                    g_object_set(element, "stream-flags", 0x00000010, NULL);
+                }
+            }
+        }
+    }
 }
 
 void MediaPlayerPrivate::CreateVirtualxPostprocBin() {
@@ -2432,7 +2515,7 @@ void MediaPlayerPrivate::CreateDolbyPostprocBin() {
     if (datdownmix == NULL) {
         datdownmix =
             gst_element_factory_make("identity", "datdownmix_passthrough");
-            g_object_set(G_OBJECT(datdownmix), "signal-handoffs", FALSE, NULL);
+        g_object_set(G_OBJECT(datdownmix), "signal-handoffs", FALSE, NULL);
     }
     audioresampler =
         gst_element_factory_make("audioresampler", "audioresampler");
@@ -3576,7 +3659,7 @@ GstPadProbeReturn MediaPlayerPrivate::sd_pad_probe_event_cb_pcm_detect(
                 }
             }
 
-            if (!IsNonDolbyCodec(priv->new_codec_type) && priv->dap == NULL 
+            if (!IsNonDolbyCodec(priv->new_codec_type) && priv->dap == NULL
                 && priv->dolby_graph != GST_GRAPH_TYPE_DOLBY_DEC_ONLY)
                 GST_CAT_WARNING(GST_CAT_DEFAULT,
                     "Dolby DAP not found! DAP post processing is disabled");
@@ -3752,12 +3835,10 @@ GstCaps *MediaPlayerPrivate::set_dsd_non_native_caps(GstCaps *caps) {
 void MediaPlayerPrivate::UpdateDelayOnDecoderBinChange(std::vector<std::string> decoder_bin_elements, DecodeBinDelayParams params) {
     for (auto i = decoder_bin_elements.begin(); i != decoder_bin_elements.end(); ++i)
         std::cout << *i << " ";
-    std::cout<<"Sample Rate "<<params.sample_rate_<<"Channels "<<params.channels_<<std::endl;
-
+    std::cout << "Sample Rate " << params.sample_rate_ << " Channels " << params.channels_ << std::endl;
 }
 
-void MediaPlayerPrivate::StreamTypeChanged(gst_stream_type_t new_stream_type, gst_codec_type_t codec_type, MediaPlayerPrivate *priv)
-{
+void MediaPlayerPrivate::StreamTypeChanged(gst_stream_type_t new_stream_type, gst_codec_type_t codec_type, MediaPlayerPrivate *priv) {
     std::vector<std::string> decoder_bin_elements;
     gst_stream_type_t stream_type;
     int32_t mat_val = 0;
@@ -3790,8 +3871,8 @@ void MediaPlayerPrivate::StreamTypeChanged(gst_stream_type_t new_stream_type, gs
                 if (obj_val == 1)
                     stream_type_string = "DD ATMOS";
 
-                    stream_type_string = "DD CH";
-            } else if ( media_type == 4) {
+                stream_type_string = "DD CH";
+            } else if (media_type == 4) {
                 if (obj_val == 1)
                     stream_type_string = "DDP ATMOS";
                 else if (obj_val == 0)
@@ -3806,7 +3887,7 @@ void MediaPlayerPrivate::StreamTypeChanged(gst_stream_type_t new_stream_type, gs
     UpdateDelayOnDecoderBinChange(decoder_bin_elements, params_);
 }
 
-char * MediaPlayerPrivate::StreamTypeToString(gst_stream_type_t stream_type, gst_codec_type_t codec_type) {
+char *MediaPlayerPrivate::StreamTypeToString(gst_stream_type_t stream_type, gst_codec_type_t codec_type) {
     switch (stream_type) {
         case GST_STREAM_TYPE_ENCODED:
             switch (codec_type) {
