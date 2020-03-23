@@ -60,7 +60,11 @@ bool MediaPlayer::SetSource(setup_info_t info) {
     return priv_->SetSource(info);
 }
 
-void MediaPlayer::DeviceRemoved(){
+void MediaPlayer::SetPreferredSinkLatencyInMilliSeconds(std::chrono::milliseconds latency_time) {
+    priv_->SetPreferredSinkLatencyInMilliSeconds(latency_time);
+}
+
+void MediaPlayer::DeviceRemoved() {
     priv_->DeviceRemoved();
 }
 
@@ -68,11 +72,11 @@ bool MediaPlayer::SetSource(std::function<void(size_t size)> needDataCb, std::fu
     return priv_->SetSource(needDataCb, seekDataCb, enoughDataCb);
 }
 
-void MediaPlayer::SetDolbyGraph(std::string graph){
+void MediaPlayer::SetDolbyGraph(std::string graph) {
     priv_->SetDolbyGraph(graph);
 }
 
-void MediaPlayer::SetVirtualXGraph(std::string graph){
+void MediaPlayer::SetVirtualXGraph(std::string graph) {
     priv_->SetVirtualXGraph(graph);
 }
 

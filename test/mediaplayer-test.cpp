@@ -152,6 +152,27 @@ TEST_F(MediaPlayerTest, Play) {
     onErrorCalled = false;
 }
 
+TEST_F(MediaPlayerTest, PlayWithSetLatency) {
+    auto player = adk::MediaPlayer::Create("test-app-play-with-set-latency", adk::MediaPlayer::StreamType::VoiceUI);
+
+    auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
+    auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+
+    player->SetOnErrorCb(onError);
+    player->SetOnAsyncDoneCb(onAsyncDone);
+
+    // While Playback
+    EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_SHORT));
+    player->SetPreferredSinkLatencyInMilliSeconds(std::chrono::milliseconds(40));
+    auto res = player->Play();
+    EXPECT_TRUE(res == adk::MediaPlayer::Success || res == adk::MediaPlayer::Async);
+    if (res == adk::MediaPlayer::Async) {
+        EXPECT_TRUE(WaitForObserver());
+        EXPECT_TRUE(onAsyncDoneCalled);
+        onAsyncDoneCalled = false;
+    }
+}
+
 TEST_F(MediaPlayerTest, Pause) {
     auto player = adk::MediaPlayer::Create("test-app-pause");
 

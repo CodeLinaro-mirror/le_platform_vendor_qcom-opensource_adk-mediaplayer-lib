@@ -200,6 +200,17 @@ class MediaPlayer {
      * bytes.
      */
     bool SetSource(std::function<void(size_t size)> needDataCb, std::function<void(uint64_t offset)> seekDataCb = {}, std::function<void(void)> enoughDataCb = {});
+    /** This has to be called from application if it wants to control
+     * the buffering in sink and set the corresponding latency of
+     * the playback stream in milliseconds.
+     *
+     * \note This API has to be called after creation of mediaplayer instance
+     *
+     * \note If multiple setsource is done on same mediaplayer instance the
+     * last set value will be retained
+     *
+     * \note Default value would be 200ms*/
+    void SetPreferredSinkLatencyInMilliSeconds(std::chrono::milliseconds latency_time = std::chrono::milliseconds(200));
     /**Set the live source pipeline to NULL state.
     */
     void DeviceRemoved();

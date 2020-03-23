@@ -346,6 +346,7 @@ class MediaPlayerPrivate {
     bool SetSource(std::function<void(size_t size)> needDataCb,
         std::function<void(uint64_t size)> seekDataCb,
         std::function<void(void)> enoughDataCb);
+    void SetPreferredSinkLatencyInMilliSeconds(std::chrono::milliseconds latency);
     void DeviceRemoved();
     void SetDolbyGraph(std::string graph);
     void SetVirtualXGraph(std::string graph);
