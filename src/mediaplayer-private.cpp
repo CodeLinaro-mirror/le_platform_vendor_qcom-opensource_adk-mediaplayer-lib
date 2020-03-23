@@ -41,6 +41,7 @@
 #define MAX_WAKE_LOCK_COMMAND_STRING 100
 #define WAKELOCK_NO_TIMEOUT 0
 #define WAKELOCK_RELEASE_AFTER_3_SEC 3000000000
+
 GST_DEBUG_CATEGORY(mediaplayerlib_debug);
 #define GST_CAT_DEFAULT mediaplayerlib_debug
 
@@ -975,6 +976,14 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
     }
 }
 
+void MediaPlayerPrivate::SetPreferredSinkLatencyInMilliSeconds(std::chrono::milliseconds latency) {
+    /* Convert milliseconds to microseconds as buffer-time in pulsesink expects it to
+     * be in microseconds */
+    gint64 latency_time = (gint64)(latency.count() * GST_USECOND);
+    if (pulsesink && !compressed_offload_flag && stream_type != MediaPlayer::StreamType::Music) {
+        g_object_set(G_OBJECT(pulsesink), "buffer-time", latency_time, "latency-time", (gint64)10000, NULL);
+    }
+}
 gint MediaPlayerPrivate::GetChannelPositionFromString(gchar *str) {
     int i, position = GST_AUDIO_CHANNEL_POSITION_INVALID;
 
