@@ -777,16 +777,6 @@ void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
         }
         gst_caps_unref(caps);
     }
-    if (priv->channel_count == 1) {
-        // AVS Speech Reponses are MONO, Remap channels for better user
-        // experience
-        if (priv->stream_type != MediaPlayer::StreamType::VoiceUI) {
-            // Set pulseaudio stream with PA_STREAM_NO_REMAP_CHANNELS
-            // Don't remap channels by their name, instead map them
-            // simply by their index
-            g_object_set(priv->pulsesink, "stream-flags", 0x00000010, NULL);
-        }
-    }
     if (gst_pad_link(pad, sinkpad) != GST_PAD_LINK_OK) {
     }
 }
