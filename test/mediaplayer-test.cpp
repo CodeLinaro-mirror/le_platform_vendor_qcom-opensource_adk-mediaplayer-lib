@@ -72,7 +72,11 @@ class MediaPlayerTest : public ::testing::Test {
         OnShuffleStatusChangedCalled = true;
     }
 
-    bool onErrorCalled = false, onAsyncDoneCalled = false, OnShuffleStatusChangedCalled = true, OnLoopModeChangedCalled = true, onEndOfStreamCalled = false, onStateChangedCalled = false, onMetadataChangedCalled = false;
+    void OnBuffering(unsigned int buffering_percent) {
+        onBufferingCalled = true;
+    }
+
+    bool onErrorCalled = false, onAsyncDoneCalled = false, OnShuffleStatusChangedCalled = true, OnLoopModeChangedCalled = true, onEndOfStreamCalled = false, onStateChangedCalled = false, onMetadataChangedCalled = false, onBufferingCalled = false;
     adk::MediaPlayer::State current_state;
 
  protected:
@@ -574,6 +578,105 @@ TEST_F(MediaPlayerTest, BufferLevel) {
     EXPECT_EQ(player->GetBufferLevel(), 10000);
 }
 
+TEST_F(MediaPlayerTest, ReadFilePlay) {
+    auto player = adk::MediaPlayer::Create("test-app-read-file-play");
+
+    auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+    player->SetOnAsyncDoneCb(onAsyncDone);
+
+    auto endOfStream = std::bind(std::mem_fn(&MediaPlayerTest::OnEndOfStream), this);
+    player->SetOnEndOfStreamCb(endOfStream);
+
+    std::ifstream file(LOCAL_MEDIA_MP4_FILE, std::ifstream::in);
+    file.seekg(0, file.end);
+    auto file_size = file.tellg();
+    file.seekg(0);
+
+    EXPECT_TRUE(file.good());
+
+    auto res = player->SetSource(
+        [&](size_t size) {
+            char buf[size];
+            auto pos = file.tellg();
+
+            file.read(buf, size);
+
+            size = pos + (int64_t)size > file_size ? file_size - pos : size;
+            EXPECT_TRUE(player->PushBuffer(buf, size));
+
+            if (file.eof())
+                file.clear();
+        },
+        [&](uint64_t offset) {
+            file.seekg(offset);
+        });
+
+    EXPECT_TRUE(res);
+
+    res = player->Play();
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onAsyncDoneCalled);
+    onAsyncDoneCalled = false;
+
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onEndOfStreamCalled);
+    onEndOfStreamCalled = false;
+
+    file.close();
+}
+
+TEST_F(MediaPlayerTest, ReadFilePlayEnableBuffering) {
+    auto player = adk::MediaPlayer::Create("test-app-read-file-play-enable-buffering",
+        adk::MediaPlayer::StreamType::Music, adk::MediaPlayer::Flags::EnableBuffering);
+
+    auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+    player->SetOnAsyncDoneCb(onAsyncDone);
+
+    auto onBuffering = std::bind(std::mem_fn(&MediaPlayerTest::OnBuffering), this, _1);
+    player->SetBufferingCb(onBuffering);
+
+    auto endOfStream = std::bind(std::mem_fn(&MediaPlayerTest::OnEndOfStream), this);
+    player->SetOnEndOfStreamCb(endOfStream);
+
+    std::ifstream file(LOCAL_MEDIA_MP4_FILE, std::ifstream::in);
+    file.seekg(0, file.end);
+    auto file_size = file.tellg();
+    file.seekg(0);
+
+    EXPECT_TRUE(file.good());
+
+    auto res = player->SetSource(
+        [&](size_t size) {
+            char buf[size];
+            auto pos = file.tellg();
+
+            file.read(buf, size);
+
+            size = pos + (int64_t)size > file_size ? file_size - pos : size;
+            EXPECT_TRUE(player->PushBuffer(buf, size));
+
+            if (file.eof())
+                file.clear();
+        },
+        [&](uint64_t offset) {
+            file.seekg(offset);
+        });
+
+    EXPECT_TRUE(res);
+
+    res = player->Pause();
+
+    EXPECT_TRUE(WaitForObserver());
+    EXPECT_TRUE(onAsyncDoneCalled);
+    onAsyncDoneCalled = false;
+
+    EXPECT_TRUE(onBufferingCalled);
+
+    EXPECT_EQ(adk::MediaPlayer::Success, player->Stop());
+
+    file.close();
+}
+
 TEST_F(MediaPlayerTest, ReadFileSeek) {
     auto player = adk::MediaPlayer::Create("test-app-read-file-seek");
 
@@ -844,6 +947,45 @@ TEST_F(MediaPlayerTest, GetMetadata) {
     EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Channels], "1");
     EXPECT_EQ(metadata[adk::MediaPlayer::Tag::SampleFormat], "S16LE");
     EXPECT_EQ(metadata[adk::MediaPlayer::Tag::SampleRate], "44100");
+}
+
+TEST_F(MediaPlayerTest, MultiSetSourceGetMetadata) {
+    auto player = adk::MediaPlayer::Create("test-app-multi-setsource-get-metadata");
+
+    auto onError = std::bind(std::mem_fn(&MediaPlayerTest::OnError), this, _1, _2, _3);
+    auto onAsyncDone = std::bind(std::mem_fn(&MediaPlayerTest::OnAsyncDone), this);
+    auto onMetadataChanged = std::bind(std::mem_fn(&MediaPlayerTest::OnMetadataChanged), this);
+
+    player->SetOnErrorCb(onError);
+    player->SetOnAsyncDoneCb(onAsyncDone);
+    player->SetOnMetadataChangedCb(onMetadataChanged);
+
+    auto rep = 2;
+    while (rep--) {
+        EXPECT_TRUE(player->SetSource(LOCAL_MEDIA_FILE_LONG));
+
+        auto res = player->Play();
+        if (res == adk::MediaPlayer::Async) {
+            EXPECT_TRUE(WaitForObserver());
+            EXPECT_TRUE(onAsyncDoneCalled);
+            onAsyncDoneCalled = false;
+        }
+
+        EXPECT_TRUE(onMetadataChangedCalled);
+        onMetadataChangedCalled = false;
+
+        std::map<adk::MediaPlayer::Tag, std::string> metadata = player->GetMetadata();
+
+        EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Album], "Dummy-Album");
+        EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Artist], "Dummy-Artist");
+        EXPECT_EQ(metadata[adk::MediaPlayer::Tag::AudioBitrate], "80000");
+        EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Duration], "139319727891");
+        EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Genre], "Rock,Jazz");
+        EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Title], "Dummy-Title");
+        EXPECT_EQ(metadata[adk::MediaPlayer::Tag::Channels], "1");
+        EXPECT_EQ(metadata[adk::MediaPlayer::Tag::SampleFormat], "F32LE");
+        EXPECT_EQ(metadata[adk::MediaPlayer::Tag::SampleRate], "44100");
+    }
 }
 
 TEST_F(MediaPlayerTest, CoverArt) {

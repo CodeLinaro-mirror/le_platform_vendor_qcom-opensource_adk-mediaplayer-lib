@@ -35,6 +35,8 @@
 #include <gst/gst.h>
 
 #include <glib-unix.h>
+#include <stdint.h>
+#include <dolby_dap.h>
 
 #ifdef BASEMACHINE_qcs40x
 #include <systemdq/sd-bus.h>
@@ -54,9 +56,13 @@
 #include <mutex>
 #include <sstream>
 #include <thread>
+#include <unordered_map>
+#include <functional>
 
 #include <adk/config/config.h>
 #include <adk/mediaplayer.h>
+
+#include "mediaplayer-strings.h"
 
 #define PA_MAX_CHANNEL_POSITION 25
 
@@ -149,10 +155,6 @@ static const struct {
     {"front-right-wide", GST_AUDIO_CHANNEL_POSITION_WIDE_RIGHT},
     {"surround-left", GST_AUDIO_CHANNEL_POSITION_SURROUND_LEFT},
     {"surround-right", GST_AUDIO_CHANNEL_POSITION_SURROUND_RIGHT}};
-typedef struct DecodeBinDelayParams_t {
-    gint sample_rate_;
-    gint channels_;
-} DecodeBinDelayParams;
 
 #define MAXRATE 384000
 #define GST_DEVICE_NAMELEN (2048)
@@ -170,11 +172,98 @@ typedef struct DecodeBinDelayParams_t {
 #define GST_DTS_TBHDX_SMALL_SPKR_MASK 7
 #define GST_DOLBY_VIRT_REAR_SURR_ANGLE 0
 
+#define AROUND_PAR_EFFECT_STRENGTH_SPATIAL_RECOMMENDED 50
+
 namespace adk {
 
 class MediaPlayerPrivate {
  private:
     /* Live and non-live source common elements */
+    enum class GstElemPropType {
+        kDirect,
+        kPointer
+    };
+
+    enum class Types {
+        kUnknown,
+        kUint8,
+        kInt32,
+        kUint32,
+        kInt64,
+        kUint64,
+        kBool,
+        kStr,
+        kDouble,
+        kVoidptr,
+    };
+
+    // structs to create hash functions for delay tables
+    struct DecodeBinDelayParams {
+        uint32_t sampling_rate;
+        uint8_t channels;
+        std::string bit_depth;
+    };
+
+    struct DecodeBinDelayHash {
+        std::size_t operator() (DecodeBinDelayParams const& params) const noexcept {
+            std::size_t h1 = std::hash<uint32_t>{}(params.sampling_rate);
+            std::size_t h2 = std::hash<uint8_t>{}(params.channels);
+            std::size_t h3 = std::hash<std::string>{}(params.bit_depth);
+            return ((h1 ^ (h2 << 1)) >> 1) ^ (h3 << 1);
+        }
+    };
+
+    struct DecodeBinDelayParamsEqual {
+        bool operator()(const DecodeBinDelayParams& lhs, const DecodeBinDelayParams& rhs) const {
+            // TODO: Match bitdepth as well when the right values are available
+            return (lhs.sampling_rate == rhs.sampling_rate && lhs.channels == rhs.channels);
+        }
+    };
+
+    struct PPBinDelayParams {
+        uint32_t sampling_rate;
+        uint8_t channels;
+    };
+
+    struct PPBinDelayHash {
+        std::size_t operator() (PPBinDelayParams const& params) const noexcept {
+            std::size_t h1 = std::hash<uint32_t>{}(params.sampling_rate);
+            std::size_t h2 = std::hash<uint8_t>{}(params.channels);
+            return (h1 ^ (h2 << 1));
+        }
+    };
+
+    struct PPBinDelayParamsEqual {
+        bool operator()(const PPBinDelayParams& lhs, const PPBinDelayParams& rhs) const {
+            return (lhs.sampling_rate == rhs.sampling_rate && lhs.channels == rhs.channels);
+        }
+    };
+
+    struct DelayFields {
+        uint64_t src_delay = 10;
+        uint64_t gst_pipeline_delay = src_delay;
+        uint64_t pp_bin_delay = 0;
+        uint64_t decode_bin_delay = 0;
+        uint64_t sink_delay = 10;
+        uint64_t pa_delay = 0;
+        // TODO: Add different defaults for different types of elements
+        const uint64_t kDecDelayDefault = 20;
+        const uint64_t kPluginDelayDefault = 5;
+    };
+
+    // map {DbusPropName: Property_type(Basic or Structure), ElementPropertyName, ElementPropertyType, FunctionPointer(in case of struct prop)}
+    typedef std::unordered_map<std::string, std::tuple<GstElemPropType, std::string, Types, std::function<void(void*)>>> PPTable;
+    std::unordered_map<std::string, PPTable> pp_prop_match;
+
+    // Delay Table with custom hash
+    typedef std::unordered_map<DecodeBinDelayParams, uint64_t, DecodeBinDelayHash, DecodeBinDelayParamsEqual> DecoderDelayTable;
+    typedef std::unordered_map<PPBinDelayParams, uint64_t, PPBinDelayHash, PPBinDelayParamsEqual> PPDelayTable;
+
+    // Delay Variables
+    DelayFields delay_fields;
+    std::unordered_map<std::string, DecoderDelayTable> decode_bin_delay_map;
+    std::unordered_map<std::string, PPDelayTable> pp_bin_delay_map;
+
     GstPipeline *pipeline = NULL;
     GstElement *bin = NULL;
     GstCaps *caps_ = NULL;
@@ -212,6 +301,21 @@ class MediaPlayerPrivate {
     GstElement *mcdyn = NULL;
     GstElement *identity_sink = NULL;  // need to remove unused
     GstElement *identity_src = NULL;   // need to remove unused
+    GstElement *wavenc = NULL;
+#ifdef BASEMACHINE_qcs40x
+    GstPad *melod_bin_src_pad = NULL;
+    GstPad *melod_bin_sink_pad = NULL;
+    GstElement *melod_postproc_bin = NULL;
+    GstElement *melod_current = NULL; // last linked element in melod bin
+    GstElement *melod_bassmanagement = NULL;
+    GstElement *melod_matrix = NULL;
+    GstElement *melod_around = NULL;
+    GstElement *melod_drc = NULL;
+    GstElement *melod_audioconvert_drc = NULL;
+    GstElement *melod_audioconvert_matrix = NULL;
+    GstElement *melod_audioconvert_around = NULL;
+    GstElement *melod_audioconvert_bm = NULL;
+#endif
 
     bool disable_ddp_force_timeslice_decoding = false;
     gst_codec_type_t cur_codec_type;
@@ -248,11 +352,15 @@ class MediaPlayerPrivate {
     bool is_wake_lock_ = false;
     bool is_live_src_ = false;
 
+    // Gst Elements
     std::thread thread;
     std::mutex mutex;
     std::condition_variable cond;
     volatile bool thread_running = false;
     std::unique_lock<std::mutex> lock;
+
+    // mutex to hold dbus process
+    std::mutex dbus_mutex;
 
     GMainLoop *main_loop;
     GMainContext *thread_main_context;
@@ -261,6 +369,10 @@ class MediaPlayerPrivate {
 #ifdef BASEMACHINE_qcs40x
     sd_bus_slot *slot = NULL, *player_slot = NULL, *vm_match_slot = NULL;
     sd_bus *d_bus = NULL;
+    // map to match the effects uuid with element names <uuid, element_name>;
+    std::unordered_map<std::string, std::string> effects_uuid_map;
+    using GetAllFunction = int (*)(sd_bus_message*, void*, sd_bus_error*);
+    std::unordered_map<std::string, std::tuple<std::string, std::string, GetAllFunction>> pp_elem_dbus_params_map;
 #endif
 
 #ifdef BASEMACHINE_IPQx
@@ -288,7 +400,18 @@ class MediaPlayerPrivate {
     double rate_ = 1.0;
     double min_rate_ = 1.0;
     double max_rate_ = 1.0;
-    int channel_count = 1;
+    int sample_rate_ = 0;
+    int channel_count_ = 1;
+    guint64 channel_mask_ = 0;
+
+#ifdef BASEMACHINE_qcs40x
+    int hw_channel_count_ = 0;
+    int hw_height_channels_ = 0;
+    int melod_flag = 0;
+    std::unique_ptr<adk::config::Config> audiomanager_config_;
+    // max channels supported by bass management is 12
+    std::vector<uint16_t> channel_position_;
+#endif
 
     std::function<void(MediaPlayer::ErrorType error_type, std::string error_msg,
         std::string debug_msg)>
@@ -311,9 +434,12 @@ class MediaPlayerPrivate {
     std::function<void(void)> onPause;
     std::function<void(void)> onStop;
     std::function<void(double)> onRateChangeRequest;
+    std::function<void(uint64_t)> onTotalPipelineDelayChange;
 
     void WakeLockToggle(bool lock, std::string lock_name, int delay_ms);
-
+#ifdef BASEMACHINE_qcs40x
+    void CreateMelodPostprocBin();
+#endif
     void CreateVirtualxPostprocBin();
     void CreateDolbyPostprocBin();
     void CreateDecoderBin();
@@ -324,11 +450,9 @@ class MediaPlayerPrivate {
     static gint SetPsrcOriginalBuffer(gpointer user_data);
     static gint SetPsrcBufferMat(gpointer user_data);
     static gboolean IsNonDolbyCodec(gst_codec_type_t codec_type);
-    void UpdateDelayOnDecoderBinChange(std::vector<std::string> decoder_bin_elements, DecodeBinDelayParams params);
     void StreamTypeChanged(gst_stream_type_t new_stream_type,
         gst_codec_type_t codec_type, MediaPlayerPrivate *priv);
-    char *StreamTypeToString(gst_stream_type_t stream_type, gst_codec_type_t codec_type);
-    void InitPPElementWithSystemValue(std::string elem_name);
+    char * StreamTypeToString(gst_stream_type_t stream_type, gst_codec_type_t codec_type);
     guint64 GetChannelMaskFromChannelMap(guint8 channels, std::vector<std::string> channel_map);
     gint GetChannelPositionFromString(gchar *str);
 
@@ -407,8 +531,8 @@ class MediaPlayerPrivate {
     void SetPlayCb(std::function<void(void)> onPlayCb);
     void SetPauseCb(std::function<void(void)> onPauseCb);
     void SetStopCb(std::function<void(void)> onStopCb);
-    void SetOnRateChangeRequestCallback(
-        std::function<void(double)> onRateChangeRequestCb);
+    void SetOnRateChangeRequestCallback(std::function<void(double)> onRateChangeRequestCb);
+    void SetOnTotalPipelineDelayChangeCb(std::function<void(uint64_t)> onPipelineDelayChangeCb);
 
     void SystemWakeLockToggle(bool lock);
     MediaPlayer::State StateToEnum(GstState state);
@@ -456,18 +580,134 @@ class MediaPlayerPrivate {
     bool StopCb();
     void SetHigherSampleRate(bool flag);
 
+    void InitPPPropMatchTables();
+    PPTable GetPPPropMatchTable(std::string elem_name);
+    void UpdatePPElementStatus(std::string elem_name, bool status) {
+        g_print("PP Element update: %s %d\n", elem_name.c_str(), (status ? 1 : 0));
+    }
+
+    template<typename T>
+    void UpdateGstElemPropertyInt(std::string elem_name, std::string dbus_prop_name, T value) {
+        GstElement* elem = gst_bin_get_by_name(GST_BIN(pipeline), elem_name.c_str());
+        PPTable pp_table = GetPPPropMatchTable(elem_name);
+        // TODO: Check if the element is active in the pipeline
+        if (!elem) {
+            g_printerr("element is null, returning\n");
+            return;
+        }
+        if (pp_table.find(dbus_prop_name) != pp_table.end()) {
+            auto val = pp_table[dbus_prop_name];
+            switch (std::get<0>(val)) {
+                case GstElemPropType::kDirect:
+                    SetElemPropertyInt(elem, std::get<1>(val), std::get<2>(val), value);
+                    break;
+                case GstElemPropType::kPointer:
+                    std::get<3>(val)(&value);
+                    break;
+            }
+        }
+    }
+
+    template<typename T>
+    void SetElemPropertyInt(GstElement* elem, std::string prop_name, Types prop_type, T value) {
+        switch (prop_type) {
+            case Types::kInt32:
+                g_object_set(G_OBJECT(elem), prop_name.c_str(), static_cast<int32_t>(value), NULL);
+                break;
+            case Types::kUint32:
+                g_object_set(G_OBJECT(elem), prop_name.c_str(), static_cast<uint32_t>(value), NULL);
+                break;
+            case Types::kInt64:
+                g_object_set(G_OBJECT(elem), prop_name.c_str(), static_cast<int64_t>(value), NULL);
+                break;
+            case Types::kUint64:
+                g_object_set(G_OBJECT(elem), prop_name.c_str(), static_cast<uint64_t>(value), NULL);
+                break;
+            case Types::kBool:
+                g_object_set(G_OBJECT(elem), prop_name.c_str(), static_cast<bool>(value), NULL);
+                break;
+            case Types::kDouble:
+                g_object_set(G_OBJECT(elem), prop_name.c_str(), static_cast<double>(value), NULL);
+                break;
+            case Types::kUint8:
+                g_object_set(G_OBJECT(elem), prop_name.c_str(), static_cast<uint8_t>(value), NULL);
+            default:
+                break;
+        }
+    }
+
+    void UpdateGstElemPropertyChar(std::string elem_name, std::string dbus_prop_name, char *value);
+    void UpdateGstElemPropertyStr(std::string elem_name, std::string dbus_prop_name, std::string value);
+
+    // Callback functions for handling Dap pointer properties
+    void UpdateDapEnableStatus(void* value);
+    void VirtualizerFrontSpeakerAngle(void* value);
+    void VirtualizerSurroundSpeakerAngle(void* value);
+    void VirtualizerRearSurroundSpeakerAngle(void* value);
+    void VirtualizerHeightSpeakerAngle(void* value);
+    void VirtualizerRearHeightSpeakerAngle(void* value);
+    void IntelligentEqEnable(void* value);
+    void IntelligentEqAmount(void* value);
+    void VolumeLevelerAmount(void* value);
+    void VolumeLevelerInTarget(void* value);
+    void VolumeLevelerOutTarget(void* value);
+    void DialogEnhancerEnable(void* value);
+    void DialogEnhancerAmount(void* value);
+    void DialogEnhancerDuckingAmt(void* value);
+    void MiDialogEnhancerEn(void* value);
+    void MiVolLevelerEn(void* value);
+    void MiIeqEn(void* value);
+    void MiSurroundBoostEn(void* value);
+    void BassEnhancerEnable(void* value);
+    void BassEnhancerBoostSet(void* value);
+    void BassEnhancerCutoffFreq(void* value);
+    void BassEnhancerWidthSet(void* value);
+    void RegulatorEnable(void* value);
+    void RegulatorSpeakerDistEnable(void* value);
+    void RegulatorRelaxationAmount(void* value);
+    void RegulatorTimbrePreservation(void* value);
+
+    // Delay Calculation functions
+    void InitDelayTables();
+    void UpdateDelayOnDecoderBinChange(std::vector<std::string> decode_bin_formats, DecodeBinDelayParams params);
+    void UpdateDelayOnPPBinChange(std::vector<std::string> pp_bin_elements, PPBinDelayParams params);
+
+    // Returns only the Gstreamer pipeline delay
+    uint64_t GetGSTPipelineDelay();
+    // Returns the total delay of gst pipeline and pulse sink
+    uint64_t GetTotalDelay();
+
     // SD Bus method handlers.
 #ifdef BASEMACHINE_qcs40x
-    static gboolean ProcessDBusRequest(
-        gint fd, GIOCondition cond, gpointer user_data);
-    static int InitMuteCb(
-        sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
-    static int InitVolumeCb(
-        sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
-    static int PropertiesChangedCb(
-        sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *err);
-    static int MethodHandlerCb(
-        sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    static gboolean ProcessDBusRequest(gint fd, GIOCondition cond, gpointer user_data);
+    static int InitMuteCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    static int InitVolumeCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    static int PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *err);
+    static int MethodHandlerCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    int HandlePropertyUpdateOnGstElement(std::string elem_name, sd_bus_message *m);
+    int HandleEffectsPropertyUpdate(sd_bus_message *m);
+    std::unordered_map<std::string, bool> ParseSupportedEffects(sd_bus_message *m);
+    std::vector<std::string> GetEnabledPPElementsList();
+    void InitPPElementWithSystemValue(std::string elem_name);
+    static int DapGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    static int SoundxGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    static int McdynamicsGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+
+    static int MelodGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    void EmptyMelodBin();
+    void MelodInit();
+    void MelodLink();
+    uint16_t StrToCHID(std::string channel_str);
+    uint16_t StrToCHIDAround(std::string channel_str);
+    uint16_t StrToCHIDMatrix(std::string channel_str);
+    GstAudioChannelPosition StrToGSTPosition(std::string channel_str);
+    uint16_t PositionToCHIDMatrix(GstAudioChannelPosition position);
+    uint16_t PositionToCHIDAround(GstAudioChannelPosition position);
+    void BMHelper(std::string key, void* value_p);
+    void DRCHelper(std::string key, void* value_p);
+    void MatrixHelper(std::string key, void* value_p);
+    void AroundHelper(std::string key, void* value_p);
+
 #endif
 
     // GDBUS method handlers.

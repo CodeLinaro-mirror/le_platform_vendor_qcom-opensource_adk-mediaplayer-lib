@@ -326,6 +326,11 @@ class MediaPlayer {
     /** Sets the desired volume to player between 0 to 1 */
     bool SetVolume(double value);
 
+    /**
+     * Gets the pipeline delay
+     */
+    uint64_t GetPipelineDelay();
+
     /** Sets the callback to be called when an error occurs. */
     void SetOnErrorCb(std::function<void(ErrorType error_type, std::string error_msg, std::string debug_msg)> onErrorCb);
     /** Sets the callback to be called when the end of the current stream is reached.
@@ -384,6 +389,12 @@ class MediaPlayer {
      * Suitable SetRate method needs to be called by the player application based on the
      * player configuration and capability*/
     void SetOnRateChangeRequestCallback(std::function<void(double)> onRateChangeRequestCb);
+
+    /** Sets the callback to be called which gives total delay induced from source to sink
+     * audio path as it is registered. This may occur when source sample specification or sink
+     * sink latency changes
+     */
+    void SetOnPipelineDelayChangeCb(std::function<void(uint64_t)> onPipelineDelayChangeCb);
 
  private:
     MediaPlayer();

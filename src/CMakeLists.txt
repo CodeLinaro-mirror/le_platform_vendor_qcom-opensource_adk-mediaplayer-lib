@@ -19,7 +19,7 @@ else()
 endif()
 add_definitions(-DCONFIG_FILENAME="${CONFIG_MEDIAPLAYER_DB}")
 
-set(COMMON_SOURCES mediaplayer-private.cpp mediaplayer.cpp)
+set(COMMON_SOURCES mediaplayer-private.cpp mediaplayer.cpp mediaplayer-private-init-utils.cpp)
 include_directories(${CMAKE_SOURCE_DIR}/include)
 
 if("${BASEMACHINE}" MATCHES "qcs40x")
