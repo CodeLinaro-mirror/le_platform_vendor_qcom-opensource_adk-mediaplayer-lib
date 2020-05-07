@@ -359,6 +359,10 @@ class MediaPlayerPrivate {
     volatile bool thread_running = false;
     std::unique_lock<std::mutex> lock;
 
+    std::mutex idle_source_mutex;
+    int64_t seek_value;
+    std::vector<std::string> prop_list;
+
     // mutex to hold dbus process
     std::mutex dbus_mutex;
 
@@ -542,6 +546,8 @@ class MediaPlayerPrivate {
     void ControlOnlyStateChanged(MediaPlayer::State state);
     static gboolean BusCallback(GstBus *bus, GstMessage *msg, gpointer data);
     static gboolean MainloopIsRunning(MediaPlayerPrivate *priv);
+    static gboolean EmitSeekedSignalDelayed(MediaPlayerPrivate *priv);
+    static gboolean EmitPropertyChangeSignalDelayed(MediaPlayerPrivate *priv);
     static void PadAdded(GstElement *dec, GstPad *pad, gpointer data);
     int DBusInit();
     void MPRISInit();

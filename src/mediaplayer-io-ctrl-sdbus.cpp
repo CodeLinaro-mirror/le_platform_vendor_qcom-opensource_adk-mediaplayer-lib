@@ -2077,18 +2077,45 @@ gboolean MediaPlayerPrivate::ProcessDBusRequest(gint fd G_GNUC_UNUSED, GIOCondit
     return TRUE;
 }
 
-void MediaPlayerPrivate::EmitSeekedSignal(int64_t value) {
-    if (d_bus && player_slot) {
-        sd_bus_emit_signal(d_bus, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player",
-            "Seeked", "x", value);
+gboolean MediaPlayerPrivate::EmitSeekedSignalDelayed(MediaPlayerPrivate *priv) {
+    std::lock_guard<std::mutex> lock(priv->idle_source_mutex);
+    if (priv->d_bus && priv->player_slot) {
+        sd_bus_emit_signal(priv->d_bus, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player",
+            "Seeked", "x", priv->seek_value);
     }
+
+    return FALSE;
+}
+
+gboolean MediaPlayerPrivate::EmitPropertyChangeSignalDelayed(MediaPlayerPrivate *priv) {
+    std::lock_guard<std::mutex> lock(priv->idle_source_mutex);
+    if (priv->d_bus && priv->player_slot) {
+        for(auto prop : priv->prop_list) {
+            sd_bus_emit_properties_changed(priv->d_bus, "/org/mpris/MediaPlayer2",
+                "org.mpris.MediaPlayer2.Player", prop.c_str(), NULL);
+        }
+        priv->prop_list.clear();
+    }
+
+    return FALSE;
+}
+
+void MediaPlayerPrivate::EmitSeekedSignal(int64_t value) {
+    std::lock_guard<std::mutex> lock(idle_source_mutex);
+    seek_value = value;
+    auto *idle_source = g_idle_source_new();
+    g_source_set_callback(idle_source, (GSourceFunc)MediaPlayerPrivate::EmitSeekedSignalDelayed, this, NULL);
+    g_source_attach(idle_source, thread_main_context);
+    g_source_unref(idle_source);
 }
 
 void MediaPlayerPrivate::EmitPropertyChangeSignal(std::string property) {
-    if (d_bus && player_slot) {
-        sd_bus_emit_properties_changed(d_bus, "/org/mpris/MediaPlayer2",
-            "org.mpris.MediaPlayer2.Player", property.c_str(), NULL);
-    }
+    std::lock_guard<std::mutex> lock(idle_source_mutex);
+    prop_list.push_back(property);
+    auto *idle_source = g_idle_source_new();
+    g_source_set_callback(idle_source, (GSourceFunc)MediaPlayerPrivate::EmitPropertyChangeSignalDelayed, this, NULL);
+    g_source_attach(idle_source, thread_main_context);
+    g_source_unref(idle_source);
 }
 
 int MediaPlayerPrivate::InitMuteCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
