@@ -243,7 +243,7 @@ void MediaPlayerPrivate::InitDelayTables() {
         {{48000, 2, ""}, 5},
         {{44100, 2, ""}, 5}
     };
-    decode_bin_delay_map = {
+    decode_bin_delay_map_ = {
         {std::string(adk::mediaplayerlib::kDsd), dsd_delay_table},
         {std::string(adk::mediaplayerlib::kDdp), ddp_delay_table},
         {std::string(adk::mediaplayerlib::kMat), mat_delay_table},
@@ -269,7 +269,7 @@ void MediaPlayerPrivate::InitDelayTables() {
     PPDelayTable oar_delay_table = {
         {{48000, 8}, 6}
     };
-    pp_bin_delay_map = {
+    pp_bin_delay_map_ = {
 #ifdef BASEMACHINE_qcs40x
         {std::string(adk::mediaplayerlib::kMelodBin), melod_delay_table},
 #endif

@@ -880,7 +880,7 @@ void MediaPlayerPrivate::MPRISInit() {
                 &slot,
                 "/org/mpris/MediaPlayer2",  // object path
                 "org.mpris.MediaPlayer2",   // interface name
-                (stream_type == MediaPlayer::StreamType::ControlOnly) ? control_only_root_mediaplayer_vtable : root_mediaplayer_vtable,
+                (stream_type_ == MediaPlayer::StreamType::ControlOnly) ? control_only_root_mediaplayer_vtable : root_mediaplayer_vtable,
                 NULL);
 
             if (res < 0) {
@@ -891,7 +891,7 @@ void MediaPlayerPrivate::MPRISInit() {
                 &player_slot,
                 "/org/mpris/MediaPlayer2",        // object path
                 "org.mpris.MediaPlayer2.Player",  // interface name
-                (stream_type == MediaPlayer::StreamType::ControlOnly) ? control_only_mediaplayer_vtable : mediaplayer_vtable,
+                (stream_type_ == MediaPlayer::StreamType::ControlOnly) ? control_only_mediaplayer_vtable : mediaplayer_vtable,
                 this);
 
             if (res < 0) {
@@ -957,10 +957,10 @@ int MediaPlayerPrivate::PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, voi
                         if (r < 0)
                             break;
 
-                        priv->mute_state = value ? true : false;
+                        priv->mute_state_ = value ? true : false;
 
                         if (priv->onMuteUpdated)
-                            priv->onMuteUpdated(priv->mute_state);
+                            priv->onMuteUpdated(priv->mute_state_);
 
                         r = sd_bus_message_exit_container(m);
                     }
@@ -978,10 +978,10 @@ int MediaPlayerPrivate::PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, voi
                         if (r < 0)
                             break;
 
-                        priv->volume = value;
+                        priv->volume_ = value;
 
                         if (priv->onVolumeUpdated)
-                            priv->onVolumeUpdated(priv->volume);
+                            priv->onVolumeUpdated(priv->volume_);
 
                         r = sd_bus_message_exit_container(m);
                     }
@@ -1047,7 +1047,7 @@ int MediaPlayerPrivate::PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, voi
 }
 
 void MediaPlayerPrivate::BMHelper(std::string key, void *value_p) {
-    if (!melod_bassmanagement || key.empty() || !value_p) {
+    if (!melod_bassmanagement_ || key.empty() || !value_p) {
         g_printerr(
             "%s :: Line %d, melod_bassmanagement is null \n"
             "or key is null \n or value is null\n",
@@ -1061,11 +1061,11 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p) {
         payload.enable = *static_cast<uint16_t *>(value_p);
         GST_CAT_DEBUG(GST_CAT_DEFAULT,"value %d \n", payload.enable);
         g_object_set(
-            G_OBJECT(melod_bassmanagement), "enable", &payload, NULL);
+            G_OBJECT(melod_bassmanagement_), "enable", &payload, NULL);
     } else if (key.compare("sub_woofer_out") == 0) {
         bmgt_par_auto_setup_t *payload_ptr = NULL;
         g_object_get(
-            G_OBJECT(melod_bassmanagement), "auto-setup", &payload_ptr, NULL);
+            G_OBJECT(melod_bassmanagement_), "auto-setup", &payload_ptr, NULL);
         if (payload_ptr != NULL) {
             if (*static_cast<bool *>(value_p)) {
                 payload_ptr->bass_lfe_output =
@@ -1074,7 +1074,7 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p) {
                 payload_ptr->bass_lfe_output = BMGT_BASS_AND_LFE_TO_LARGE;
             }
             GST_CAT_DEBUG(GST_CAT_DEFAULT,"value %d \n", payload_ptr->bass_lfe_output);
-            g_object_set(G_OBJECT(melod_bassmanagement), "auto-setup",
+            g_object_set(G_OBJECT(melod_bassmanagement_), "auto-setup",
                 payload_ptr, NULL);
             g_free(payload_ptr);
         }
@@ -1082,9 +1082,9 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p) {
         bmgt_par_ch_spkr_map_t *spkr_map = NULL;
         bmgt_config_t *config = NULL;
         g_object_get(
-            G_OBJECT(melod_bassmanagement), "bmgt-config", &config, NULL);
+            G_OBJECT(melod_bassmanagement_), "bmgt-config", &config, NULL);
         g_object_get(
-            G_OBJECT(melod_bassmanagement), "ch-spkr-map", &spkr_map, NULL);
+            G_OBJECT(melod_bassmanagement_), "ch-spkr-map", &spkr_map, NULL);
         if (!config || !spkr_map) {
             g_printerr("Line: %d :: %s, config or spkr_map is null \n", __LINE__, __func__);
             return;
@@ -1108,7 +1108,7 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p) {
                         g_printerr("wrong input\n");
                         break;
                     }
-                    g_object_set(G_OBJECT(melod_bassmanagement), "ch-spkr-map", spkr_map, NULL);
+                    g_object_set(G_OBJECT(melod_bassmanagement_), "ch-spkr-map", spkr_map, NULL);
                 }
             }
         } else if (key.compare("surr_spk_right") == 0) {
@@ -1130,7 +1130,7 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p) {
                         g_printerr("wrong input\n");
                         break;
                     }
-                    g_object_set(G_OBJECT(melod_bassmanagement), "ch-spkr-map", spkr_map, NULL);
+                    g_object_set(G_OBJECT(melod_bassmanagement_), "ch-spkr-map", spkr_map, NULL);
                 }
             }
         } else if (key.compare("surr_h_left") == 0) {
@@ -1144,7 +1144,7 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p) {
                         spkr_map->ch_spkr[i].id = BMGT_CHID_NONE;
                         spkr_map->ch_spkr[i].size = BMGT_SIZE_DEFAULT;
                     }
-                    g_object_set(G_OBJECT(melod_bassmanagement), "ch-spkr-map", spkr_map, NULL);
+                    g_object_set(G_OBJECT(melod_bassmanagement_), "ch-spkr-map", spkr_map, NULL);
                 }
             }
         } else if (key.compare("surr_h_right") == 0) {
@@ -1159,7 +1159,7 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p) {
                         spkr_map->ch_spkr[i].id = BMGT_CHID_NONE;
                         spkr_map->ch_spkr[i].size = BMGT_SIZE_DEFAULT;
                     }
-                    g_object_set(G_OBJECT(melod_bassmanagement), "ch-spkr-map", spkr_map, NULL);
+                    g_object_set(G_OBJECT(melod_bassmanagement_), "ch-spkr-map", spkr_map, NULL);
                 }
             }
         }
@@ -1168,12 +1168,12 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p) {
     } else if (key.compare("freq") == 0) {
         bmgt_par_auto_setup_t *payload_ptr = NULL;
         g_object_get(
-            G_OBJECT(melod_bassmanagement), "auto-setup", &payload_ptr, NULL);
+            G_OBJECT(melod_bassmanagement_), "auto-setup", &payload_ptr, NULL);
         if (payload_ptr) {
             payload_ptr->stage1_freq = *static_cast<uint16_t *>(value_p);
             GST_CAT_DEBUG(GST_CAT_DEFAULT,"value %d \n", payload_ptr->stage1_freq);
             g_object_set(
-                G_OBJECT(melod_bassmanagement), "auto-setup", payload_ptr, NULL);
+                G_OBJECT(melod_bassmanagement_), "auto-setup", payload_ptr, NULL);
             g_free(payload_ptr);
         }
     } else {
@@ -1182,7 +1182,7 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p) {
 }
 
 void MediaPlayerPrivate::DRCHelper(std::string key, void *value_p) {
-    if (!melod_drc || key.empty() || !value_p) {
+    if (!melod_drc_ || key.empty() || !value_p) {
         g_printerr(
             "%s :: Line %d, melod_drc is null \n"
             "or key is null \n or value is null\n",
@@ -1195,11 +1195,11 @@ void MediaPlayerPrivate::DRCHelper(std::string key, void *value_p) {
         payload.enable = *static_cast<uint16_t *>(value_p);
         GST_CAT_DEBUG(GST_CAT_DEFAULT,"value %d \n", payload.enable);
         g_object_set(
-            G_OBJECT(melod_drc), "enable", &payload, NULL);
+            G_OBJECT(melod_drc_), "enable", &payload, NULL);
     } else if (key.compare("mode") == 0) {
         mbdrc_par_mode_t *payload_ptr = NULL;
         g_object_get(
-            G_OBJECT(melod_drc), "mode", &payload_ptr, NULL);
+            G_OBJECT(melod_drc_), "mode", &payload_ptr, NULL);
         if (payload_ptr != NULL) {
             char *value = static_cast<char *>(value_p);
             if (strcmp(value, "off") == 0) {
@@ -1215,17 +1215,17 @@ void MediaPlayerPrivate::DRCHelper(std::string key, void *value_p) {
             }
 
             GST_CAT_DEBUG(GST_CAT_DEFAULT,"value_str %s value %d \n", value, payload_ptr->drc_mode);
-            g_object_set(G_OBJECT(melod_drc), "mode", payload_ptr, NULL);
+            g_object_set(G_OBJECT(melod_drc_), "mode", payload_ptr, NULL);
             g_free(payload_ptr);
         }
     } else if (key.compare("ref_level") == 0) {
         mbdrc_par_mode_t *payload_ptr = NULL;
         g_object_get(
-            G_OBJECT(melod_drc), "mode", &payload_ptr, NULL);
+            G_OBJECT(melod_drc_), "mode", &payload_ptr, NULL);
         if (payload_ptr != NULL) {
             payload_ptr->refLevel = *static_cast<int16_t *>(value_p);
             GST_CAT_DEBUG(GST_CAT_DEFAULT,"value %d \n", payload_ptr->refLevel);
-            g_object_set(G_OBJECT(melod_drc), "mode", payload_ptr, NULL);
+            g_object_set(G_OBJECT(melod_drc_), "mode", payload_ptr, NULL);
             g_free(payload_ptr);
         }
     } else {
@@ -1234,7 +1234,7 @@ void MediaPlayerPrivate::DRCHelper(std::string key, void *value_p) {
 }
 
 void MediaPlayerPrivate::MatrixHelper(std::string key, void *value_p) {
-    if (!melod_matrix || key.empty() || !value_p) {
+    if (!melod_matrix_ || key.empty() || !value_p) {
         g_printerr(
             "%s :: Line %d, melod_matrix is null \n"
             "or key is null \n or value is null\n",
@@ -1247,11 +1247,11 @@ void MediaPlayerPrivate::MatrixHelper(std::string key, void *value_p) {
         payload.enable = *static_cast<uint16_t *>(value_p);
         GST_CAT_DEBUG(GST_CAT_DEFAULT,"value %d \n", payload.enable);
         g_object_set(
-            G_OBJECT(melod_matrix), "enable", &payload, NULL);
+            G_OBJECT(melod_matrix_), "enable", &payload, NULL);
     } else if (key.compare("mode") == 0) {
         matrix_par_ctrl_config_t *payload_ptr = NULL;
         g_object_get(
-            G_OBJECT(melod_matrix), "ctrl-config", &payload_ptr, NULL);
+            G_OBJECT(melod_matrix_), "ctrl-config", &payload_ptr, NULL);
         if (payload_ptr != NULL) {
             char *value = static_cast<char *>(value_p);
             GST_CAT_DEBUG(GST_CAT_DEFAULT,"value = %s\n", value);
@@ -1265,7 +1265,7 @@ void MediaPlayerPrivate::MatrixHelper(std::string key, void *value_p) {
                 return;
             }
             GST_CAT_DEBUG(GST_CAT_DEFAULT,"value %d \n", payload_ptr->decoder_mode);
-            g_object_set(G_OBJECT(melod_matrix), "ctrl-config", payload_ptr, NULL);
+            g_object_set(G_OBJECT(melod_matrix_), "ctrl-config", payload_ptr, NULL);
             g_free(payload_ptr);
         }
     } else {
@@ -1274,7 +1274,7 @@ void MediaPlayerPrivate::MatrixHelper(std::string key, void *value_p) {
 }
 
 void MediaPlayerPrivate::AroundHelper(std::string key, void *value_p) {
-    if (!melod_around || key.empty() || !value_p) {
+    if (!melod_around_ || key.empty() || !value_p) {
         g_printerr(
             "%s :: Line %d, melod_around is null \n"
             "or key is null \n or value is null\n",
@@ -1286,22 +1286,22 @@ void MediaPlayerPrivate::AroundHelper(std::string key, void *value_p) {
         around_par_state_t payload;
         payload.enable = *static_cast<uint16_t *>(value_p);
         GST_CAT_DEBUG(GST_CAT_DEFAULT,"value %d \n", payload.enable);
-        g_object_set(G_OBJECT(melod_around), "enable", &payload, NULL);
+        g_object_set(G_OBJECT(melod_around_), "enable", &payload, NULL);
     } else if (key.compare("effect") == 0) {
         around_par_effect_t *payload_ptr = NULL;
         g_object_get(
-            G_OBJECT(melod_around), "effect-strength", &payload_ptr, NULL);
+            G_OBJECT(melod_around_), "effect-strength", &payload_ptr, NULL);
         if (payload_ptr != NULL) {
             uint16_t *value = static_cast<uint16_t *>(value_p);
             payload_ptr->strength_surround = *value;
             payload_ptr->strength_spatial = AROUND_PAR_EFFECT_STRENGTH_SPATIAL_RECOMMENDED;
             GST_CAT_DEBUG(GST_CAT_DEFAULT,"value %d \n", payload_ptr->strength_surround);
-            g_object_set(G_OBJECT(melod_around), "effect-strength", payload_ptr, NULL);
+            g_object_set(G_OBJECT(melod_around_), "effect-strength", payload_ptr, NULL);
             g_free(payload_ptr);
         }
     } else if (key.compare("mode") == 0) {
         around_par_ctrl_config_t *payload_ptr = NULL;
-        g_object_get(G_OBJECT(melod_around), "ctrl-config", &payload_ptr, NULL);
+        g_object_get(G_OBJECT(melod_around_), "ctrl-config", &payload_ptr, NULL);
         if (payload_ptr != NULL) {
             char *value = static_cast<char *>(value_p);
             if (strcmp(value, "movie") == 0) {
@@ -1314,7 +1314,7 @@ void MediaPlayerPrivate::AroundHelper(std::string key, void *value_p) {
                 return;
             }
             GST_CAT_DEBUG(GST_CAT_DEFAULT,"value %d \n", payload_ptr->mode_center);
-            g_object_set(G_OBJECT(melod_around), "ctrl-config", payload_ptr, NULL);
+            g_object_set(G_OBJECT(melod_around_), "ctrl-config", payload_ptr, NULL);
             g_free(payload_ptr);
         }
     } else {
@@ -1497,14 +1497,14 @@ void MediaPlayerPrivate::MelodInit() {
         g_printerr("%s :: Line %d, failed to get position from channel mask", __func__, __LINE__);
     }
 
-    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodmultibanddrc")) {
+    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodmultibanddrc")) {
         g_print("initializing melod_drc\n");
 
         mbdrc_config_t *payload_ptr = NULL;
-        g_object_get(G_OBJECT(melod_drc), "mbdrc-config", &payload_ptr, NULL);
+        g_object_get(G_OBJECT(melod_drc_), "mbdrc-config", &payload_ptr, NULL);
         if (payload_ptr != NULL) {
             payload_ptr->channel_count = (uint16_t)channel_count_;
-            g_object_set(G_OBJECT(melod_drc), "mbdrc-config", payload_ptr, NULL);
+            g_object_set(G_OBJECT(melod_drc_), "mbdrc-config", payload_ptr, NULL);
         }
         g_free(payload_ptr);
 
@@ -1521,30 +1521,30 @@ void MediaPlayerPrivate::MelodInit() {
         DRCHelper("ref_level", &value);
     }
 
-    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodmatrix")) {
+    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodmatrix")) {
         g_print("Initializing melod_matrix\n");
         // disable melod_matrix if input channel is more then 8
         // 8 is max channel matrix upmix to.
         // set input channel_count
         matrix_config_t *payload_ptr = NULL;
-        g_object_get(G_OBJECT(melod_matrix), "matrix-config", &payload_ptr, NULL);
+        g_object_get(G_OBJECT(melod_matrix_), "matrix-config", &payload_ptr, NULL);
         if (payload_ptr != NULL) {
-            if(!gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodaround"))
+            if(!gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodaround"))
                 payload_ptr->channel_count = (hw_channel_count_ - hw_height_channels_);
             else
                 payload_ptr->channel_count = 6;
-            g_object_set(G_OBJECT(melod_matrix), "matrix-config", payload_ptr, NULL);
+            g_object_set(G_OBJECT(melod_matrix_), "matrix-config", payload_ptr, NULL);
         }
         // set input channel map
         matrix_par_chmap_in_t *chmap_in = NULL;
-        g_object_get(G_OBJECT(melod_matrix), "chmap-in", &chmap_in, NULL);
+        g_object_get(G_OBJECT(melod_matrix_), "chmap-in", &chmap_in, NULL);
         for (int i = 0; i < channel_count_; i++) {
             chmap_in->chmap_in_ch[i].ch_id = PositionToCHIDMatrix(position[i]);
         }
-        g_object_set(G_OBJECT(melod_matrix), "chmap-in", chmap_in, NULL);
+        g_object_set(G_OBJECT(melod_matrix_), "chmap-in", chmap_in, NULL);
         // set output channel map
         matrix_par_chmap_out_t *chmap_out = NULL;
-        g_object_get(G_OBJECT(melod_matrix), "chmap-out", &chmap_out, NULL);
+        g_object_get(G_OBJECT(melod_matrix_), "chmap-out", &chmap_out, NULL);
         std::string key;
         std::string channel_str;
         for (int i = 0; i < payload_ptr->channel_count; i++) {
@@ -1552,7 +1552,7 @@ void MediaPlayerPrivate::MelodInit() {
             audiomanager_config_->Read(&channel_str, key);
             chmap_out->chmap_out_ch[i].ch_id = StrToCHIDMatrix(channel_str);
         }
-        g_object_set(G_OBJECT(melod_matrix), "chmap-out", chmap_out, NULL);
+        g_object_set(G_OBJECT(melod_matrix_), "chmap-out", chmap_out, NULL);
         g_free(chmap_in);
         g_free(chmap_out);
         g_free(payload_ptr);
@@ -1566,41 +1566,41 @@ void MediaPlayerPrivate::MelodInit() {
         MatrixHelper("mode", value_char);
     }
 
-    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodaround")) {
+    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodaround")) {
         g_printerr("initializing melod_around\n");
         // disable melod_matrix if input channel is more then 8
         // 8 is max channel matrix upmix to.
 
         // set input channel_count
         around_config_t *payload_ptr = NULL;
-        g_object_get(G_OBJECT(melod_around), "around-config", &payload_ptr, NULL);
+        g_object_get(G_OBJECT(melod_around_), "around-config", &payload_ptr, NULL);
         if (payload_ptr != NULL) {
-            if(!gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodmatrix"))
+            if(!gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodmatrix"))
                 payload_ptr->channel_count = channel_count_;
             else
                 payload_ptr->channel_count = 6;
-            g_object_set(G_OBJECT(melod_around), "around-config", payload_ptr, NULL);
+            g_object_set(G_OBJECT(melod_around_), "around-config", payload_ptr, NULL);
         }
 
         // set input channel map
         around_par_chmap_in_t *chmap_in = NULL;
-        g_object_get(G_OBJECT(melod_around), "chmap-in", &chmap_in, NULL);
+        g_object_get(G_OBJECT(melod_around_), "chmap-in", &chmap_in, NULL);
         for (int i = 0; i < payload_ptr->channel_count; i++) {
             chmap_in->chmap_in_ch[i].ch_id = PositionToCHIDAround(position[i]);
         }
 
-        g_object_set(G_OBJECT(melod_around), "chmap-in", chmap_in, NULL);
+        g_object_set(G_OBJECT(melod_around_), "chmap-in", chmap_in, NULL);
         g_free(chmap_in);
 
         around_par_chmap_out_t *chmap_out = NULL;
         std::string key, channel_str;
-        g_object_get(G_OBJECT(melod_around), "chmap-out", &chmap_out, NULL);
+        g_object_get(G_OBJECT(melod_around_), "chmap-out", &chmap_out, NULL);
         for (int i = 0; i < (hw_channel_count_ - hw_height_channels_); i++) {
             key = "audio.manager.zone1.profile_1.ch_list." + std::to_string(i) + ".ch_label";
             audiomanager_config_->Read(&channel_str, key);
             chmap_out->chmap_out_ch[i].ch_id = StrToCHIDAround(channel_str);
         }
-        g_object_set(G_OBJECT(melod_around), "chmap-out", chmap_out, NULL);
+        g_object_set(G_OBJECT(melod_around_), "chmap-out", chmap_out, NULL);
         g_free(chmap_out);
         g_free(payload_ptr);
 
@@ -1618,7 +1618,7 @@ void MediaPlayerPrivate::MelodInit() {
         AroundHelper("effect", &value);
     }
 
-    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodbassmanagement")) {
+    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodbassmanagement")) {
         g_printerr("initializing melod_bassmanagement\n");
 
         int max_channel = hw_channel_count_;
@@ -1647,16 +1647,16 @@ void MediaPlayerPrivate::MelodInit() {
         // Setting BMGT CONFIG
         // Get default values of BMGT CONFIG from plugin
         bmgt_config_t *config = NULL;
-        g_object_get(G_OBJECT(melod_bassmanagement), "bmgt-config", &config, NULL);
+        g_object_get(G_OBJECT(melod_bassmanagement_), "bmgt-config", &config, NULL);
         if (config) {
             // modify properties
             config->channel_count = hw_channel_count_;           // total hw_channel_count_ containing height
             config->height_channel_count = hw_height_channels_;  // get from channel map
             // set bmgt config
-            g_object_set(G_OBJECT(melod_bassmanagement), "bmgt-config", config, NULL);
+            g_object_set(G_OBJECT(melod_bassmanagement_), "bmgt-config", config, NULL);
 
             // set speaker channel map
-            g_object_set(G_OBJECT(melod_bassmanagement), "ch-spkr-map", spkr_map, NULL);
+            g_object_set(G_OBJECT(melod_bassmanagement_), "ch-spkr-map", spkr_map, NULL);
         } else {
             g_printerr("bmgt-config failed to update, melod_bassmanagement is faild to initialize");
         }
@@ -1864,7 +1864,7 @@ std::vector<std::string> MediaPlayerPrivate::GetEnabledPPElementsList() {
         sd_bus_message *reply;
         sd_bus_error *err = nullptr;
         {
-            std::lock_guard<std::mutex> bus_lock(dbus_mutex);
+            std::lock_guard<std::mutex> bus_lock(dbus_mutex_);
             r = sd_bus_call_method(d_bus,
                 adk::mediaplayerlib::kAMServiceName,
                 adk::mediaplayerlib::kAMEffectsControllerObjPath,
@@ -1981,8 +1981,8 @@ int MediaPlayerPrivate::DBusInit() {
         }
 
         /// Take a well-known service name so that clients can find us
-        if ((stream_type == MediaPlayer::StreamType::Music) || (stream_type == MediaPlayer::StreamType::ControlOnly)) {
-            res = sd_bus_request_name(d_bus, ("org.mpris.MediaPlayer2." + app_name).c_str(), 0);
+        if ((stream_type_ == MediaPlayer::StreamType::Music) || (stream_type_ == MediaPlayer::StreamType::ControlOnly)) {
+            res = sd_bus_request_name(d_bus, ("org.mpris.MediaPlayer2." + app_name_).c_str(), 0);
             if (res < 0) {
                 break;
             }
@@ -1995,9 +1995,9 @@ int MediaPlayerPrivate::DBusInit() {
             break;
         }
 
-        source = g_unix_fd_source_new(sd_bus_get_fd(d_bus), G_IO_IN);
-        g_source_set_callback(source, (GSourceFunc)MediaPlayerPrivate::ProcessDBusRequest, this, NULL);
-        g_source_attach(source, thread_main_context);
+        source_ = g_unix_fd_source_new(sd_bus_get_fd(d_bus), G_IO_IN);
+        g_source_set_callback(source_, (GSourceFunc)MediaPlayerPrivate::ProcessDBusRequest, this, NULL);
+        g_source_attach(source_, thread_main_context_);
     } while (false);
 
     if (res < 0) {
@@ -2012,7 +2012,7 @@ int MediaPlayerPrivate::DBusInit() {
         }
     }
 
-    if ((stream_type == MediaPlayer::StreamType::Music) || (stream_type == MediaPlayer::StreamType::ControlOnly)) {
+    if ((stream_type_ == MediaPlayer::StreamType::Music) || (stream_type_ == MediaPlayer::StreamType::ControlOnly)) {
         MPRISInit();
     }
 
@@ -2045,7 +2045,7 @@ gboolean MediaPlayerPrivate::ProcessDBusRequest(gint fd G_GNUC_UNUSED, GIOCondit
     auto priv = (MediaPlayerPrivate *)user_data;
     int r;
     {
-        std::lock_guard<std::mutex> bus_lock(priv->dbus_mutex);
+        std::lock_guard<std::mutex> bus_lock(priv->dbus_mutex_);
         // Process requests
         r = sd_bus_process(priv->d_bus, NULL);
     }
@@ -2058,43 +2058,43 @@ gboolean MediaPlayerPrivate::ProcessDBusRequest(gint fd G_GNUC_UNUSED, GIOCondit
 }
 
 gboolean MediaPlayerPrivate::EmitSeekedSignalDelayed(MediaPlayerPrivate *priv) {
-    std::lock_guard<std::mutex> lock(priv->idle_source_mutex);
+    std::lock_guard<std::mutex> lock(priv->idle_source_mutex_);
     if (priv->d_bus && priv->player_slot) {
         sd_bus_emit_signal(priv->d_bus, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player",
-            "Seeked", "x", priv->seek_value);
+            "Seeked", "x", priv->seek_value_);
     }
 
     return FALSE;
 }
 
 gboolean MediaPlayerPrivate::EmitPropertyChangeSignalDelayed(MediaPlayerPrivate *priv) {
-    std::lock_guard<std::mutex> lock(priv->idle_source_mutex);
+    std::lock_guard<std::mutex> lock(priv->idle_source_mutex_);
     if (priv->d_bus && priv->player_slot) {
-        for(auto prop : priv->prop_list) {
+        for(auto prop : priv->prop_list_) {
             sd_bus_emit_properties_changed(priv->d_bus, "/org/mpris/MediaPlayer2",
                 "org.mpris.MediaPlayer2.Player", prop.c_str(), NULL);
         }
-        priv->prop_list.clear();
+        priv->prop_list_.clear();
     }
 
     return FALSE;
 }
 
 void MediaPlayerPrivate::EmitSeekedSignal(int64_t value) {
-    std::lock_guard<std::mutex> lock(idle_source_mutex);
-    seek_value = value;
+    std::lock_guard<std::mutex> lock(idle_source_mutex_);
+    seek_value_ = value;
     auto *idle_source = g_idle_source_new();
     g_source_set_callback(idle_source, (GSourceFunc)MediaPlayerPrivate::EmitSeekedSignalDelayed, this, NULL);
-    g_source_attach(idle_source, thread_main_context);
+    g_source_attach(idle_source, thread_main_context_);
     g_source_unref(idle_source);
 }
 
 void MediaPlayerPrivate::EmitPropertyChangeSignal(std::string property) {
-    std::lock_guard<std::mutex> lock(idle_source_mutex);
-    prop_list.push_back(property);
+    std::lock_guard<std::mutex> lock(idle_source_mutex_);
+    prop_list_.push_back(property);
     auto *idle_source = g_idle_source_new();
     g_source_set_callback(idle_source, (GSourceFunc)MediaPlayerPrivate::EmitPropertyChangeSignalDelayed, this, NULL);
-    g_source_attach(idle_source, thread_main_context);
+    g_source_attach(idle_source, thread_main_context_);
     g_source_unref(idle_source);
 }
 
@@ -2117,7 +2117,7 @@ int MediaPlayerPrivate::InitMuteCb(sd_bus_message *m, void *userdata, sd_bus_err
             break;
         }
 
-        r = sd_bus_message_read_basic(m, 'b', &priv->mute_state);
+        r = sd_bus_message_read_basic(m, 'b', &priv->mute_state_);
         if (r < 0) {
             break;
         }
@@ -2132,7 +2132,7 @@ int MediaPlayerPrivate::InitMuteCb(sd_bus_message *m, void *userdata, sd_bus_err
 }
 
 bool MediaPlayerPrivate::GetMute() {
-    return mute_state;
+    return mute_state_;
 }
 
 bool MediaPlayerPrivate::SetMute(bool value) {
@@ -2162,7 +2162,7 @@ bool MediaPlayerPrivate::SetMute(bool value) {
 }
 
 double MediaPlayerPrivate::GetVolume() {
-    return volume;
+    return volume_;
 }
 
 bool MediaPlayerPrivate::SetVolume(double value) {
@@ -2226,7 +2226,7 @@ int MediaPlayerPrivate::InitVolumeCb(sd_bus_message *m, void *userdata, sd_bus_e
 
     /** Checks if value returned by dbus method call is
      * within boundaries i.e. (0-1). */
-    priv->volume = (volume < 0.0) ? 0.0 : (volume > 1.0) ? 1.0 : volume;
+    priv->volume_ = (volume < 0.0) ? 0.0 : (volume > 1.0) ? 1.0 : volume;
 
     return 1;
 }
@@ -2291,55 +2291,55 @@ int MediaPlayerPrivate::MethodHandlerCb(sd_bus_message *m, void *userdata, sd_bu
 
 void MediaPlayerPrivate::EmptyMelodBin() {
     GST_CAT_DEBUG(GST_CAT_DEFAULT,"%s :: Line %d, started function\n", __func__, __LINE__);
-    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodaudioconvertu32le")) {
-        if (!gst_bin_remove(GST_BIN(melod_postproc_bin), melod_audioconvert_u32le))
+    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodaudioconvertu32le")) {
+        if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_audioconvert_u32le_))
             g_printerr("failed to remove melod_audioconvert_u32le");
     }
-    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodaudioconverts32le")) {
-        gst_object_ref(melod_audioconvert_s32le);
-        if (!gst_bin_remove(GST_BIN(melod_postproc_bin), melod_audioconvert_s32le))
+    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodaudioconverts32le")) {
+        gst_object_ref(melod_audioconvert_s32le_);
+        if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_audioconvert_s32le_))
             g_printerr("failed to remove melod_audioconvert_s32le");
     }
-    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodmultibanddrc")) {
-        gst_object_ref(melod_drc);
-        if (!gst_bin_remove(GST_BIN(melod_postproc_bin), melod_drc))
+    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodmultibanddrc")) {
+        gst_object_ref(melod_drc_);
+        if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_drc_))
             g_printerr("failed to remove melod_drc");
     }
-    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodaudioconvertmatrix")) {
-        gst_object_ref(melod_audioconvert_matrix);
-        if (!gst_bin_remove(GST_BIN(melod_postproc_bin), melod_audioconvert_matrix))
+    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodaudioconvertmatrix")) {
+        gst_object_ref(melod_audioconvert_matrix_);
+        if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_audioconvert_matrix_))
             g_printerr("failed to remove melod_audioconvert_matrix");
     }
-    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodmatrix")) {
-        gst_object_ref(melod_matrix);
-        if (!gst_bin_remove(GST_BIN(melod_postproc_bin), melod_matrix))
+    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodmatrix")) {
+        gst_object_ref(melod_matrix_);
+        if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_matrix_))
             g_printerr("failed to remove melod_matrix");
     }
-    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodaudioconvertaround")) {
-        gst_object_ref(melod_audioconvert_around);
-        if (!gst_bin_remove(GST_BIN(melod_postproc_bin), melod_audioconvert_around))
+    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodaudioconvertaround")) {
+        gst_object_ref(melod_audioconvert_around_);
+        if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_))
             g_printerr("failed to remove melod_audioconvert_around");
     }
-    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodaround")) {
-        gst_object_ref(melod_around);
-        if (!gst_bin_remove(GST_BIN(melod_postproc_bin), melod_around))
+    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodaround")) {
+        gst_object_ref(melod_around_);
+        if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_around_))
             g_printerr("failed to remove melod_around");
     }
-    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodaudioconvertbm")) {
-        gst_object_ref(melod_audioconvert_bm);
-        if (!gst_bin_remove(GST_BIN(melod_postproc_bin), melod_audioconvert_bm))
+    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodaudioconvertbm")) {
+        gst_object_ref(melod_audioconvert_bm_);
+        if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_audioconvert_bm_))
             g_printerr("failed to remove melod_audioconvert_bm");
     }
-    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodbassmanagement")) {
-        gst_object_ref(melod_bassmanagement);
-        if (!gst_bin_remove(GST_BIN(melod_postproc_bin), melod_bassmanagement))
+    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodbassmanagement")) {
+        gst_object_ref(melod_bassmanagement_);
+        if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_bassmanagement_))
             g_printerr("failed to remove melod_bassmanagement");
     }
 }
 
 void MediaPlayerPrivate::MelodLink() {
     GST_CAT_DEBUG(GST_CAT_DEFAULT,"%s :: Line %d, started function\n", __func__, __LINE__);
-    if (!melod_postproc_bin) {
+    if (!melod_postproc_bin_) {
         g_printerr("melod_postproc_bin is null, returning\n");
         return;
     }
@@ -2374,24 +2374,24 @@ void MediaPlayerPrivate::MelodLink() {
     // since at the time of writing this all except live source service uses
     // 64 bit gstreamer
     if ((g_strcmp0(format_,"F32LE") == 0) && !is_live_src_) {
-        melod_audioconvert_u32le = gst_element_factory_make("audioconvert", "melodaudioconvertu32le");
+        melod_audioconvert_u32le_ = gst_element_factory_make("audioconvert", "melodaudioconvertu32le");
         i_caps_format = gst_caps_new_simple("audio/x-raw",
             "format", G_TYPE_STRING, "U32LE",
             NULL);
-        gst_bin_add(GST_BIN(melod_postproc_bin), melod_audioconvert_u32le);
-        elements_order.push_back(melod_audioconvert_u32le);
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_u32le_);
+        elements_order.push_back(melod_audioconvert_u32le_);
     }
 
     // purpuse of melod_audioconvert_s32le is to negotiate format to "S32LE"
-    gst_bin_add(GST_BIN(melod_postproc_bin), melod_audioconvert_s32le);
-    elements_order.push_back(melod_audioconvert_s32le);
+    gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_s32le_);
+    elements_order.push_back(melod_audioconvert_s32le_);
 
-    if (melod_drc) {
-        gst_bin_add(GST_BIN(melod_postproc_bin), melod_drc);
-        elements_order.push_back(melod_drc);
+    if (melod_drc_) {
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_drc_);
+        elements_order.push_back(melod_drc_);
     }
 
-    if (melod_matrix && melod_audioconvert_matrix && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ < (hw_channel_count_ - hw_height_channels_))) {
+    if (melod_matrix_ && melod_audioconvert_matrix_ && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ < (hw_channel_count_ - hw_height_channels_))) {
         i_caps_matrix = gst_caps_new_simple("audio/x-raw",
             "rate", G_TYPE_INT, sample_rate_,
             "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
@@ -2402,14 +2402,14 @@ void MediaPlayerPrivate::MelodLink() {
         g_print("Line %d channels %d", __LINE__, (hw_channel_count_ - hw_height_channels_));
         GValue v = G_VALUE_INIT;
         g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
-        g_object_set_property(G_OBJECT(melod_audioconvert_matrix), "mix-matrix", &v);
+        g_object_set_property(G_OBJECT(melod_audioconvert_matrix_), "mix-matrix", &v);
         g_value_unset(&v);
 
-        gst_bin_add(GST_BIN(melod_postproc_bin), melod_audioconvert_matrix);
-        elements_order.push_back(melod_audioconvert_matrix);
-        gst_bin_add(GST_BIN(melod_postproc_bin), melod_matrix);
-        elements_order.push_back(melod_matrix);
-    } else if (melod_around && melod_audioconvert_around && (channel_count_ <= 8) && (input_height_channels == 0) && (channel_count_ > (hw_channel_count_ - hw_height_channels_))) {
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_matrix_);
+        elements_order.push_back(melod_audioconvert_matrix_);
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_matrix_);
+        elements_order.push_back(melod_matrix_);
+    } else if (melod_around_ && melod_audioconvert_around_ && (channel_count_ <= 8) && (input_height_channels == 0) && (channel_count_ > (hw_channel_count_ - hw_height_channels_))) {
         i_caps_around = gst_caps_new_simple("audio/x-raw",
             "rate", G_TYPE_INT, sample_rate_,
             "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
@@ -2420,14 +2420,14 @@ void MediaPlayerPrivate::MelodLink() {
         g_print("Line %d channels %d", __LINE__, (hw_channel_count_ - hw_height_channels_));
         GValue v = G_VALUE_INIT;
         g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
-        g_object_set_property(G_OBJECT(melod_audioconvert_around), "mix-matrix", &v);
+        g_object_set_property(G_OBJECT(melod_audioconvert_around_), "mix-matrix", &v);
         g_value_unset(&v);
 
-        gst_bin_add(GST_BIN(melod_postproc_bin), melod_around);
-        elements_order.push_back(melod_around);
-        gst_bin_add(GST_BIN(melod_postproc_bin), melod_audioconvert_around);
-        elements_order.push_back(melod_audioconvert_around);
-    } else if (melod_matrix && melod_audioconvert_matrix && melod_around && melod_audioconvert_around && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ == (hw_channel_count_ - hw_height_channels_))) {
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_around_);
+        elements_order.push_back(melod_around_);
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_);
+        elements_order.push_back(melod_audioconvert_around_);
+    } else if (melod_matrix_ && melod_audioconvert_matrix_ && melod_around_ && melod_audioconvert_around_ && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ == (hw_channel_count_ - hw_height_channels_))) {
         i_caps_matrix = gst_caps_new_simple("audio/x-raw",
             "rate", G_TYPE_INT, sample_rate_,
             "channels", G_TYPE_INT, 6,
@@ -2437,13 +2437,13 @@ void MediaPlayerPrivate::MelodLink() {
             NULL);
         GValue v = G_VALUE_INIT;
         g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
-        g_object_set_property(G_OBJECT(melod_audioconvert_matrix), "mix-matrix", &v);
+        g_object_set_property(G_OBJECT(melod_audioconvert_matrix_), "mix-matrix", &v);
         g_value_unset(&v);
 
-        gst_bin_add(GST_BIN(melod_postproc_bin), melod_audioconvert_matrix);
-        elements_order.push_back(melod_audioconvert_matrix);
-        gst_bin_add(GST_BIN(melod_postproc_bin), melod_matrix);
-        elements_order.push_back(melod_matrix);
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_matrix_);
+        elements_order.push_back(melod_audioconvert_matrix_);
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_matrix_);
+        elements_order.push_back(melod_matrix_);
 
         i_caps_around = gst_caps_new_simple("audio/x-raw",
             "rate", G_TYPE_INT, sample_rate_,
@@ -2454,13 +2454,13 @@ void MediaPlayerPrivate::MelodLink() {
             NULL);
         v = G_VALUE_INIT;
         g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
-        g_object_set_property(G_OBJECT(melod_audioconvert_around), "mix-matrix", &v);
+        g_object_set_property(G_OBJECT(melod_audioconvert_around_), "mix-matrix", &v);
         g_value_unset(&v);
 
-        gst_bin_add(GST_BIN(melod_postproc_bin), melod_around);
-        elements_order.push_back(melod_around);
-        gst_bin_add(GST_BIN(melod_postproc_bin), melod_audioconvert_around);
-        elements_order.push_back(melod_audioconvert_around);
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_around_);
+        elements_order.push_back(melod_around_);
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_);
+        elements_order.push_back(melod_audioconvert_around_);
     }
     GstAudioChannelPosition gst_channel_positions[hw_channel_count_];
 
@@ -2475,7 +2475,7 @@ void MediaPlayerPrivate::MelodLink() {
     guint64 channel_mask = GetChannelMaskFromChannelMap(hw_channel_count_, channel_vector);
     g_print("channel mask before returning= %d\n",channel_mask);
 
-    if (melod_bassmanagement && melod_audioconvert_bm) {
+    if (melod_bassmanagement_ && melod_audioconvert_bm_) {
         i_caps_bm = gst_caps_new_simple("audio/x-raw",
             "rate", G_TYPE_INT, sample_rate_,
             "channels", G_TYPE_INT, hw_channel_count_,
@@ -2485,13 +2485,13 @@ void MediaPlayerPrivate::MelodLink() {
             NULL);
         GValue v = G_VALUE_INIT;
         g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
-        g_object_set_property(G_OBJECT(melod_audioconvert_bm), "mix-matrix", &v);
+        g_object_set_property(G_OBJECT(melod_audioconvert_bm_), "mix-matrix", &v);
         g_value_unset(&v);
 
-        gst_bin_add(GST_BIN(melod_postproc_bin), melod_audioconvert_bm);
-        elements_order.push_back(melod_audioconvert_bm);
-        gst_bin_add(GST_BIN(melod_postproc_bin), melod_bassmanagement);
-        elements_order.push_back(melod_bassmanagement);
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_bm_);
+        elements_order.push_back(melod_audioconvert_bm_);
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_bassmanagement_);
+        elements_order.push_back(melod_bassmanagement_);
     }
 
     // melod link elements
@@ -2506,42 +2506,42 @@ void MediaPlayerPrivate::MelodLink() {
         if (i == 0) {
             /* set melod_postproc_bin ghost sink pads to actual element pad */
             pad = gst_element_get_static_pad(elements_order[i], "sink");
-            gst_ghost_pad_set_target(GST_GHOST_PAD_CAST(melod_bin_sink_pad), pad);
-            gst_pad_set_active(melod_bin_sink_pad, TRUE);
+            gst_ghost_pad_set_target(GST_GHOST_PAD_CAST(melod_bin_sink_pad_), pad);
+            gst_pad_set_active(melod_bin_sink_pad_, TRUE);
             gst_object_unref(pad);
             melod_current = elements_order[i];
             continue;
         }
         GST_CAT_DEBUG(GST_CAT_DEFAULT,"%s-->%s linking\n",
             gst_element_get_name(melod_current), gst_element_get_name(elements_order[i]));
-        if ((elements_order[i] == melod_audioconvert_s32le) && melod_audioconvert_u32le != NULL) {
-            if (!gst_element_link_pads_filtered(melod_current, "src", melod_audioconvert_s32le, "sink", i_caps_format)) {
+        if ((elements_order[i] == melod_audioconvert_s32le_) && melod_audioconvert_u32le_ != NULL) {
+            if (!gst_element_link_pads_filtered(melod_current, "src", melod_audioconvert_s32le_, "sink", i_caps_format)) {
                 g_printerr("%s failed in linking\n", gst_element_get_name(elements_order[i]));
                 return;
             }
 
             melod_current = elements_order[i];
             gst_caps_unref(i_caps_format);
-        } else if (elements_order[i] == melod_matrix) {
-            if (!gst_element_link_pads_filtered(melod_current, "src", melod_matrix, "sink", i_caps_matrix)) {
+        } else if (elements_order[i] == melod_matrix_) {
+            if (!gst_element_link_pads_filtered(melod_current, "src", melod_matrix_, "sink", i_caps_matrix)) {
                 g_printerr("%s failed in linking\n", gst_element_get_name(elements_order[i]));
                 return;
             }
-            melod_current = melod_matrix;
+            melod_current = melod_matrix_;
             gst_caps_unref(i_caps_matrix);
-        } else if ((melod_current == melod_audioconvert_around) && (i != (elements_order.size() - 1))) {
+        } else if ((melod_current == melod_audioconvert_around_) && (i != (elements_order.size() - 1))) {
             if (!gst_element_link_pads_filtered(melod_current, "src", elements_order[i], "sink", i_caps_around)) {
                 g_printerr("%s-->%s failed in linking\n",gst_element_get_name(melod_current), gst_element_get_name(elements_order[i]));
                 return;
             }
             melod_current = elements_order[i];
             gst_caps_unref(i_caps_around);
-        } else if (elements_order[i] == melod_bassmanagement) {
-            if (!gst_element_link_pads_filtered(melod_current, "src", melod_bassmanagement, "sink", i_caps_bm)) {
+        } else if (elements_order[i] == melod_bassmanagement_) {
+            if (!gst_element_link_pads_filtered(melod_current, "src", melod_bassmanagement_, "sink", i_caps_bm)) {
                 g_printerr("%s failed in linking\n", gst_element_get_name(elements_order[i]));
                 return;
             }
-            melod_current = melod_bassmanagement;
+            melod_current = melod_bassmanagement_;
             gst_caps_unref(i_caps_bm);
         } else {
             if (!gst_element_link_pads(melod_current, "src", elements_order[i], "sink")) {
@@ -2553,13 +2553,13 @@ void MediaPlayerPrivate::MelodLink() {
     }
     /* set melod_postproc_bin ghost sink pads to actual element pad */
     pad = gst_element_get_static_pad(elements_order.back(), "src");
-    gst_ghost_pad_set_target(GST_GHOST_PAD_CAST(melod_bin_src_pad), pad);
-    gst_pad_set_active(melod_bin_src_pad, TRUE);
+    gst_ghost_pad_set_target(GST_GHOST_PAD_CAST(melod_bin_src_pad_), pad);
+    gst_pad_set_active(melod_bin_src_pad_, TRUE);
     gst_object_unref(pad);
 
     // initialize melod plugins
     MelodInit();
-    gst_element_sync_state_with_parent(melod_postproc_bin);
+    gst_element_sync_state_with_parent(melod_postproc_bin_);
 }
 
 void MediaPlayerPrivate::CreateMelodPostprocBin() {
@@ -2568,36 +2568,36 @@ void MediaPlayerPrivate::CreateMelodPostprocBin() {
     audiomanager_config_ = adk::config::Config::Create("/data/adk.audiomanager.db");
     audiomanager_config_->Read(&hw_channel_count_, "audio.manager.zone1.profile_1.ch_cnt");
 
-    melod_postproc_bin = gst_bin_new("melod_postproc_bin");
-    if (!melod_postproc_bin) {
+    melod_postproc_bin_ = gst_bin_new("melod_postproc_bin");
+    if (!melod_postproc_bin_) {
         g_printerr("Failed to create melod_postproc_bin\n");
         return;
     }
 
-    g_object_ref_sink(melod_postproc_bin);
+    g_object_ref_sink(melod_postproc_bin_);
 
-    melod_drc = gst_element_factory_make("melodmultibanddrc", "melodmultibanddrc");
-    melod_matrix = gst_element_factory_make("melodmatrix", "melodmatrix");
-    melod_around = gst_element_factory_make("melodaround", "melodaround");
-    melod_bassmanagement = gst_element_factory_make("melodbassmanagement", "melodbassmanagement");
+    melod_drc_ = gst_element_factory_make("melodmultibanddrc", "melodmultibanddrc");
+    melod_matrix_ = gst_element_factory_make("melodmatrix", "melodmatrix");
+    melod_around_ = gst_element_factory_make("melodaround", "melodaround");
+    melod_bassmanagement_ = gst_element_factory_make("melodbassmanagement", "melodbassmanagement");
 
-    melod_audioconvert_s32le = gst_element_factory_make("audioconvert", "melodaudioconverts32le");
-    melod_audioconvert_matrix = gst_element_factory_make("audioconvert", "melodaudioconvertmatrix");
-    melod_audioconvert_around = gst_element_factory_make("audioconvert", "melodaudioconvertaround");
-    melod_audioconvert_bm = gst_element_factory_make("audioconvert", "melodaudioconvertbm");
+    melod_audioconvert_s32le_ = gst_element_factory_make("audioconvert", "melodaudioconverts32le");
+    melod_audioconvert_matrix_ = gst_element_factory_make("audioconvert", "melodaudioconvertmatrix");
+    melod_audioconvert_around_ = gst_element_factory_make("audioconvert", "melodaudioconvertaround");
+    melod_audioconvert_bm_ = gst_element_factory_make("audioconvert", "melodaudioconvertbm");
 
-    if ( melod_audioconvert_s32le && (melod_drc ||
-         (melod_matrix && melod_audioconvert_matrix) ||
-         (melod_around && melod_audioconvert_around) ||
-         (melod_bassmanagement && melod_audioconvert_bm))
+    if ( melod_audioconvert_s32le_ && (melod_drc_ ||
+         (melod_matrix_ && melod_audioconvert_matrix_) ||
+         (melod_around_ && melod_audioconvert_around_) ||
+         (melod_bassmanagement_ && melod_audioconvert_bm_))
         ) {
 
-        melod_bin_sink_pad = gst_ghost_pad_new_no_target("sink", GST_PAD_SINK);
-        if (!gst_element_add_pad(melod_postproc_bin, melod_bin_sink_pad))
+        melod_bin_sink_pad_ = gst_ghost_pad_new_no_target("sink", GST_PAD_SINK);
+        if (!gst_element_add_pad(melod_postproc_bin_, melod_bin_sink_pad_))
             g_printerr("adding melod_bin_sink_pad failed\n");
 
-        melod_bin_src_pad = gst_ghost_pad_new_no_target("src", GST_PAD_SRC);
-        if (!gst_element_add_pad(melod_postproc_bin, melod_bin_src_pad))
+        melod_bin_src_pad_ = gst_ghost_pad_new_no_target("src", GST_PAD_SRC);
+        if (!gst_element_add_pad(melod_postproc_bin_, melod_bin_src_pad_))
             g_printerr("adding melod_bin_ssrc_pad failed\n");
 
         // elements are linked after PadAdded() callback calls MelodLink()
@@ -2616,9 +2616,9 @@ void MediaPlayerPrivate::CreateMelodPostprocBin() {
         return;
     }
     GST_CAT_DEBUG(GST_CAT_DEFAULT,"melod plugins not found! melod post processing is disabled\n");
-    g_object_unref(melod_postproc_bin);
-    gst_object_unref(melod_postproc_bin);
-    if (!melod_postproc_bin)
+    g_object_unref(melod_postproc_bin_);
+    gst_object_unref(melod_postproc_bin_);
+    if (!melod_postproc_bin_)
         g_printerr("melod_postproc_bin is NULL\n");
     return;
 }
