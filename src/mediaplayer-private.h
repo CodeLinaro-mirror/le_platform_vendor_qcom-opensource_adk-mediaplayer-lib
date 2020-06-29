@@ -261,17 +261,17 @@ class MediaPlayerPrivate {
 
     // Delay Variables
     DelayFields delay_fields;
-    std::unordered_map<std::string, DecoderDelayTable> decode_bin_delay_map;
-    std::unordered_map<std::string, PPDelayTable> pp_bin_delay_map;
+    std::unordered_map<std::string, DecoderDelayTable> decode_bin_delay_map_;
+    std::unordered_map<std::string, PPDelayTable> pp_bin_delay_map_;
 
-    GstPipeline *pipeline = NULL;
+    GstPipeline *pipeline_ = NULL;
     GstElement *bin = NULL;
     GstCaps *caps_ = NULL;
     DecodeBinDelayParams params_;
-    GstElement *pulsesink = NULL;
-    GstElement *pulsedirectsrc = NULL;
-    GstElement *pulsedirectsink = NULL;
-    GstElement *pulsesrc = NULL;
+    GstElement *pulsesink_ = NULL;
+    GstElement *pulsedirectsrc_ = NULL;
+    GstElement *pulsedirectsink_ = NULL;
+    GstElement *pulsesrc_ = NULL;
     GstElement *capsfilter = NULL;
 
     /* Live source decoder elements */
@@ -292,84 +292,85 @@ class MediaPlayerPrivate {
     GstElement *pcm_stream_detect = NULL;
 
     /* Live source PP elements */
-    GstElement *dolby_postproc_bin = NULL;
-    GstElement *datdownmix = NULL;
-    GstElement *dap = NULL;
-    GstElement *audioresampler = NULL;
-    GstElement *virtualx_postproc_bin = NULL;
-    GstElement *soundx = NULL;
-    GstElement *mcdyn = NULL;
+    GstElement *dolby_postproc_bin_ = NULL;
+    GstElement *datdownmix_ = NULL;
+    GstElement *dap_ = NULL;
+    GstElement *audioresampler_ = NULL;
+    GstElement *virtualx_postproc_bin_ = NULL;
+    GstElement *soundx_ = NULL;
+    GstElement *mcdyn_ = NULL;
     GstElement *identity_sink = NULL;  // need to remove unused
     GstElement *identity_src = NULL;   // need to remove unused
-    GstElement *wavenc = NULL;
+
 #ifdef BASEMACHINE_qcs40x
-    GstPad *melod_bin_src_pad = NULL;
-    GstPad *melod_bin_sink_pad = NULL;
-    GstElement *melod_postproc_bin = NULL;
-    GstElement *melod_current = NULL; // last linked element in melod bin
-    GstElement *melod_bassmanagement = NULL;
-    GstElement *melod_matrix = NULL;
-    GstElement *melod_around = NULL;
-    GstElement *melod_drc = NULL;
-    GstElement *melod_audioconvert_u32le = NULL;
-    GstElement *melod_audioconvert_s32le = NULL;
-    GstElement *melod_audioconvert_matrix = NULL;
-    GstElement *melod_audioconvert_around = NULL;
-    GstElement *melod_audioconvert_bm = NULL;
+    GstPad *melod_bin_src_pad_ = NULL;
+    GstPad *melod_bin_sink_pad_ = NULL;
+    GstElement *melod_postproc_bin_ = NULL;
+    GstElement *melod_current_ = NULL; // last linked element in melod bin
+    GstElement *melod_bassmanagement_ = NULL;
+    GstElement *melod_matrix_ = NULL;
+    GstElement *melod_around_ = NULL;
+    GstElement *melod_drc_ = NULL;
+    GstElement *melod_audioconvert_drc_ = NULL;
+    GstElement *melod_audioconvert_u32le_ = NULL;
+    GstElement *melod_audioconvert_s32le_ = NULL;
+    GstElement *melod_audioconvert_matrix_ = NULL;
+    GstElement *melod_audioconvert_around_ = NULL;
+    GstElement *melod_audioconvert_bm_ = NULL;
 #endif
 
-    bool disable_ddp_force_timeslice_decoding = false;
-    gst_codec_type_t cur_codec_type;
-    gst_codec_type_t new_codec_type;
-    // gint source = GST_DEVICE_SOURCE_HDMI;
-    gint format = GST_SOURCE_FORMAT_UNKNOWN;
-    gchar *sink_name = "splitter_music";
-    gboolean print_available_sink_devices_and_exit = 0;  // need to remove
-                                                         // unused
-    gint dts_spkr_mask = GST_DTS_SPKR_MASK;
-    gint sett1ccmode = GST_DTS_SETT1CCMODE;
-    gint tbhdx_small_spkr_mask = GST_DTS_TBHDX_SMALL_SPKR_MASK;
-    gdouble extpp_basslevel = GST_DTS_EXTPP_BASSLEVEL;
-    gdouble extpp_dynamics = GST_DTS_EXTPP_DYNAMICS;
-    gint extpp_speakersize = GST_DTS_EXTPP_SPEAKERSIZE;
-    gst_dolby_graph_type_t dolby_graph = GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP;
-    gst_dts_graph_type_t dts_graph = GST_GRAPH_TYPE_DTSX_ONLY;
-    gst_pcm_postproc_path pcm_postproc_path = PCM_NO_POSTPROC;
-    gboolean pause_frames = FALSE;
-    gboolean stream_type_unknown = FALSE;
-    gchar *cur_device_name = NULL;
-    latency_val latency = LATENCY_UNSET;
-    gboolean dsd_path = DSD_PATH_NATIVE;
-    gboolean chosen_dsd_path = DSD_PATH_NATIVE;
-    gst_stream_type_t cur_stream_type;
-    gst_stream_type_t new_stream_type;
-    gst_stream_type_t pcm_decoded_stream_type;
-    gst_device_status_t device_status;
+    bool disable_ddp_force_timeslice_decoding_ = false;
+    // gst_codec_type_t cur_codec_type;
+    // gst_codec_type_t new_codec_type;
+    // gint format = GST_SOURCE_FORMAT_UNKNOWN;
+    // gchar *sink_name = "splitter_music";
 
-    GstElement *uridecodebin = NULL;
-    GstAppSrc *appsrc = NULL;
+    gint dts_spkr_mask_ = GST_DTS_SPKR_MASK;
+    gint sett1ccmode_ = GST_DTS_SETT1CCMODE;
+    gint tbhdx_small_spkr_mask_ = GST_DTS_TBHDX_SMALL_SPKR_MASK;
+    gdouble extpp_basslevel_ = GST_DTS_EXTPP_BASSLEVEL;
+    gdouble extpp_dynamics_ = GST_DTS_EXTPP_DYNAMICS;
+    gint extpp_speakersize_ = GST_DTS_EXTPP_SPEAKERSIZE;
+    gst_dolby_graph_type_t dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP;
+    gst_dts_graph_type_t dts_graph_ = GST_GRAPH_TYPE_DTSX_ONLY;
+    gst_pcm_postproc_path pcm_postproc_path_ = PCM_NO_POSTPROC;
+    //gboolean pause_frames = FALSE;
+    //gboolean stream_type_unknown = FALSE;
+    gchar *cur_device_name_ = NULL;
+    latency_val latency_ = LATENCY_UNSET;
+    gboolean dsd_path_ = DSD_PATH_NATIVE;
+    gboolean chosen_dsd_path_ = DSD_PATH_NATIVE;
+    gst_stream_type_t cur_stream_type_;
+    //gst_stream_type_t new_stream_type;
+    gst_stream_type_t pcm_decoded_stream_type_;
+    gst_device_status_t device_status_;
+
+    GstElement *uridecodebin_ = NULL;
+    GstAppSrc *appsrc_ = NULL;
+    GstStructure *sink_props_ = NULL;
+
     bool set_source_buffer_ = false;
     bool is_raw_format_ = false;
     bool is_wake_lock_ = false;
     bool is_live_src_ = false;
 
     // Gst Elements
-    std::thread thread;
-    std::mutex mutex;
-    std::condition_variable cond;
-    volatile bool thread_running = false;
-    std::unique_lock<std::mutex> lock;
+    std::thread thread_;
+    std::mutex mutex_;
+    std::condition_variable cond_;
+    volatile bool thread_running_ = false;
+    std::unique_lock<std::mutex> lock_;
 
-    std::mutex idle_source_mutex;
-    int64_t seek_value;
-    std::vector<std::string> prop_list;
+    std::mutex idle_source_mutex_;
+    int64_t seek_value_;
+    std::vector<std::string> prop_list_;
 
     // mutex to hold dbus process
-    std::mutex dbus_mutex;
+    std::mutex dbus_mutex_;
 
-    GMainLoop *main_loop;
-    GMainContext *thread_main_context;
-    GSource *source = NULL;
+    GMainLoop *main_loop_;
+    GMainContext *thread_main_context_;
+    GSource *source_ = NULL;
 
 #ifdef BASEMACHINE_qcs40x
     sd_bus_slot *slot = NULL, *player_slot = NULL, *vm_match_slot = NULL;
@@ -381,26 +382,26 @@ class MediaPlayerPrivate {
 #endif
 
 #ifdef BASEMACHINE_IPQx
-    GDBusConnection *connection = NULL;
-    GDBusProxy *proxy = NULL;
-    guint dbus_id = 0;
-    guint registration_id = 0;
+    GDBusConnection *connection_ = NULL;
+    GDBusProxy *proxy_ = NULL;
+    guint dbus_id_ = 0;
+    guint registration_id_ = 0;
 #endif
 
-    std::map<MediaPlayer::Tag, std::string> metadata;
-    MediaPlayer::StreamType stream_type;
-    std::string app_name;
-    MediaPlayer::State control_only_mediaplayer_state;
-    bool mute_state = false;
-    double volume = 1.0;
-    bool local_cover_art = false;
-    std::chrono::nanoseconds seek_offset = std::chrono::nanoseconds(0);
-    bool skip_async = false;
+    std::map<MediaPlayer::Tag, std::string> metadata_;
+    MediaPlayer::StreamType stream_type_;
+    std::string app_name_;
+    MediaPlayer::State control_only_mediaplayer_state_;
+    bool mute_state_ = false;
+    double volume_ = 1.0;
+    bool local_cover_art_ = false;
+    std::chrono::nanoseconds seek_offset_ = std::chrono::nanoseconds(0);
+    bool skip_async_ = false;
     MediaPlayer::LoopMode loop_mode_ = MediaPlayer::LoopMode::None;
     bool shuffle_status_ = false;
-    bool compressed_offload_flag = false;
+    bool compressed_offload_flag_ = false;
     std::unique_ptr<adk::config::Config> config_;
-    bool higher_sample_rate_flag = false;
+    bool higher_sample_rate_flag_ = false;
 
     double rate_ = 1.0;
     double min_rate_ = 1.0;
@@ -413,7 +414,7 @@ class MediaPlayerPrivate {
 #ifdef BASEMACHINE_qcs40x
     int hw_channel_count_ = 0;
     int hw_height_channels_ = 0;
-    int melod_flag = 0;
+    int melod_flag_ = 0;
     std::unique_ptr<adk::config::Config> audiomanager_config_;
     // max channels supported by bass management is 12
     std::vector<uint16_t> channel_position_;
@@ -446,18 +447,13 @@ class MediaPlayerPrivate {
 #ifdef BASEMACHINE_qcs40x
     void CreateMelodPostprocBin();
 #endif
-    void CreateVirtualxPostprocBin();
-    void CreateDolbyPostprocBin();
+    GstElement *CreateVirtualxPostprocBin();
+    GstElement *CreateDolbyPostprocBin();
     void CreateDecoderBin();
-    void SwapDecodersInDecoderBin();
-    GstCaps *set_dsd_non_native_caps(GstCaps *caps);
+    GstCaps *SetDSDNonNativeCaps(GstCaps *caps);
     GstCaps *GetGstCaps(PASourceDeviceInfo_t info);
     static void RaisePauseBurstSignal();
-    static gint SetPsrcOriginalBuffer(gpointer user_data);
-    static gint SetPsrcBufferMat(gpointer user_data);
     static gboolean IsNonDolbyCodec(gst_codec_type_t codec_type);
-    void StreamTypeChanged(gst_stream_type_t new_stream_type,
-        gst_codec_type_t codec_type, MediaPlayerPrivate *priv);
     char * StreamTypeToString(gst_stream_type_t stream_type, gst_codec_type_t codec_type);
     guint64 GetChannelMaskFromChannelMap(guint8 channels, std::vector<std::string> channel_map);
     gint GetChannelPositionFromString(gchar *str);
@@ -571,9 +567,9 @@ class MediaPlayerPrivate {
         GstAppSrc *src, guint64 offset, gpointer user_data);
     static void SourceSetup(
         GstElement *pipeline, GstElement *source, gpointer user_data);
-    static GstPadProbeReturn sd_pad_probe_event_cb_caps(
+    static GstPadProbeReturn StreamDetectPadProbeCallback(
         GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
-    static GstPadProbeReturn sd_pad_probe_event_cb_pcm_detect(
+    static GstPadProbeReturn PCMStreamDetectPadProbeCallback(
         GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
     static void ElementSetupCb(GstElement *pipeline, GstElement *element, gpointer user_data);
     static void DecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer data);
@@ -596,7 +592,7 @@ class MediaPlayerPrivate {
 
     template<typename T>
     void UpdateGstElemPropertyInt(std::string elem_name, std::string dbus_prop_name, T value) {
-        GstElement* elem = gst_bin_get_by_name(GST_BIN(pipeline), elem_name.c_str());
+        GstElement* elem = gst_bin_get_by_name(GST_BIN(pipeline_), elem_name.c_str());
         PPTable pp_table = GetPPPropMatchTable(elem_name);
         // TODO: Check if the element is active in the pipeline
         if (!elem) {
