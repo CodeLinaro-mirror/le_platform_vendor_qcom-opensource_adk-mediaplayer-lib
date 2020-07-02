@@ -30,11 +30,10 @@
 #ifndef _MEDIAPLAYERPRIVATE__H
 #define _MEDIAPLAYERPRIVATE__H
 
+#include <glib-unix.h>
 #include <gst/app/gstappsrc.h>
 #include <gst/audio/audio-channels.h>
 #include <gst/gst.h>
-
-#include <glib-unix.h>
 #include <stdint.h>
 #include <dolby_dap.h>
 
@@ -48,20 +47,21 @@
 #include <glib.h>
 #endif
 
+#include <adk/config/config.h>
+#include <adk/mediaplayer.h>
+
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <mutex>
 #include <sstream>
 #include <thread>
 #include <unordered_map>
-#include <functional>
 
-#include <adk/config/config.h>
-#include <adk/mediaplayer.h>
-
+#include "adk/log.h"
 #include "mediaplayer-strings.h"
 
 #define PA_MAX_CHANNEL_POSITION 25
@@ -157,6 +157,7 @@ static const struct {
     {"surround-right", GST_AUDIO_CHANNEL_POSITION_SURROUND_RIGHT}};
 
 #define MAXRATE 384000
+#define SINKOFFLOAD0 "offload0"
 #define GST_DEVICE_NAMELEN (2048)
 
 /* Default values for static params */
@@ -170,11 +171,47 @@ static const struct {
 #define GST_DTS_EXTPP_DYNAMICS 0.3
 #define GST_DTS_EXTPP_SPEAKERSIZE 3
 #define GST_DTS_TBHDX_SMALL_SPKR_MASK 7
+#define GST_DTSX_PRO_NODIALNORM 0
+#define GST_DTS_DISABLE_IMAX 0
+#define GST_DTS_ENABLE_PRO 0
 #define GST_DOLBY_VIRT_REAR_SURR_ANGLE 0
 
 #define AROUND_PAR_EFFECT_STRENGTH_SPATIAL_RECOMMENDED 50
 
 namespace adk {
+
+/*  Decoder elements */
+struct LiveSourceDecoders {
+    GstElement *avdec_dsd = NULL;
+    GstElement *ddpdec = NULL;
+    GstElement *matdec = NULL;
+    GstElement *thdec = NULL;
+    GstElement *dtsxdec = NULL;
+    GstElement *decbin = NULL;
+    GstElement *identitysink = NULL;
+    GstElement *identitysrc = NULL;
+    GstElement *livesrcdec = NULL;
+};
+
+/* Stream Parser elements */
+struct LiveSourceParsers {
+    GstElement *stream_detect = NULL;
+    GstElement *pcm_stream_detect = NULL;
+    GstElement *capsfilter = NULL;
+};
+
+/* DTS decoder properties */
+struct DTSDecoderProperty {
+    gint dts_spkr_mask_ = GST_DTS_SPKR_MASK;
+    gint sett1ccmode_ = GST_DTS_SETT1CCMODE;
+    gint tbhdx_small_spkr_mask_ = GST_DTS_TBHDX_SMALL_SPKR_MASK;
+    gdouble extpp_basslevel_ = GST_DTS_EXTPP_BASSLEVEL;
+    gdouble extpp_dynamics_ = GST_DTS_EXTPP_DYNAMICS;
+    gint extpp_speakersize_ = GST_DTS_EXTPP_SPEAKERSIZE;
+    gint dts_disable_imax_ = GST_DTS_DISABLE_IMAX;
+    gint dts_enable_pro_ = GST_DTS_ENABLE_PRO;
+    gint nodialnorm_ = GST_DTSX_PRO_NODIALNORM;
+};
 
 class MediaPlayerPrivate {
  private:
@@ -205,7 +242,7 @@ class MediaPlayerPrivate {
     };
 
     struct DecodeBinDelayHash {
-        std::size_t operator() (DecodeBinDelayParams const& params) const noexcept {
+        std::size_t operator()(DecodeBinDelayParams const &params) const noexcept {
             std::size_t h1 = std::hash<uint32_t>{}(params.sampling_rate);
             std::size_t h2 = std::hash<uint8_t>{}(params.channels);
             std::size_t h3 = std::hash<std::string>{}(params.bit_depth);
@@ -214,7 +251,7 @@ class MediaPlayerPrivate {
     };
 
     struct DecodeBinDelayParamsEqual {
-        bool operator()(const DecodeBinDelayParams& lhs, const DecodeBinDelayParams& rhs) const {
+        bool operator()(const DecodeBinDelayParams &lhs, const DecodeBinDelayParams &rhs) const {
             // TODO: Match bitdepth as well when the right values are available
             return (lhs.sampling_rate == rhs.sampling_rate && lhs.channels == rhs.channels);
         }
@@ -226,7 +263,7 @@ class MediaPlayerPrivate {
     };
 
     struct PPBinDelayHash {
-        std::size_t operator() (PPBinDelayParams const& params) const noexcept {
+        std::size_t operator()(PPBinDelayParams const &params) const noexcept {
             std::size_t h1 = std::hash<uint32_t>{}(params.sampling_rate);
             std::size_t h2 = std::hash<uint8_t>{}(params.channels);
             return (h1 ^ (h2 << 1));
@@ -234,7 +271,7 @@ class MediaPlayerPrivate {
     };
 
     struct PPBinDelayParamsEqual {
-        bool operator()(const PPBinDelayParams& lhs, const PPBinDelayParams& rhs) const {
+        bool operator()(const PPBinDelayParams &lhs, const PPBinDelayParams &rhs) const {
             return (lhs.sampling_rate == rhs.sampling_rate && lhs.channels == rhs.channels);
         }
     };
@@ -252,7 +289,7 @@ class MediaPlayerPrivate {
     };
 
     // map {DbusPropName: Property_type(Basic or Structure), ElementPropertyName, ElementPropertyType, FunctionPointer(in case of struct prop)}
-    typedef std::unordered_map<std::string, std::tuple<GstElemPropType, std::string, Types, std::function<void(void*)>>> PPTable;
+    typedef std::unordered_map<std::string, std::tuple<GstElemPropType, std::string, Types, std::function<void(void *)>>> PPTable;
     std::unordered_map<std::string, PPTable> pp_prop_match;
 
     // Delay Table with custom hash
@@ -265,31 +302,23 @@ class MediaPlayerPrivate {
     std::unordered_map<std::string, PPDelayTable> pp_bin_delay_map_;
 
     GstPipeline *pipeline_ = NULL;
-    GstElement *bin = NULL;
     GstCaps *caps_ = NULL;
     DecodeBinDelayParams params_;
     GstElement *pulsesink_ = NULL;
     GstElement *pulsedirectsrc_ = NULL;
     GstElement *pulsedirectsink_ = NULL;
     GstElement *pulsesrc_ = NULL;
-    GstElement *capsfilter = NULL;
 
-    /* Live source decoder elements */
-    GstElement *avdec_dsd = NULL;
-    GstElement *ddpdec = NULL;
-    GstElement *matdec = NULL;
-    GstElement *thdec = NULL;
-    GstElement *dtsxdec = NULL;
-    GstElement *oar = NULL;
-    ;
-    GstElement *decbin = NULL;
+    // Dummy ppbin
+    GstElement *dolbyppbin_ = NULL;
+    GstElement *virtualxppbin_ = NULL;
+
+    /* Live source decoders and parsers */
+    LiveSourceDecoders livesrc_decoders_;
+    LiveSourceParsers livesrc_parsers_;
 
     /* Live source decoder bin element */
-    GstElement *decoder_bin = NULL;
-
-    /* Live source parser elements */
-    GstElement *stream_detect = NULL;
-    GstElement *pcm_stream_detect = NULL;
+    GstElement *decoder_bin_ = NULL;
 
     /* Live source PP elements */
     GstElement *dolby_postproc_bin_ = NULL;
@@ -299,14 +328,12 @@ class MediaPlayerPrivate {
     GstElement *virtualx_postproc_bin_ = NULL;
     GstElement *soundx_ = NULL;
     GstElement *mcdyn_ = NULL;
-    GstElement *identity_sink = NULL;  // need to remove unused
-    GstElement *identity_src = NULL;   // need to remove unused
 
 #ifdef BASEMACHINE_qcs40x
     GstPad *melod_bin_src_pad_ = NULL;
     GstPad *melod_bin_sink_pad_ = NULL;
     GstElement *melod_postproc_bin_ = NULL;
-    GstElement *melod_current_ = NULL; // last linked element in melod bin
+    GstElement *melod_current_ = NULL;  // last linked element in melod bin
     GstElement *melod_bassmanagement_ = NULL;
     GstElement *melod_matrix_ = NULL;
     GstElement *melod_around_ = NULL;
@@ -320,17 +347,11 @@ class MediaPlayerPrivate {
 #endif
 
     bool disable_ddp_force_timeslice_decoding_ = false;
-    // gst_codec_type_t cur_codec_type;
-    // gst_codec_type_t new_codec_type;
-    // gint format = GST_SOURCE_FORMAT_UNKNOWN;
-    // gchar *sink_name = "splitter_music";
+    gst_codec_type_t cur_codec_type_;
+    gchar *sink_name_ = "splitter_music";
 
-    gint dts_spkr_mask_ = GST_DTS_SPKR_MASK;
-    gint sett1ccmode_ = GST_DTS_SETT1CCMODE;
-    gint tbhdx_small_spkr_mask_ = GST_DTS_TBHDX_SMALL_SPKR_MASK;
-    gdouble extpp_basslevel_ = GST_DTS_EXTPP_BASSLEVEL;
-    gdouble extpp_dynamics_ = GST_DTS_EXTPP_DYNAMICS;
-    gint extpp_speakersize_ = GST_DTS_EXTPP_SPEAKERSIZE;
+    DTSDecoderProperty dtsdecprops_;
+
     gst_dolby_graph_type_t dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP;
     gst_dts_graph_type_t dts_graph_ = GST_GRAPH_TYPE_DTSX_ONLY;
     gst_pcm_postproc_path pcm_postproc_path_ = PCM_NO_POSTPROC;
@@ -353,6 +374,7 @@ class MediaPlayerPrivate {
     bool is_raw_format_ = false;
     bool is_wake_lock_ = false;
     bool is_live_src_ = false;
+    bool is_ttp_enabled_ = true;
 
     // Gst Elements
     std::thread thread_;
@@ -377,7 +399,7 @@ class MediaPlayerPrivate {
     sd_bus *d_bus = NULL;
     // map to match the effects uuid with element names <uuid, element_name>;
     std::unordered_map<std::string, std::string> effects_uuid_map;
-    using GetAllFunction = int (*)(sd_bus_message*, void*, sd_bus_error*);
+    using GetAllFunction = int (*)(sd_bus_message *, void *, sd_bus_error *);
     std::unordered_map<std::string, std::tuple<std::string, std::string, GetAllFunction>> pp_elem_dbus_params_map;
 #endif
 
@@ -449,12 +471,12 @@ class MediaPlayerPrivate {
 #endif
     GstElement *CreateVirtualxPostprocBin();
     GstElement *CreateDolbyPostprocBin();
-    void CreateDecoderBin();
+    int CreateDecoders();
     GstCaps *SetDSDNonNativeCaps(GstCaps *caps);
     GstCaps *GetGstCaps(PASourceDeviceInfo_t info);
     static void RaisePauseBurstSignal();
     static gboolean IsNonDolbyCodec(gst_codec_type_t codec_type);
-    char * StreamTypeToString(gst_stream_type_t stream_type, gst_codec_type_t codec_type);
+    char *StreamTypeToString(gst_stream_type_t stream_type, gst_codec_type_t codec_type);
     guint64 GetChannelMaskFromChannelMap(guint8 channels, std::vector<std::string> channel_map);
     gint GetChannelPositionFromString(gchar *str);
 
@@ -538,6 +560,8 @@ class MediaPlayerPrivate {
 
     void SystemWakeLockToggle(bool lock);
     MediaPlayer::State StateToEnum(GstState state);
+    int InitElements();
+    void SetCallbacks();
     void MetadataChanged();
     void StateChanged(MediaPlayer::State state);
     void PlaybackStatusChanged(MediaPlayer::State state);
@@ -571,6 +595,9 @@ class MediaPlayerPrivate {
         GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
     static GstPadProbeReturn PCMStreamDetectPadProbeCallback(
         GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
+    static GstPadProbeReturn DecodebinPadProbeCallback(
+        GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
+    static GstPadProbeReturn LiveSourceDecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer user_data);
     static void ElementSetupCb(GstElement *pipeline, GstElement *element, gpointer user_data);
     static void DecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer data);
     void DBusDeinit();
@@ -590,9 +617,9 @@ class MediaPlayerPrivate {
         g_print("PP Element update: %s %d\n", elem_name.c_str(), (status ? 1 : 0));
     }
 
-    template<typename T>
+    template <typename T>
     void UpdateGstElemPropertyInt(std::string elem_name, std::string dbus_prop_name, T value) {
-        GstElement* elem = gst_bin_get_by_name(GST_BIN(pipeline_), elem_name.c_str());
+        GstElement *elem = gst_bin_get_by_name(GST_BIN(pipeline_), elem_name.c_str());
         PPTable pp_table = GetPPPropMatchTable(elem_name);
         // TODO: Check if the element is active in the pipeline
         if (!elem) {
@@ -612,8 +639,8 @@ class MediaPlayerPrivate {
         }
     }
 
-    template<typename T>
-    void SetElemPropertyInt(GstElement* elem, std::string prop_name, Types prop_type, T value) {
+    template <typename T>
+    void SetElemPropertyInt(GstElement *elem, std::string prop_name, Types prop_type, T value) {
         switch (prop_type) {
             case Types::kInt32:
                 g_object_set(G_OBJECT(elem), prop_name.c_str(), static_cast<int32_t>(value), NULL);
@@ -644,32 +671,32 @@ class MediaPlayerPrivate {
     void UpdateGstElemPropertyStr(std::string elem_name, std::string dbus_prop_name, std::string value);
 
     // Callback functions for handling Dap pointer properties
-    void UpdateDapEnableStatus(void* value);
-    void VirtualizerFrontSpeakerAngle(void* value);
-    void VirtualizerSurroundSpeakerAngle(void* value);
-    void VirtualizerRearSurroundSpeakerAngle(void* value);
-    void VirtualizerHeightSpeakerAngle(void* value);
-    void VirtualizerRearHeightSpeakerAngle(void* value);
-    void IntelligentEqEnable(void* value);
-    void IntelligentEqAmount(void* value);
-    void VolumeLevelerAmount(void* value);
-    void VolumeLevelerInTarget(void* value);
-    void VolumeLevelerOutTarget(void* value);
-    void DialogEnhancerEnable(void* value);
-    void DialogEnhancerAmount(void* value);
-    void DialogEnhancerDuckingAmt(void* value);
-    void MiDialogEnhancerEn(void* value);
-    void MiVolLevelerEn(void* value);
-    void MiIeqEn(void* value);
-    void MiSurroundBoostEn(void* value);
-    void BassEnhancerEnable(void* value);
-    void BassEnhancerBoostSet(void* value);
-    void BassEnhancerCutoffFreq(void* value);
-    void BassEnhancerWidthSet(void* value);
-    void RegulatorEnable(void* value);
-    void RegulatorSpeakerDistEnable(void* value);
-    void RegulatorRelaxationAmount(void* value);
-    void RegulatorTimbrePreservation(void* value);
+    void UpdateDapEnableStatus(void *value);
+    void VirtualizerFrontSpeakerAngle(void *value);
+    void VirtualizerSurroundSpeakerAngle(void *value);
+    void VirtualizerRearSurroundSpeakerAngle(void *value);
+    void VirtualizerHeightSpeakerAngle(void *value);
+    void VirtualizerRearHeightSpeakerAngle(void *value);
+    void IntelligentEqEnable(void *value);
+    void IntelligentEqAmount(void *value);
+    void VolumeLevelerAmount(void *value);
+    void VolumeLevelerInTarget(void *value);
+    void VolumeLevelerOutTarget(void *value);
+    void DialogEnhancerEnable(void *value);
+    void DialogEnhancerAmount(void *value);
+    void DialogEnhancerDuckingAmt(void *value);
+    void MiDialogEnhancerEn(void *value);
+    void MiVolLevelerEn(void *value);
+    void MiIeqEn(void *value);
+    void MiSurroundBoostEn(void *value);
+    void BassEnhancerEnable(void *value);
+    void BassEnhancerBoostSet(void *value);
+    void BassEnhancerCutoffFreq(void *value);
+    void BassEnhancerWidthSet(void *value);
+    void RegulatorEnable(void *value);
+    void RegulatorSpeakerDistEnable(void *value);
+    void RegulatorRelaxationAmount(void *value);
+    void RegulatorTimbrePreservation(void *value);
 
     // Delay Calculation functions
     void InitDelayTables();
@@ -707,10 +734,10 @@ class MediaPlayerPrivate {
     GstAudioChannelPosition StrToGSTPosition(std::string channel_str);
     uint16_t PositionToCHIDMatrix(GstAudioChannelPosition position);
     uint16_t PositionToCHIDAround(GstAudioChannelPosition position);
-    void BMHelper(std::string key, void* value_p);
-    void DRCHelper(std::string key, void* value_p);
-    void MatrixHelper(std::string key, void* value_p);
-    void AroundHelper(std::string key, void* value_p);
+    void BMHelper(std::string key, void *value_p);
+    void DRCHelper(std::string key, void *value_p);
+    void MatrixHelper(std::string key, void *value_p);
+    void AroundHelper(std::string key, void *value_p);
 
 #endif
 

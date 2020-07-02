@@ -36,6 +36,7 @@
 #include <memory>
 #include <string>
 #include <tuple>
+
 #include "mediaplayer_properties.h"
 /** \mainpage
  *
