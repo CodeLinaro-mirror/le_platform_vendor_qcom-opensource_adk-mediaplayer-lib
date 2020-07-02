@@ -30,6 +30,7 @@
 #include "mediaplayer-private.h"
 
 #include <adk/mediaplayer.h>
+
 #include <cmath>
 #include <iostream>
 
@@ -46,6 +47,7 @@
 
 GST_DEBUG_CATEGORY(mediaplayerlib_debug);
 #define GST_CAT_DEFAULT mediaplayerlib_debug
+#define LOGTAG "MEDIAPLAYER_PRIVATE"
 
 namespace adk {
 MediaPlayerPrivate::MediaPlayerPrivate() {
@@ -93,8 +95,9 @@ void MediaPlayerPrivate::WakeLockToggle(
     bool lock, std::string lock_name, int delay_ms) {
     if (lock_name.empty())
         return;
-
     syslog(LOG_INFO, "Wakelock: %s, status:%s, timeout:%ums \n",
+        lock_name.c_str(), lock ? "lock" : "unlock", delay_ms);
+    ADK_LOG_INFO(LOGTAG "Wakelock: %s, status:%s, timeout:%ums \n",
         lock_name.c_str(), lock ? "lock" : "unlock", delay_ms);
 
     long long delay = delay_ms * 1000000ll;
@@ -115,13 +118,17 @@ void MediaPlayerPrivate::WakeLockToggle(
                       << std::endl;
     }
 
-    if (wakelock_file.bad())
+    if (wakelock_file.bad()) {
         syslog(LOG_INFO, "Failed to acquire %s %s \n", lock_name.c_str(),
             lock ? "lock" : "unlock");
-    else
+        ADK_LOG_INFO(LOGTAG "Failed to acquire %s %s \n", lock_name.c_str(),
+            lock ? "lock" : "unlock");
+    } else {
         syslog(LOG_INFO, "Success to acquire %s %s\n", lock_name.c_str(),
             lock ? "lock" : "unlock");
-
+        ADK_LOG_INFO(LOGTAG "Success to acquire %s %s\n", lock_name.c_str(),
+            lock ? "lock" : "unlock");
+    }
     wakelock_file.close();
 }
 
@@ -195,7 +202,7 @@ gboolean MediaPlayerPrivate::BusCallback(
             GError *error;
             gst_message_parse_error(msg, &error, &debug);
             if (priv->is_live_src_) {
-                //TBD Handling the errors encountered in live source usecases
+                //TBD handle the errors encountered in live source usecases
             }
             if (priv->onError)
                 priv->onError(
@@ -272,10 +279,11 @@ gboolean MediaPlayerPrivate::BusCallback(
                         case GST_STATE_PLAYING:
                             priv->StateChanged(MediaPlayer::State::Playing);
                             if (priv->is_live_src_)
-                                //TBD handle streamtype change in livesource usecase
+                                /*TBD handle streamtype change in
+                                    livesource usecase */
 
-                        case GST_STATE_PAUSED:
-                            priv->StateChanged(MediaPlayer::State::Paused);
+                            case GST_STATE_PAUSED:
+                                priv->StateChanged(MediaPlayer::State::Paused);
                             break;
 
                         case GST_STATE_NULL:
@@ -675,19 +683,18 @@ void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
     }
 #endif
 
-    if(!sinkpad) {
+    if (!sinkpad) {
         sinkpad = gst_element_get_static_pad(priv->pulsesink_, "sink");
     }
 
     if (gst_pad_link(pad, sinkpad) != GST_PAD_LINK_OK) {
         g_printerr("%s :: Line %d, gst_pad_link failed", __func__, __LINE__);
     }
-
 }
-
 
 bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
     MediaPlayer::Flags flags, MediaPlayer::Properties props) {
+    ADK_LOG_INFO(LOGTAG "%s: MediaPlayerPrivate::Init", __func__);
     // Read value of compressed offload flag from database.
     GstPad *pad;
     if (config_) {
@@ -700,8 +707,10 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
     if (type != MediaPlayer::StreamType::ControlOnly) {
         // Technically this needs to be called just once, but repeated calls
         // will have no effect
-        if (!gst_init_check(0, NULL, NULL))
+        if (!gst_init_check(0, NULL, NULL)) {
+            ADK_LOG_ERROR(LOGTAG "Failed to initialise gstreamer framework");
             return false;
+        }
         GST_DEBUG_CATEGORY_INIT(
             mediaplayerlib_debug, "loop-back", 0, "loop-back");
         pipeline_ = GST_PIPELINE(gst_pipeline_new(name.c_str()));
@@ -724,7 +733,7 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
             pulsesink_ =
                 gst_element_factory_make("pulsedirectsink", "audiosink");
             g_object_set(pulsesink_, "provide-clock", FALSE, NULL);
-            g_object_set(pulsesink_, "device", "offload0", NULL);
+            g_object_set(pulsesink_, "device", SINKOFFLOAD0, NULL);
         } else {
             // Use standard pulsesink for other cases
             pulsesink_ = gst_element_factory_make("pulsesink", "audiosink");
@@ -753,17 +762,37 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
 #ifdef BASEMACHINE_qcs40x
         if (type == MediaPlayer::StreamType::Music && melod_flag_) {
             /* Create melod post proc bin
-             (audioconvert->drc->audioconvert->matrix->around->audioconvert->bassmanagement) */
+            (audioconvert->drc->audioconvert->matrix->
+                around->audioconvert->bassmanagement)*/
             CreateMelodPostprocBin();
         }
 #endif
         if (flags & MediaPlayer::Flags::EnableLiveSource) {
-            //TBD Initilaization of elements required for livesources
+            is_live_src_ = true;
+            ADK_LOG_INFO(LOGTAG "LiveSource flag is enabled");
+            /* All required plugins for live use cases are create at init time */
+            if (InitElements() < 0) {
+                ADK_LOG_INFO(LOGTAG "%s:Init Elements failed", __func__);
+                return false;
+            }
+
+            /* Create decoder-bin and different decoder elements */
+            if (CreateDecoders() < 0) {
+                ADK_LOG_INFO(LOGTAG "%s:Decoder elments creation failed", __func__);
+                return false;
+            }
+
+            /* Register callbacks for PCM and Dolby stream detect parser */
+            SetCallbacks();
         } else {
             if (compressed_offload_flag_) {
+                ADK_LOG_INFO(LOGTAG
+                    "Compressed-offload flag is enabled"
+                    "playbin will be created");
                 gint playbin_flags;
-                // Creating pipeline with playbin as compressed offload is enabled
-                pipeline_ = GST_PIPELINE(gst_element_factory_make("playbin", "player"));
+                // Creating pipeline with playbin as compressed-offload is enabled
+                pipeline_ = GST_PIPELINE(gst_element_factory_make(
+                    "playbin", "player"));
 
                 if (flags & MediaPlayer::Flags::EnableBuffering) {
                     g_object_get(pipeline_, "flags", &playbin_flags, NULL);
@@ -771,11 +800,16 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                     g_object_set(pipeline_, "flags", playbin_flags | (1 << 8), NULL);
                 }
 
-                g_signal_connect(pipeline_, "source-setup", G_CALLBACK(MediaPlayerPrivate::SourceSetup), this);
-                g_signal_connect(pipeline_, "element-setup", G_CALLBACK(MediaPlayerPrivate::ElementSetupCb), this);
+                g_signal_connect(pipeline_, "source-setup",
+                    G_CALLBACK(MediaPlayerPrivate::SourceSetup), this);
+                g_signal_connect(pipeline_, "element-setup",
+                    G_CALLBACK(MediaPlayerPrivate::ElementSetupCb), this);
                 g_object_set(pipeline_, "audio-sink", pulsesink_, NULL);
 
             } else {
+                ADK_LOG_INFO(LOGTAG
+                    "Compressed-offload flag is disabled"
+                    "uridecodebin will be created");
                 // Creating pipeline with uridecodebin
                 uridecodebin_ = gst_element_factory_make("uridecodebin", "player");
 
@@ -788,9 +822,9 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                     G_CALLBACK(MediaPlayerPrivate::SourceSetup), this);
                 gst_bin_add_many(GST_BIN(pipeline_), uridecodebin_, pulsesink_, NULL);
 #ifdef BASEMACHINE_qcs40x
-                if(melod_postproc_bin_) {
+                if (melod_postproc_bin_) {
                     gst_bin_add(GST_BIN(pipeline_), melod_postproc_bin_);
-                    if(!gst_element_link(melod_postproc_bin_, pulsesink_)) {
+                    if (!gst_element_link(melod_postproc_bin_, pulsesink_)) {
                         g_printerr("linking melod_postproc_bin to pulsesink failed\n");
                         gst_bin_remove(GST_BIN(pipeline_), melod_postproc_bin_);
                         g_object_unref(melod_postproc_bin_);
@@ -833,12 +867,14 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
     }
 }
 
-void MediaPlayerPrivate::SetPreferredSinkLatencyInMilliSeconds(std::chrono::milliseconds latency) {
-    /* Convert milliseconds to microseconds as buffer-time in pulsesink expects it to
-     * be in microseconds */
+void MediaPlayerPrivate::SetPreferredSinkLatencyInMilliSeconds(
+    std::chrono::milliseconds latency) {
+    /* Convert milliseconds to microseconds as buffer-time in pulsesink expects
+     * it to be in microseconds */
     gint64 latency_time = (gint64)(latency.count() * GST_USECOND);
     if (pulsesink_ && !compressed_offload_flag_ && stream_type_ != MediaPlayer::StreamType::Music) {
-        g_object_set(G_OBJECT(pulsesink_), "buffer-time", latency_time, "latency-time", (gint64)10000, NULL);
+        g_object_set(G_OBJECT(pulsesink_), "buffer-time", latency_time,
+            "latency-time", (gint64)10000, NULL);
     }
 }
 gint MediaPlayerPrivate::GetChannelPositionFromString(gchar *str) {
@@ -853,18 +889,22 @@ gint MediaPlayerPrivate::GetChannelPositionFromString(gchar *str) {
     return position;
 }
 
-guint64 MediaPlayerPrivate::GetChannelMaskFromChannelMap(guint8 channels, std::vector<std::string> channel_map) {
+guint64 MediaPlayerPrivate::GetChannelMaskFromChannelMap(guint8 channels,
+    std::vector<std::string> channel_map) {
     GstAudioChannelPosition gst_channel_positions[channels];
     guint8 channel_index = 0;
     guint64 channel_mask = 0;
     gchar *word;
 
     for (auto i = 0; i < channel_map.size(); i++) {
-        gst_channel_positions[channel_index++] = (GstAudioChannelPosition)GetChannelPositionFromString((gchar *)channel_map.at(i).c_str());
+        gst_channel_positions[channel_index++] =
+            (GstAudioChannelPosition)GetChannelPositionFromString((gchar *)channel_map.at(i).c_str());
     }
 
-    if (channel_index >= channels && !gst_audio_channel_positions_to_mask(gst_channel_positions, channels, false, &channel_mask))
+    if (channel_index >= channels && !gst_audio_channel_positions_to_mask(gst_channel_positions, channels, false, &channel_mask)) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "Failed to get channel mask from positions");
+        ADK_LOG_INFO(LOGTAG "Failed to get channel mask from positions");
+    }
     std::cout << "channel mask before returning= " << channel_mask << std::endl;
     return channel_mask;
 }
@@ -875,7 +915,8 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
     gchar *encoding_format = (gchar *)info.format_info_.encoding_formats_.at(0).c_str();
     params_.sampling_rate = info.sample_spec_.rate_;
     params_.channels = info.sample_spec_.channels_;
-    guint64 channel_mask = GetChannelMaskFromChannelMap(params_.channels, info.channel_map_);
+    guint64 channel_mask = GetChannelMaskFromChannelMap(params_.channels,
+        info.channel_map_);
 
     if (!g_strcmp0(encoding_format, "unknown-iec61937")) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, " Its unknown-iec61937 !!!");
@@ -902,7 +943,8 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
         encoding_format = "audio/x-raw";
         caps = gst_caps_new_simple(encoding_format, "layout", G_TYPE_STRING,
             "interleaved", "rate", G_TYPE_INT, params_.sampling_rate, "channels",
-            G_TYPE_INT, params_.channels, "channel-mask", GST_TYPE_BITMASK, channel_mask, "format", G_TYPE_STRING, "S16LE", NULL);
+            G_TYPE_INT, params_.channels, "channel-mask", GST_TYPE_BITMASK,
+            channel_mask, "format", G_TYPE_STRING, "S16LE", NULL);
     } else {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, " Bad Source Format !!!");
     }
@@ -910,7 +952,6 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
 }
 
 bool MediaPlayerPrivate::SetSource(setup_info_t info) {
-
     GstCaps *caps;
     guint i, size;
     gst_stream_type_t st = GST_STREAM_TYPE_ERROR;
@@ -926,7 +967,6 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
         size = gst_caps_get_size(caps);
     else
         return false;
-
     //TBD Pipeline creation depending on the incoming stream type
 }
 
@@ -1522,7 +1562,7 @@ GstElement *MediaPlayerPrivate::CreateVirtualxPostprocBin() {
 #endif
     } else {
         GST_CAT_WARNING(GST_CAT_DEFAULT,
-        "DTS Soundx not found! Soundx post processing is disabled");
+            "DTS Soundx not found! Soundx post processing is disabled");
         soundx_ = gst_element_factory_make("identity", "soundx_passthrough");
     }
 
@@ -1534,7 +1574,7 @@ GstElement *MediaPlayerPrivate::CreateVirtualxPostprocBin() {
 #endif
     } else {
         GST_CAT_WARNING(GST_CAT_DEFAULT,
-        "DTS mcdynamics not found! mcdynamics post processing is disabled");  
+            "DTS mcdynamics not found! mcdynamics post processing is disabled");
         mcdyn_ = gst_element_factory_make("identity", "mcdynamics_passthrough");
     }
 
@@ -1567,7 +1607,7 @@ GstElement *MediaPlayerPrivate::CreateDolbyPostprocBin() {
     dap_ = gst_element_factory_make("dap", "dap");
     if (!dap_) {
         GST_CAT_WARNING(GST_CAT_DEFAULT,
-        "Dolby DAP not found! DAP post processing is disabled");
+            "Dolby DAP not found! DAP post processing is disabled");
         dap_ = gst_element_factory_make("identity", "dap_passthrough");
         g_object_set(G_OBJECT(dap_), "signal-handoffs", FALSE, NULL);
     } else {
@@ -1588,8 +1628,8 @@ GstElement *MediaPlayerPrivate::CreateDolbyPostprocBin() {
     else {
         audioresampler_ = gst_element_factory_make(
             "identity", "audioresampler_passthrough");
-    g_object_set(
-                G_OBJECT(audioresampler_), "signal-handoffs", FALSE, NULL);
+        g_object_set(
+            G_OBJECT(audioresampler_), "signal-handoffs", FALSE, NULL);
     }
     GST_DEBUG_OBJECT(dolby_postproc_bin_, "adding %" GST_PTR_FORMAT, dap_);
     gst_bin_add(GST_BIN(dolby_postproc_bin_), dap_);
@@ -1619,15 +1659,243 @@ GstElement *MediaPlayerPrivate::CreateDolbyPostprocBin() {
     return dolby_postproc_bin_;
 }
 
-void MediaPlayerPrivate::CreateDecoderBin() {
-    //TBD Create a seperate bin for decoders
+int MediaPlayerPrivate::InitElements() {
+    ADK_LOG_INFO(LOGTAG "Initializing the elements required for livesource");
+    /* Create source and sink elements required */
+    pulsesrc_ = gst_element_factory_make("pulsesrc", "pulsesrc");
+    pulsesink_ = gst_element_factory_make("pulsesink", "pulsesink");
+    pulsedirectsrc_ = gst_element_factory_make("pulsedirectsrc",
+        "pulsedirectsrc");
+    pulsedirectsink_ = gst_element_factory_make("pulsedirectsink",
+        "pulsedirectsink");
+
+    if (NULL == pulsesrc_ || NULL == pulsesink_ || NULL == pulsedirectsrc_
+        || NULL == pulsedirectsink_) {
+        ADK_LOG_ERROR(LOGTAG "Couldn't create all te source and sink plugins");
+        return -1;
+    }
+
+    /* Create capsfilter and parser elements */
+    livesrc_parsers_.capsfilter = gst_element_factory_make(
+        "capsfilter", "capsfilter");
+    livesrc_parsers_.stream_detect = gst_element_factory_make(
+        "dolbystreamdetect", "iec61937parser");
+    livesrc_parsers_.pcm_stream_detect = gst_element_factory_make(
+        "pcmstreamdetect", "pcmdetector");
+    if (NULL == livesrc_parsers_.capsfilter || NULL == livesrc_parsers_.pcm_stream_detect
+        || NULL == livesrc_parsers_.stream_detect) {
+        ADK_LOG_ERROR(LOGTAG "Couldn't create all parser plugins\n");
+        return -1;
+    }
+    GST_CAT_DEBUG(GST_CAT_DEFAULT, "TTP ENABLED : %d", is_ttp_enabled_);
+    ADK_LOG_INFO(LOGTAG "TTP enabled: %d", is_ttp_enabled_);
+    if (is_ttp_enabled_) {
+        gst_pipeline_use_clock(GST_PIPELINE(pipeline_), NULL);
+        g_object_set(G_OBJECT(pulsedirectsrc_), "capture-timestamp", TRUE, NULL);
+        g_object_set(G_OBJECT(pulsedirectsrc_), "provide-clock", FALSE, NULL);
+        g_object_set(G_OBJECT(livesrc_parsers_.stream_detect),
+            "interpolate-timestamp", TRUE, NULL);
+        g_object_set(G_OBJECT(livesrc_parsers_.stream_detect),
+            "disable-flushing-on-discont", TRUE, NULL);
+    } else {
+        if (latency_ == LATENCY_LOW)
+            g_object_set(G_OBJECT(pulsesrc_), "stream-flags", 0x0000220f,
+                "buffer-time", (gint64)40000, "latency-time", (gint64)10000,
+                NULL);
+        else
+            g_object_set(G_OBJECT(pulsesrc_), "stream-flags", 0x0000220f,
+                "buffer-time", (gint64)600000, NULL);
+    }
+
+    /* Set encoding format to DSD */
+    g_object_set(G_OBJECT(pulsedirectsrc_), "encoding-format", "dsd", NULL);
+    /* Set tlength property for pulsedirectsink to DSD out buffer size */
+    g_object_set(G_OBJECT(pulsedirectsink_), "tlength", 32768, NULL);
+
+    if (is_ttp_enabled_) {
+        sink_props_ = gst_structure_from_string("sink_props,media.role=music", NULL);
+        g_object_set(G_OBJECT(pulsedirectsink_), "timestamp", TRUE, NULL);
+        g_object_set(G_OBJECT(pulsedirectsink_), "stream-properties", sink_props_, NULL);
+    } else {
+        sink_props_ = gst_structure_from_string("sink_props,media.role=music", NULL);
+        if (latency_ == LATENCY_LOW)
+            g_object_set(G_OBJECT(pulsesink_), "stream-flags", 0x0000220b,
+                "buffer-time", (gint64)150000, "latency-time", (gint64)4000,
+                "device", SINKOFFLOAD0, "sync", FALSE, "prebuf", (gint)0,
+                "stream-properties", sink_props_, NULL);
+        else
+            g_object_set(G_OBJECT(pulsesink_), "stream-flags", 0x0000220b,
+                "device", SINKOFFLOAD0, "slave-method", 2,
+                "stream-properties", sink_props_, NULL);
+    }
+
+    // temporarily representing post processing bin in pipeline; to be removed later
+    dolbyppbin_ = gst_element_factory_make("identity", "dolbyppbin");
+    virtualxppbin_ = gst_element_factory_make("identity", "virtualxppbin");
+    return 0;
 }
 
-GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer user_data){
+int MediaPlayerPrivate::CreateDecoders() {
+    /* create result bin */
+    decoder_bin_ = gst_bin_new("Decoder-Bin");
+    if (NULL == decoder_bin_) {
+        ADK_LOG_ERROR(LOGTAG "Failed to create decoder bin");
+        return -1;
+    }
+    livesrc_decoders_.livesrcdec = decoder_bin_;
+
+    /* create elements  */
+    livesrc_decoders_.avdec_dsd = gst_element_factory_make(
+        "avdec_dsd_msbf_planar", "avdec_dsd");
+    if (NULL == livesrc_decoders_.avdec_dsd) {
+        ADK_LOG_ERROR(LOGTAG "Failed to create dsd avdecoder");
+        return -1;
+    }
+
+    livesrc_decoders_.ddpdec = gst_element_factory_make("ddpdec", "ddp_decoder");
+    if (livesrc_decoders_.ddpdec) {
+        g_object_ref_sink(livesrc_decoders_.ddpdec);
+        if (!disable_ddp_force_timeslice_decoding_)
+            g_object_set(
+                G_OBJECT(livesrc_decoders_.ddpdec),
+                "force-timeslice-decoding", true, NULL);
+    } else {
+        GST_CAT_WARNING(GST_CAT_DEFAULT,
+            "Dolby Digital Plus decoder not found!"
+            "All the ddp buffers will be dropped");
+        ADK_LOG_WARNING(LOGTAG
+            "Dolby digital plus decoder is not found!"
+            "All the ddp buffers will be dropped");
+        livesrc_decoders_.ddpdec = gst_element_factory_make(
+            "valve", "ddp_decoder_valve");
+        g_object_set(G_OBJECT(livesrc_decoders_.ddpdec), "drop", TRUE, NULL);
+    }
+
+    livesrc_decoders_.matdec = gst_element_factory_make("matdec", "mat_decoder");
+    if (livesrc_decoders_.matdec) {
+        g_object_ref_sink(livesrc_decoders_.matdec);
+    } else {
+        GST_CAT_WARNING(GST_CAT_DEFAULT,
+            "Dolby MAT decoder not found! All the MAT buffers will be dropped");
+        ADK_LOG_WARNING(LOGTAG
+            "Dolby MAT decoder not found!"
+            "All the MAT buffers will be dropped");
+        livesrc_decoders_.matdec = gst_element_factory_make(
+            "valve", "mat_decoder_valve");
+        g_object_set(G_OBJECT(livesrc_decoders_.matdec), "drop", TRUE, NULL);
+    }
+
+    livesrc_decoders_.thdec = gst_element_factory_make("thdec", "truehd_decoder");
+    if (!livesrc_decoders_.thdec) {
+        livesrc_decoders_.thdec =
+            gst_element_factory_make("identity", "truehd_decoder_passthrough");
+        GST_CAT_WARNING(GST_CAT_DEFAULT,
+            "Dolby TrueHD decoder not found!"
+            "All the TrueHD buffers will be dropped");
+        ADK_LOG_WARNING(LOGTAG
+            "Dolby TrueHD decoder not found!"
+            "All the TrueHD buffers will be dropped");
+    }
+
+    if (dtsdecprops_.dts_disable_imax_)
+        livesrc_decoders_.dtsxdec = gst_element_factory_make(
+            "dtshddec", "dtshd_decoder");
+    else if (dtsdecprops_.dts_enable_pro_)
+        livesrc_decoders_.dtsxdec = gst_element_factory_make(
+            "dtsxprodec", "dtsxpro_decoder");
+    else
+        livesrc_decoders_.dtsxdec = gst_element_factory_make(
+            "dtsxdec", "dtsx_decoder");
+    if (livesrc_decoders_.dtsxdec) {
+        g_object_set(G_OBJECT(livesrc_decoders_.dtsxdec),
+            "spkrout", dtsdecprops_.dts_spkr_mask_, NULL);
+        if (!dtsdecprops_.dts_disable_imax_) {
+            g_object_set(G_OBJECT(livesrc_decoders_.dtsxdec),
+                "sett1ccmode", dtsdecprops_.sett1ccmode_, NULL);
+            g_object_set(
+                G_OBJECT(livesrc_decoders_.dtsxdec),
+                "extpp_basslevel", dtsdecprops_.extpp_basslevel_, NULL);
+            g_object_set(G_OBJECT(livesrc_decoders_.dtsxdec),
+                "extpp_dynamics", dtsdecprops_.extpp_dynamics_, NULL);
+            g_object_set(
+                G_OBJECT(livesrc_decoders_.dtsxdec),
+                "extpp_speakersize", dtsdecprops_.extpp_speakersize_, NULL);
+            g_object_set(G_OBJECT(livesrc_decoders_.dtsxdec),
+                "small-speaker-mask", dtsdecprops_.tbhdx_small_spkr_mask_, NULL);
+        }
+        if (dtsdecprops_.dts_enable_pro_) {
+            g_object_set(G_OBJECT(livesrc_decoders_.dtsxdec),
+                "nodialnorm", dtsdecprops_.nodialnorm_, NULL);
+            g_object_set(G_OBJECT(livesrc_decoders_.dtsxdec),
+                "sett1ccmode", dtsdecprops_.sett1ccmode_, NULL);
+        }
+
+    } else {
+        GST_CAT_WARNING(GST_CAT_DEFAULT,
+            "DTS decoder not found! All the dts buffers will be dropped");
+        ADK_LOG_WARNING(LOGTAG
+            "DTS decoder not found!"
+            "All the dts buffers will be dropped");
+        livesrc_decoders_.dtsxdec = gst_element_factory_make(
+            "valve", "dtsx_decoder_valve");
+        g_object_set(G_OBJECT(livesrc_decoders_.dtsxdec), "drop", TRUE, NULL);
+        g_object_ref_sink(livesrc_decoders_.dtsxdec);
+    }
+
+    livesrc_decoders_.decbin = gst_element_factory_make("decodebin", "decodebin");
+    if (!livesrc_decoders_.decbin) {
+        GST_CAT_WARNING(GST_CAT_DEFAULT,
+            "Decode bin not found!"
+            "All the non dolby encoded buffers will be dropped");
+        ADK_LOG_WARNING(LOGTAG
+            "Decode bin not found!"
+            "All the non dolby encoded buffers will be dropped");
+        livesrc_decoders_.decbin = gst_element_factory_make(
+            "valve", "decbin_parser_valve");
+        g_object_set(G_OBJECT(livesrc_decoders_.decbin), "drop", TRUE, NULL);
+    }
+    cur_codec_type_ = GST_CODEC_TYPE_DDP;
+    return 0;
+}
+
+void MediaPlayerPrivate::SetCallbacks() {
+    GstPad *pad;
+
+    /* Attach probe to monitor caps change of iec61937 parser*/
+    if (livesrc_parsers_.stream_detect) {
+        pad = gst_element_get_static_pad(livesrc_parsers_.stream_detect, "src");
+        gst_pad_add_probe(pad,
+            (GstPadProbeType)(GST_PAD_PROBE_TYPE_BLOCK | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM),
+            StreamDetectPadProbeCallback, this, NULL);
+        gst_object_unref(pad);
+    }
+    /* Attach probe to monitor caps change of pcm stream detector*/
+    if (livesrc_parsers_.pcm_stream_detect) {
+        pad = gst_element_get_static_pad(livesrc_parsers_.pcm_stream_detect, "src");
+        gst_pad_add_probe(pad,
+            (GstPadProbeType)(GST_PAD_PROBE_TYPE_BLOCK | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM),
+            PCMStreamDetectPadProbeCallback, this, NULL);
+        gst_object_unref(pad);
+    }
+    /* Attach a pad-added and a pad-probe callback to monitor the change in the caps of decodebin */
+    if (livesrc_decoders_.decbin != NULL) {
+        g_signal_connect(livesrc_decoders_.decbin, "pad-added",
+            G_CALLBACK(LiveSourceDecodebinPadAddedCb), this);
+    }
+}
+
+GstPadProbeReturn MediaPlayerPrivate::LiveSourceDecodebinPadAddedCb(
+    GstElement *element, GstPad *pad, gpointer user_data) {
+    //TBD decodebin pad-added signal handler
+}
+
+GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
+    GstPad *pad, GstPadProbeInfo *info, gpointer user_data) {
     //TBD Handling probe events of dolby stream detect iec61937 parser's pad
 }
 
-GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(GstPad *pad, GstPadProbeInfo *info, gpointer user_data){
+GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
+    GstPad *pad, GstPadProbeInfo *info, gpointer user_data) {
     //TBD Handling probe events of PCM stream detect parser's pad
 }
 
@@ -1679,203 +1947,203 @@ void MediaPlayerPrivate::UpdateGstElemPropertyStr(std::string elem_name, std::st
 }
 
 void MediaPlayerPrivate::VirtualizerFrontSpeakerAngle(void *value) {
-//     virtualizer_t *virtualizer = NULL;
-//     g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
-//     auto val = *(uint8_t *)value;
-//     virtualizer->virtualizer_front_speaker_angle = static_cast<uint32_t>(val);
-//     g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
+    //     virtualizer_t *virtualizer = NULL;
+    //     g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
+    //     auto val = *(uint8_t *)value;
+    //     virtualizer->virtualizer_front_speaker_angle = static_cast<uint32_t>(val);
+    //     g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
 }
 
 void MediaPlayerPrivate::VirtualizerSurroundSpeakerAngle(void *value) {
-//     virtualizer_t *virtualizer = NULL;
-//     g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
-//     auto val = *(uint8_t *)value;
-//     virtualizer->virtualizer_surround_speaker_angle = static_cast<uint32_t>(val);
-//     g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
+    //     virtualizer_t *virtualizer = NULL;
+    //     g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
+    //     auto val = *(uint8_t *)value;
+    //     virtualizer->virtualizer_surround_speaker_angle = static_cast<uint32_t>(val);
+    //     g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
 }
 
 void MediaPlayerPrivate::VirtualizerRearSurroundSpeakerAngle(void *value) {
-//     virtualizer_t *virtualizer = NULL;
-//     g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
-//     auto val = *(uint8_t *)value;
-//     virtualizer->virtualizer_rear_surround_speaker_angle = static_cast<uint32_t>(val);
-//     g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
+    //     virtualizer_t *virtualizer = NULL;
+    //     g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
+    //     auto val = *(uint8_t *)value;
+    //     virtualizer->virtualizer_rear_surround_speaker_angle = static_cast<uint32_t>(val);
+    //     g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
 }
 
 void MediaPlayerPrivate::VirtualizerHeightSpeakerAngle(void *value) {
-//     virtualizer_t *virtualizer = NULL;
-//     g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
-//     auto val = *(uint8_t *)value;
-//     virtualizer->virtualizer_height_speaker_angle = static_cast<uint32_t>(val);
-//     g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
+    //     virtualizer_t *virtualizer = NULL;
+    //     g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
+    //     auto val = *(uint8_t *)value;
+    //     virtualizer->virtualizer_height_speaker_angle = static_cast<uint32_t>(val);
+    //     g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
 }
 
 void MediaPlayerPrivate::VirtualizerRearHeightSpeakerAngle(void *value) {
-//     virtualizer_t *virtualizer = NULL;
-//     g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
-//     auto val = *(uint8_t *)value;
-//     virtualizer->virtualizer_rear_height_speaker_angle = static_cast<uint32_t>(val);
-//     g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
+    //     virtualizer_t *virtualizer = NULL;
+    //     g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
+    //     auto val = *(uint8_t *)value;
+    //     virtualizer->virtualizer_rear_height_speaker_angle = static_cast<uint32_t>(val);
+    //     g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
 }
 
 void MediaPlayerPrivate::IntelligentEqEnable(void *value) {
-//     intelligent_equalizer_t *ieq = NULL;
-//     g_object_get(G_OBJECT(dap), "intelligent-equalizer", &ieq, NULL);
-//     auto val = *(uint32_t *)value;
-//     ieq->ieq_en = static_cast<int32_t>(val);
-//     g_object_set(G_OBJECT(dap), "intelligent-equalizer", ieq, NULL);
+    //     intelligent_equalizer_t *ieq = NULL;
+    //     g_object_get(G_OBJECT(dap), "intelligent-equalizer", &ieq, NULL);
+    //     auto val = *(uint32_t *)value;
+    //     ieq->ieq_en = static_cast<int32_t>(val);
+    //     g_object_set(G_OBJECT(dap), "intelligent-equalizer", ieq, NULL);
 }
 
 void MediaPlayerPrivate::IntelligentEqAmount(void *value) {
-//     intelligent_equalizer_t *ieq = NULL;
-//     g_object_get(G_OBJECT(dap), "intelligent-equalizer", &ieq, NULL);
-//     auto val = *(uint8_t *)value;
-//     ieq->ieq_set = static_cast<int32_t>(val);
-//     g_object_set(G_OBJECT(dap), "intelligent-equalizer", ieq, NULL);
+    //     intelligent_equalizer_t *ieq = NULL;
+    //     g_object_get(G_OBJECT(dap), "intelligent-equalizer", &ieq, NULL);
+    //     auto val = *(uint8_t *)value;
+    //     ieq->ieq_set = static_cast<int32_t>(val);
+    //     g_object_set(G_OBJECT(dap), "intelligent-equalizer", ieq, NULL);
 }
 
 void MediaPlayerPrivate::VolumeLevelerAmount(void *value) {
-//     volume_leveler_t *vol_leveler = NULL;
-//     g_object_get(G_OBJECT(dap), "volume-leveler", &vol_leveler, NULL);
-//     auto val = *(uint8_t *)value;
-//     vol_leveler->volume_leveler_amount = static_cast<int32_t>(val);
-//     g_object_set(G_OBJECT(dap), "volume-leveler", vol_leveler, NULL);
+    //     volume_leveler_t *vol_leveler = NULL;
+    //     g_object_get(G_OBJECT(dap), "volume-leveler", &vol_leveler, NULL);
+    //     auto val = *(uint8_t *)value;
+    //     vol_leveler->volume_leveler_amount = static_cast<int32_t>(val);
+    //     g_object_set(G_OBJECT(dap), "volume-leveler", vol_leveler, NULL);
 }
 
 void MediaPlayerPrivate::VolumeLevelerInTarget(void *value) {
-//     volume_leveler_t *vol_leveler = NULL;
-//     g_object_get(G_OBJECT(dap), "volume-leveler", &vol_leveler, NULL);
-//     auto val = *(int32_t *)value;
-//     vol_leveler->volume_leveler_in_target = val;
-//     g_object_set(G_OBJECT(dap), "volume-leveler", vol_leveler, NULL);
+    //     volume_leveler_t *vol_leveler = NULL;
+    //     g_object_get(G_OBJECT(dap), "volume-leveler", &vol_leveler, NULL);
+    //     auto val = *(int32_t *)value;
+    //     vol_leveler->volume_leveler_in_target = val;
+    //     g_object_set(G_OBJECT(dap), "volume-leveler", vol_leveler, NULL);
 }
 
 void MediaPlayerPrivate::VolumeLevelerOutTarget(void *value) {
-//     volume_leveler_t *vol_leveler = NULL;
-//     g_object_get(G_OBJECT(dap), "volume-leveler", &vol_leveler, NULL);
-//     auto val = *(int32_t *)value;
-//     vol_leveler->volume_leveler_out_target = val;
-//     g_object_set(G_OBJECT(dap), "volume-leveler", vol_leveler, NULL);
+    //     volume_leveler_t *vol_leveler = NULL;
+    //     g_object_get(G_OBJECT(dap), "volume-leveler", &vol_leveler, NULL);
+    //     auto val = *(int32_t *)value;
+    //     vol_leveler->volume_leveler_out_target = val;
+    //     g_object_set(G_OBJECT(dap), "volume-leveler", vol_leveler, NULL);
 }
 
 void MediaPlayerPrivate::DialogEnhancerEnable(void *value) {
-//     dialog_enhancer_t *dialog_enhancer = NULL;
-//     g_object_get(G_OBJECT(dap), "dialog-enhancer", &dialog_enhancer, NULL);
-//     auto val = *(uint32_t *)value;
-//     dialog_enhancer->dialog_enhancer_enable = static_cast<bool>(val);
-//     g_object_set(G_OBJECT(dap), "dialog-enhancer", dialog_enhancer, NULL);
+    //     dialog_enhancer_t *dialog_enhancer = NULL;
+    //     g_object_get(G_OBJECT(dap), "dialog-enhancer", &dialog_enhancer, NULL);
+    //     auto val = *(uint32_t *)value;
+    //     dialog_enhancer->dialog_enhancer_enable = static_cast<bool>(val);
+    //     g_object_set(G_OBJECT(dap), "dialog-enhancer", dialog_enhancer, NULL);
 }
 
 void MediaPlayerPrivate::DialogEnhancerAmount(void *value) {
-//     dialog_enhancer_t *dialog_enhancer = NULL;
-//     g_object_get(G_OBJECT(dap), "dialog-enhancer", &dialog_enhancer, NULL);
-//     auto val = *(uint8_t *)value;
-//     dialog_enhancer->dialog_enhance_amt = static_cast<int32_t>(val);
-//     g_object_set(G_OBJECT(dap), "dialog-enhancer", dialog_enhancer, NULL);
+    //     dialog_enhancer_t *dialog_enhancer = NULL;
+    //     g_object_get(G_OBJECT(dap), "dialog-enhancer", &dialog_enhancer, NULL);
+    //     auto val = *(uint8_t *)value;
+    //     dialog_enhancer->dialog_enhance_amt = static_cast<int32_t>(val);
+    //     g_object_set(G_OBJECT(dap), "dialog-enhancer", dialog_enhancer, NULL);
 }
 
 void MediaPlayerPrivate::DialogEnhancerDuckingAmt(void *value) {
-//     dialog_enhancer_t *dialog_enhancer = NULL;
-//     g_object_get(G_OBJECT(dap), "dialog-enhancer", &dialog_enhancer, NULL);
-//     auto val = *(uint8_t *)value;
-//     dialog_enhancer->dialog_enhance_ducking_amt = static_cast<int32_t>(val);
-//     g_object_set(G_OBJECT(dap), "dialog-enhancer", dialog_enhancer, NULL);
+    //     dialog_enhancer_t *dialog_enhancer = NULL;
+    //     g_object_get(G_OBJECT(dap), "dialog-enhancer", &dialog_enhancer, NULL);
+    //     auto val = *(uint8_t *)value;
+    //     dialog_enhancer->dialog_enhance_ducking_amt = static_cast<int32_t>(val);
+    //     g_object_set(G_OBJECT(dap), "dialog-enhancer", dialog_enhancer, NULL);
 }
 
 void MediaPlayerPrivate::MiDialogEnhancerEn(void *value) {
-//     media_intelligence_t *mi = NULL;
-//     g_object_get(G_OBJECT(dap), "media-intelligence", &mi, NULL);
-//     auto val = *(uint32_t *)value;
-//     mi->mi_dialog_enhancer_en = static_cast<bool>(val);
-//     g_object_set(G_OBJECT(dap), "media-intelligence", mi, NULL);
+    //     media_intelligence_t *mi = NULL;
+    //     g_object_get(G_OBJECT(dap), "media-intelligence", &mi, NULL);
+    //     auto val = *(uint32_t *)value;
+    //     mi->mi_dialog_enhancer_en = static_cast<bool>(val);
+    //     g_object_set(G_OBJECT(dap), "media-intelligence", mi, NULL);
 }
 
 void MediaPlayerPrivate::MiVolLevelerEn(void *value) {
-//     media_intelligence_t *mi = NULL;
-//     g_object_get(G_OBJECT(dap), "media-intelligence", &mi, NULL);
-//     auto val = *(uint32_t *)value;
-//     mi->mi_vol_leveler_en = static_cast<bool>(val);
-//     g_object_set(G_OBJECT(dap), "media-intelligence", mi, NULL);
+    //     media_intelligence_t *mi = NULL;
+    //     g_object_get(G_OBJECT(dap), "media-intelligence", &mi, NULL);
+    //     auto val = *(uint32_t *)value;
+    //     mi->mi_vol_leveler_en = static_cast<bool>(val);
+    //     g_object_set(G_OBJECT(dap), "media-intelligence", mi, NULL);
 }
 
 void MediaPlayerPrivate::MiIeqEn(void *value) {
-//     media_intelligence_t *mi = NULL;
-//     g_object_get(G_OBJECT(dap), "media-intelligence", &mi, NULL);
-//     auto val = *(uint32_t *)value;
-//     mi->mi_ieq_en = static_cast<bool>(val);
-//     g_object_set(G_OBJECT(dap), "media-intelligence", mi, NULL);
+    //     media_intelligence_t *mi = NULL;
+    //     g_object_get(G_OBJECT(dap), "media-intelligence", &mi, NULL);
+    //     auto val = *(uint32_t *)value;
+    //     mi->mi_ieq_en = static_cast<bool>(val);
+    //     g_object_set(G_OBJECT(dap), "media-intelligence", mi, NULL);
 }
 
 void MediaPlayerPrivate::MiSurroundBoostEn(void *value) {
-//     media_intelligence_t *mi = NULL;
-//     g_object_get(G_OBJECT(dap), "media-intelligence", &mi, NULL);
-//     auto val = *(uint32_t *)value;
-//     mi->mi_surround_boost_en = static_cast<bool>(val);
-//     g_object_set(G_OBJECT(dap), "media-intelligence", mi, NULL);
+    //     media_intelligence_t *mi = NULL;
+    //     g_object_get(G_OBJECT(dap), "media-intelligence", &mi, NULL);
+    //     auto val = *(uint32_t *)value;
+    //     mi->mi_surround_boost_en = static_cast<bool>(val);
+    //     g_object_set(G_OBJECT(dap), "media-intelligence", mi, NULL);
 }
 
 void MediaPlayerPrivate::BassEnhancerEnable(void *value) {
-//     bass_enhancer_t *bass_enhancer = NULL;
-//     g_object_get(G_OBJECT(dap), "bass-enhancer", &bass_enhancer, NULL);
-//     auto val = *(uint32_t *)value;
-//     bass_enhancer->bass_enhancer_enable = static_cast<bool>(val);
-//     g_object_set(G_OBJECT(dap), "bass-enhancer", bass_enhancer, NULL);
+    //     bass_enhancer_t *bass_enhancer = NULL;
+    //     g_object_get(G_OBJECT(dap), "bass-enhancer", &bass_enhancer, NULL);
+    //     auto val = *(uint32_t *)value;
+    //     bass_enhancer->bass_enhancer_enable = static_cast<bool>(val);
+    //     g_object_set(G_OBJECT(dap), "bass-enhancer", bass_enhancer, NULL);
 }
 
 void MediaPlayerPrivate::BassEnhancerWidthSet(void *value) {
-//     bass_enhancer_t *bass_enhancer = NULL;
-//     g_object_get(G_OBJECT(dap), "bass-enhancer", &bass_enhancer, NULL);
-//     auto val = *(int32_t *)value;
-//     bass_enhancer->bass_enhancer_width_set = val;
-//     g_object_set(G_OBJECT(dap), "bass-enhancer", bass_enhancer, NULL);
+    //     bass_enhancer_t *bass_enhancer = NULL;
+    //     g_object_get(G_OBJECT(dap), "bass-enhancer", &bass_enhancer, NULL);
+    //     auto val = *(int32_t *)value;
+    //     bass_enhancer->bass_enhancer_width_set = val;
+    //     g_object_set(G_OBJECT(dap), "bass-enhancer", bass_enhancer, NULL);
 }
 
 void MediaPlayerPrivate::BassEnhancerCutoffFreq(void *value) {
-//     bass_enhancer_t *bass_enhancer = NULL;
-//     g_object_get(G_OBJECT(dap), "bass-enhancer", &bass_enhancer, NULL);
-//     auto val = *(int32_t *)value;
-//     bass_enhancer->bass_enhancer_cutoff_freq = static_cast<uint32_t>(val);
-//     g_object_set(G_OBJECT(dap), "bass-enhancer", bass_enhancer, NULL);
+    //     bass_enhancer_t *bass_enhancer = NULL;
+    //     g_object_get(G_OBJECT(dap), "bass-enhancer", &bass_enhancer, NULL);
+    //     auto val = *(int32_t *)value;
+    //     bass_enhancer->bass_enhancer_cutoff_freq = static_cast<uint32_t>(val);
+    //     g_object_set(G_OBJECT(dap), "bass-enhancer", bass_enhancer, NULL);
 }
 
 void MediaPlayerPrivate::BassEnhancerBoostSet(void *value) {
-//     bass_enhancer_t *bass_enhancer = NULL;
-//     g_object_get(G_OBJECT(dap), "bass-enhancer", &bass_enhancer, NULL);
-//     auto val = *(int32_t *)value;
-//     bass_enhancer->bass_enhancer_boost_set = val;
-//     g_object_set(G_OBJECT(dap), "bass-enhancer", bass_enhancer, NULL);
+    //     bass_enhancer_t *bass_enhancer = NULL;
+    //     g_object_get(G_OBJECT(dap), "bass-enhancer", &bass_enhancer, NULL);
+    //     auto val = *(int32_t *)value;
+    //     bass_enhancer->bass_enhancer_boost_set = val;
+    //     g_object_set(G_OBJECT(dap), "bass-enhancer", bass_enhancer, NULL);
 }
 
 void MediaPlayerPrivate::RegulatorEnable(void *value) {
-//     audio_regulator_t *audio_reg = NULL;
-//     g_object_get(G_OBJECT(dap), "audio-regulator", &audio_reg, NULL);
-//     auto val = *(uint32_t *)value;
-//     audio_reg->regulator_enable = static_cast<int32_t>(val);
-//     g_object_set(G_OBJECT(dap), "audio-regulator", audio_reg, NULL);
+    //     audio_regulator_t *audio_reg = NULL;
+    //     g_object_get(G_OBJECT(dap), "audio-regulator", &audio_reg, NULL);
+    //     auto val = *(uint32_t *)value;
+    //     audio_reg->regulator_enable = static_cast<int32_t>(val);
+    //     g_object_set(G_OBJECT(dap), "audio-regulator", audio_reg, NULL);
 }
 
 void MediaPlayerPrivate::RegulatorSpeakerDistEnable(void *value) {
-//     audio_regulator_t *audio_reg = NULL;
-//     g_object_get(G_OBJECT(dap), "audio-regulator", &audio_reg, NULL);
-//     auto val = *(uint32_t *)value;
-//     audio_reg->regulator_speaker_dist_enable = static_cast<int32_t>(val);
-//     g_object_set(G_OBJECT(dap), "audio-regulator", audio_reg, NULL);
+    //     audio_regulator_t *audio_reg = NULL;
+    //     g_object_get(G_OBJECT(dap), "audio-regulator", &audio_reg, NULL);
+    //     auto val = *(uint32_t *)value;
+    //     audio_reg->regulator_speaker_dist_enable = static_cast<int32_t>(val);
+    //     g_object_set(G_OBJECT(dap), "audio-regulator", audio_reg, NULL);
 }
 
 void MediaPlayerPrivate::RegulatorRelaxationAmount(void *value) {
-//     audio_regulator_t *audio_reg = NULL;
-//     g_object_get(G_OBJECT(dap), "audio-regulator", &audio_reg, NULL);
-//     auto val = *(uint8_t *)value;
-//     audio_reg->regulator_relaxation_amount = static_cast<int32_t>(val);
-//     g_object_set(G_OBJECT(dap), "audio-regulator", audio_reg, NULL);
+    //     audio_regulator_t *audio_reg = NULL;
+    //     g_object_get(G_OBJECT(dap), "audio-regulator", &audio_reg, NULL);
+    //     auto val = *(uint8_t *)value;
+    //     audio_reg->regulator_relaxation_amount = static_cast<int32_t>(val);
+    //     g_object_set(G_OBJECT(dap), "audio-regulator", audio_reg, NULL);
 }
 
 void MediaPlayerPrivate::RegulatorTimbrePreservation(void *value) {
-//     audio_regulator_t *audio_reg = NULL;
-//     g_object_get(G_OBJECT(dap), "audio-regulator", &audio_reg, NULL);
-//     auto val = *(uint8_t *)value;
-//     audio_reg->regulator_timbre_preservation = static_cast<int32_t>(val);
-//     g_object_set(G_OBJECT(dap), "audio-regulator", audio_reg, NULL);
+    //     audio_regulator_t *audio_reg = NULL;
+    //     g_object_get(G_OBJECT(dap), "audio-regulator", &audio_reg, NULL);
+    //     auto val = *(uint8_t *)value;
+    //     audio_reg->regulator_timbre_preservation = static_cast<int32_t>(val);
+    //     g_object_set(G_OBJECT(dap), "audio-regulator", audio_reg, NULL);
 }
 
 uint64_t MediaPlayerPrivate::GetGSTPipelineDelay() {
@@ -1891,8 +2159,7 @@ void MediaPlayerPrivate::UpdateDelayOnDecoderBinChange(std::vector<std::string> 
     if (decode_bin_formats.size() < 2) {
         return;
     }
-    if (decode_bin_formats[0] == std::string(adk::mediaplayerlib::kAppSrc) ||
-        decode_bin_formats[0] == std::string(adk::mediaplayerlib::kUridecodeBin)) {
+    if (decode_bin_formats[0] == std::string(adk::mediaplayerlib::kAppSrc) || decode_bin_formats[0] == std::string(adk::mediaplayerlib::kUridecodeBin)) {
         if (decode_bin_formats[1] == adk::mediaplayerlib::kPcm) {
             decode_bin_delay = params.channels;
         } else {
@@ -1930,30 +2197,52 @@ void MediaPlayerPrivate::UpdateDelayOnDecoderBinChange(std::vector<std::string> 
 }
 
 void MediaPlayerPrivate::UpdateDelayOnPPBinChange(std::vector<std::string> pp_bin_elements, PPBinDelayParams params) {
-//     uint64_t pp_bin_delay = 0;
-//     for (auto &elem_name : pp_bin_elements) {
-//         if (pp_bin_delay_map_.find(elem_name) != pp_bin_delay_map_.end()) {
-//             PPDelayTable delay_table = pp_bin_delay_map_[elem_name];
-//             if (delay_table.find(params) != delay_table.end()) {
-//                 pp_bin_delay += delay_table[params];
-//             } else {
-//                 pp_bin_delay += delay_fields.kPluginDelayDefault;
-//             }
-//         } else {
-//             pp_bin_delay += delay_fields.kPluginDelayDefault;
-//         }
-//     }
-//     if (pp_bin_delay != delay_fields.pp_bin_delay) {
-//         delay_fields.gst_pipeline_delay -= delay_fields.pp_bin_delay;
-//         delay_fields.pp_bin_delay = pp_bin_delay;
-//         delay_fields.gst_pipeline_delay += delay_fields.pp_bin_delay;
-//#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
-//         EmitPropertyChangeSignal("GSTPipelineDelay");
-//#endif
-//         if (onTotalPipelineDelayChange) {
-//             onTotalPipelineDelayChange(GetTotalDelay());
-//         }
-//     }
+    //     uint64_t pp_bin_delay = 0;
+    //     for (auto &elem_name : pp_bin_elements) {
+    //         if (pp_bin_delay_map_.find(elem_name) != pp_bin_delay_map_.end()) {
+    //             PPDelayTable delay_table = pp_bin_delay_map_[elem_name];
+    //             if (delay_table.find(params) != delay_table.end()) {
+    //                 pp_bin_delay += delay_table[params];
+    //             } else {
+    //                 pp_bin_delay += delay_fields.kPluginDelayDefault;
+    //             }
+    //         } else {
+    //             pp_bin_delay += delay_fields.kPluginDelayDefault;
+    //         }
+    //     }
+    //     if (pp_bin_delay != delay_fields.pp_bin_delay) {
+    //         delay_fields.gst_pipeline_delay -= delay_fields.pp_bin_delay;
+    //         delay_fields.pp_bin_delay = pp_bin_delay;
+    //         delay_fields.gst_pipeline_delay += delay_fields.pp_bin_delay;
+    //#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
+    //         EmitPropertyChangeSignal("GSTPipelineDelay");
+    //#endif
+    //         if (onTotalPipelineDelayChange) {
+    //             onTotalPipelineDelayChange(GetTotalDelay());
+    //         }
+    //     }
+    //     uint64_t pp_bin_delay = 0;
+    //     for (auto &elem_name : pp_bin_elements) {
+    //         if (pp_bin_delay_map_.find(elem_name) != pp_bin_delay_map_.end()) {
+    //             PPDelayTable delay_table = pp_bin_delay_map_[elem_name];
+    //             if (delay_table.find(params) != delay_table.end()) {
+    //                 pp_bin_delay += delay_table[params];
+    //             } else {
+    //                 pp_bin_delay += delay_fields.kPluginDelayDefault;
+    //             }
+    //         } else {
+    //             pp_bin_delay += delay_fields.kPluginDelayDefault;
+    //         }
+    //     }
+    //     if (pp_bin_delay != delay_fields.pp_bin_delay) {
+    //         delay_fields.gst_pipeline_delay -= delay_fields.pp_bin_delay;
+    //         delay_fields.pp_bin_delay = pp_bin_delay;
+    //         delay_fields.gst_pipeline_delay += delay_fields.pp_bin_delay;
+    //         EmitPropertyChangeSignal("GSTPipelineDelay");
+    //         if (onTotalPipelineDelayChange) {
+    //             onTotalPipelineDelayChange(GetTotalDelay());
+    //         }
+    //     }
 }
 
 }  // namespace adk
