@@ -35,7 +35,6 @@
 #include <gst/audio/audio-channels.h>
 #include <gst/gst.h>
 #include <stdint.h>
-#include <dolby_dap.h>
 
 #ifdef BASEMACHINE_qcs40x
 #include <systemdq/sd-bus.h>
@@ -49,7 +48,9 @@
 
 #include <adk/config/config.h>
 #include <adk/mediaplayer.h>
+#include <dolby_dap.h>
 
+#include <algorithm>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
@@ -58,6 +59,7 @@
 #include <iterator>
 #include <mutex>
 #include <sstream>
+#include <stack>
 #include <thread>
 #include <unordered_map>
 
@@ -110,6 +112,8 @@ typedef enum {
     GST_DEVICE_INACTIVE,
     GST_DEVICE_ACTIVE,
 } gst_device_status_t;
+
+
 
 typedef enum {
     PCM_NO_POSTPROC,
@@ -213,6 +217,12 @@ struct DTSDecoderProperty {
     gint nodialnorm_ = GST_DTSX_PRO_NODIALNORM;
 };
 
+/* stacks to keep track of elements in bins */
+struct BinElementsStacks {
+    std::stack<GstElement *> decoder_bin_stack;
+    std::stack<GstElement *> pipeline_stack;
+};
+
 class MediaPlayerPrivate {
  private:
     /* Live and non-live source common elements */
@@ -310,8 +320,7 @@ class MediaPlayerPrivate {
     GstElement *pulsesrc_ = NULL;
 
     // Dummy ppbin
-    GstElement *dolbyppbin_ = NULL;
-    GstElement *virtualxppbin_ = NULL;
+    GstElement *postprocbin_ = NULL;
 
     /* Live source decoders and parsers */
     LiveSourceDecoders livesrc_decoders_;
@@ -319,6 +328,8 @@ class MediaPlayerPrivate {
 
     /* Live source decoder bin element */
     GstElement *decoder_bin_ = NULL;
+
+    BinElementsStacks bin_ele_stacks_;
 
     /* Live source PP elements */
     GstElement *dolby_postproc_bin_ = NULL;
@@ -375,6 +386,8 @@ class MediaPlayerPrivate {
     bool is_wake_lock_ = false;
     bool is_live_src_ = false;
     bool is_ttp_enabled_ = true;
+    bool is_stream_pcm_ = false;
+    bool is_stream_dsd_ = false;
 
     // Gst Elements
     std::thread thread_;
@@ -432,6 +445,9 @@ class MediaPlayerPrivate {
     const gchar *format_;
     int channel_count_ = 1;
     guint64 channel_mask_ = 0;
+    /* Blocksize and capture-interval for pulsedirectsrc */
+    int blocksize_ = 0;
+    guint64 capture_interval_ = 0;
 
 #ifdef BASEMACHINE_qcs40x
     int hw_channel_count_ = 0;
@@ -486,6 +502,7 @@ class MediaPlayerPrivate {
     bool Init(std::string app_name, MediaPlayer::StreamType type,
         MediaPlayer::Flags flags, MediaPlayer::Properties props);
     bool SetSource(setup_info_t info);
+    int CreateSourceBin(setup_info_t info);
     bool SetSource(std::string uri);
     bool SetSource(MediaPlayer::MediaInfo info,
         std::function<void(size_t size)> needDataCb,
@@ -496,6 +513,8 @@ class MediaPlayerPrivate {
         std::function<void(void)> enoughDataCb);
     void SetPreferredSinkLatencyInMilliSeconds(std::chrono::milliseconds latency);
     void DeviceRemoved();
+    int RemoveElementsFromBin(GstElement *element,
+        std::stack<GstElement *> bin_stack);
     void SetDolbyGraph(std::string graph);
     void SetVirtualXGraph(std::string graph);
     bool PushBuffer(void *data, size_t size);
