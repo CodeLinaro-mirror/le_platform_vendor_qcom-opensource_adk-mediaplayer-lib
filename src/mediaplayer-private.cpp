@@ -1045,14 +1045,14 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
 
     params_.sampling_rate = info.sample_spec_.rate_;
     GST_CAT_DEBUG(GST_CAT_DEFAULT, " sample rate: %d ", params_.sampling_rate);
-    ADK_LOG_INFO(LOGTAG, "sample rate: %d", params_.sampling_rate);
+    ADK_LOG_INFO(LOGTAG "sample rate: %d", params_.sampling_rate);
     params_.channels = info.sample_spec_.channels_;
     GST_CAT_DEBUG(GST_CAT_DEFAULT, " Channels: %d ", params_.channels);
-    ADK_LOG_INFO(LOGTAG, "Channels: %d", params_.channels);
+    ADK_LOG_INFO(LOGTAG "Channels: %d", params_.channels);
     guint64 channel_mask = GetChannelMaskFromChannelMap(params_.channels,
         info.channel_map_);
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "channel mask %0x", channel_mask);
-    ADK_LOG_INFO(LOGTAG, "channel mask %0x", channel_mask);
+    ADK_LOG_INFO(LOGTAG "channel mask %0x", channel_mask);
 
     blocksize_ = info.buffer_size_;
     GST_CAT_DEBUG(GST_CAT_DEFAULT, " Blocksize: %d ", blocksize_);
@@ -1114,7 +1114,7 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
     gst_caps_set_simple(caps, "layout", G_TYPE_STRING, "interleaved", NULL);
 
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "encoding_format is :%s", encoding_format);
-    ADK_LOG_INFO(LOGTAG, "encoding_format is :%s", encoding_format);
+    ADK_LOG_INFO(LOGTAG "encoding_format is :%s", encoding_format);
 
     if (is_ttp_enabled_) {
         // Calculating capture interval for pulsedirectsrc
@@ -1130,12 +1130,16 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
                     / params_.sampling_rate);
     }
 
-    ADK_LOG_INFO(LOGTAG, "Blocksize :%d\n", blocksize_);
+    ADK_LOG_INFO(LOGTAG "Blocksize :%d\n", blocksize_);
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "Blocksize :%d\n", blocksize_);
-    ADK_LOG_INFO(LOGTAG, "Capture interval :%lu\n", capture_interval_);
-    GST_CAT_DEBUG(GST_CAT_DEFAULT, "Capture interval :%lu\n", capture_interval_);
+    ADK_LOG_INFO(LOGTAG
+        "Capture interval while setting is %" PRIu64 "\n",
+        capture_interval_);
+    GST_CAT_DEBUG(GST_CAT_DEFAULT,
+        "Capture interval is %" PRIu64 "\n",
+        capture_interval_);
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "caps :%s", gst_caps_to_string(caps));
-    ADK_LOG_INFO(LOGTAG, "caps :%s", gst_caps_to_string(caps));
+    ADK_LOG_INFO(LOGTAG "caps :%s", gst_caps_to_string(caps));
 
     return caps;
 }
@@ -1144,14 +1148,14 @@ int MediaPlayerPrivate::CreateSourceBin(setup_info_t info) {
     GstCaps *caps;
     guint i, size;
 
-    ADK_LOG_INFO(LOGTAG, "%s:Set device name to source and caps to capsfilter", __func__);
+    ADK_LOG_INFO(LOGTAG "%s:Set device name to source and caps to capsfilter", __func__);
     cur_device_name_ = (gchar *)info.device_info.name_.c_str();
     caps = GetGstCaps(info.device_info);
 
     if (caps != NULL)
         size = gst_caps_get_size(caps);
     else {
-        ADK_LOG_ERROR(LOGTAG, "%s:%d, Caps is NULL", __func__, __LINE__);
+        ADK_LOG_ERROR(LOGTAG "%s:%d, Caps is NULL", __func__, __LINE__);
         return -1;
     }
 
@@ -1164,8 +1168,8 @@ int MediaPlayerPrivate::CreateSourceBin(setup_info_t info) {
         // else the stream type will be encoded
     }
 
-    ADK_LOG_INFO(LOGTAG, "Current device name:%s", cur_device_name_);
-    ADK_LOG_INFO(LOGTAG, "Caps:%s", gst_caps_to_string(caps));
+    ADK_LOG_INFO(LOGTAG "Current device name:%s", cur_device_name_);
+    ADK_LOG_INFO(LOGTAG "Caps:%s", gst_caps_to_string(caps));
 
     if (is_ttp_enabled_) {
         ADK_LOG_INFO(LOGTAG "Blocksize while setting is: %d", blocksize_);
@@ -1185,14 +1189,14 @@ int MediaPlayerPrivate::CreateSourceBin(setup_info_t info) {
     }
 
     if (is_stream_dsd_ || is_ttp_enabled_) {
-        ADK_LOG_INFO(LOGTAG, "setting device name to pulsedirectsrc");
+        ADK_LOG_INFO(LOGTAG "setting device name to pulsedirectsrc");
         g_object_set(G_OBJECT(pulsedirectsrc_), "device", cur_device_name_, NULL);
 
         GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, pulsedirectsrc_);
-        ADK_LOG_INFO(LOGTAG, "adding pulsedirectsrc to pipeline");
+        ADK_LOG_INFO(LOGTAG "adding pulsedirectsrc to pipeline");
         if (!gst_bin_add(GST_BIN(pipeline_), pulsedirectsrc_)) {
             GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add pulsedirectsrc to pipeline\n");
-            ADK_LOG_ERROR(LOGTAG, "couldn't add pulsedirectsrc to pipeline\n");
+            ADK_LOG_ERROR(LOGTAG "couldn't add pulsedirectsrc to pipeline\n");
             return -1;
         }
         bin_ele_stacks_.pipeline_stack.push(pulsedirectsrc_);
@@ -1202,37 +1206,37 @@ int MediaPlayerPrivate::CreateSourceBin(setup_info_t info) {
         ADK_LOG_INFO(LOGTAG, "adding capsfilter to pipeline");
         if (!gst_bin_add(GST_BIN(pipeline_), livesrc_parsers_.capsfilter)) {
             GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add capsfilter to pipeline\n");
-            ADK_LOG_ERROR(LOGTAG, "couldn't add capsfilter to pipeline\n");
+            ADK_LOG_ERROR(LOGTAG "couldn't add capsfilter to pipeline\n");
             return -1;
         }
         bin_ele_stacks_.pipeline_stack.push(livesrc_parsers_.capsfilter);
 
         GST_DEBUG_OBJECT(pipeline_, "linking..pulsedirectsrc->capsfilter");
-        ADK_LOG_INFO(LOGTAG, "linking..pulsedirectsrc->capsfilter");
+        ADK_LOG_INFO(LOGTAG "linking..pulsedirectsrc->capsfilter");
         if (!gst_element_link(pulsedirectsrc_, livesrc_parsers_.capsfilter)) {
-            ADK_LOG_ERROR(LOGTAG, "%s:%d, Could not link pulsedirectsrc->capsfilter",
+            ADK_LOG_ERROR(LOGTAG "%s:%d, Could not link pulsedirectsrc->capsfilter",
                 __func__, __LINE__);
             g_printerr("Could not link pulsedirectsrc->capsfilter\n");
             return -1;
         }
     } else {
-        ADK_LOG_INFO(LOGTAG, "setting device name to pulsesrc");
+        ADK_LOG_INFO(LOGTAG "setting device name to pulsesrc");
         g_object_set(G_OBJECT(pulsesrc_), "device", cur_device_name_, NULL);
 
         GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, pulsesrc_);
-        ADK_LOG_INFO(LOGTAG, "adding pulsesrc to pipeline");
+        ADK_LOG_INFO(LOGTAG "adding pulsesrc to pipeline");
         gst_bin_add(GST_BIN(pipeline_), pulsesrc_);
         bin_ele_stacks_.pipeline_stack.push(pulsesrc_);
 
         GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT,
             livesrc_parsers_.capsfilter);
-        ADK_LOG_INFO(LOGTAG, "adding capsfilter to pipeline");
+        ADK_LOG_INFO(LOGTAG "adding capsfilter to pipeline");
         gst_bin_add(GST_BIN(pipeline_), livesrc_parsers_.capsfilter);
         bin_ele_stacks_.pipeline_stack.push(livesrc_parsers_.capsfilter);
 
-        ADK_LOG_INFO(LOGTAG, "Linking pulsesrc->capsfilter");
+        ADK_LOG_INFO(LOGTAG "Linking pulsesrc->capsfilter");
         if (!gst_element_link(pulsesrc_, livesrc_parsers_.capsfilter)) {
-            ADK_LOG_ERROR(LOGTAG, "%s:%d, Could not link pulsesrc->capsfilter",
+            ADK_LOG_ERROR(LOGTAG "%s:%d, Could not link pulsesrc->capsfilter",
                 __func__, __LINE__);
             g_printerr("Could not link pulsesrc->capsfilter\n");
             return -1;
@@ -1245,15 +1249,15 @@ int MediaPlayerPrivate::CreateSourceBin(setup_info_t info) {
 
 bool MediaPlayerPrivate::SetSource(setup_info_t info) {
     GstPad *pad;
-    ADK_LOG_INFO(LOGTAG, "%s: Device added", __func__);
+    ADK_LOG_INFO(LOGTAG "%s: Device added", __func__);
 
     if (!is_live_src_) {
-        ADK_LOG_ERROR(LOGTAG, "Not a LiveSource");
+        ADK_LOG_ERROR(LOGTAG "Not a LiveSource");
         return false;
     }
 
     if (device_status_ == GST_DEVICE_ACTIVE) {
-        ADK_LOG_WARNING(LOGTAG, "device is already active\n");
+        ADK_LOG_WARNING(LOGTAG "device is already active\n");
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "device is already active\n");
         return true;
     }
@@ -1261,7 +1265,7 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
     /* Set device name to source, caps to capsfilter and
         add source and capsfilter to pipeline */
     if (CreateSourceBin(info) < 0) {
-        ADK_LOG_ERROR("%s:%d, Error in CreateSourceBin", __func__, __LINE__);
+        ADK_LOG_ERROR(LOGTAG "%s:%d, Error in CreateSourceBin", __func__, __LINE__);
         return false;
     }
 
@@ -1271,19 +1275,19 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
 
     if (is_stream_pcm_) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "Incoming stream type is PCM");
-        ADK_LOG_INFO(LOGTAG, "Incoming stream type is PCM");
+        ADK_LOG_INFO(LOGTAG "Incoming stream type is PCM");
 
         GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT,
             livesrc_parsers_.pcm_stream_detect);
-        ADK_LOG_INFO(LOGTAG, "adding pcm_stream_detect parser to pipeline");
+        ADK_LOG_INFO(LOGTAG "adding pcm_stream_detect parser to pipeline");
         gst_bin_add(GST_BIN(pipeline_), livesrc_parsers_.pcm_stream_detect);
         bin_ele_stacks_.pipeline_stack.push(livesrc_parsers_.pcm_stream_detect);
 
-        ADK_LOG_INFO(LOGTAG, "Linking capsfilter->pcm_stream-detect parser");
+        ADK_LOG_INFO(LOGTAG "Linking capsfilter->pcm_stream-detect parser");
         GST_DEBUG_OBJECT(pipeline_, "linking..capsfilter->pcm_stream_detect");
         if (!gst_element_link(livesrc_parsers_.capsfilter,
                 livesrc_parsers_.pcm_stream_detect)) {
-            ADK_LOG_ERROR(LOGTAG, "Could not link capsfilter to pcm_stream_detect");
+            ADK_LOG_ERROR(LOGTAG "Could not link capsfilter to pcm_stream_detect");
             g_printerr("Could not link capsfilter to pcm_stream_detect\n");
             return false;
         }
@@ -1292,7 +1296,7 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
         gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_PLAYING);
     } else if (is_stream_dsd_) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "Incoming stream type is DSD");
-        ADK_LOG_INFO(LOGTAG, "Incoming stream type is DSD");
+        ADK_LOG_INFO(LOGTAG "Incoming stream type is DSD");
 
         if (dsd_path_ == DSD_PATH_NON_NATIVE) {
             /* ghost src and sink pads for decoder_bin */
@@ -1304,7 +1308,7 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
             gst_element_add_pad(decoder_bin_, gst_ghost_pad_new("src", pad));
             gst_object_unref(pad);
 
-            ADK_LOG_INFO(LOGTAG, "adding avdec_dsd to decoder_bin");
+            ADK_LOG_INFO(LOGTAG "adding avdec_dsd to decoder_bin");
             GST_DEBUG_OBJECT(decoder_bin_, "adding %" GST_PTR_FORMAT,
                 livesrc_decoders_.avdec_dsd);
             gst_bin_add(GST_BIN(decoder_bin_), livesrc_decoders_.avdec_dsd);
@@ -1312,59 +1316,59 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
 
             GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT,
                 decoder_bin_);
-            ADK_LOG_INFO(LOGTAG, "adding decoder_bin_ to pipeline");
+            ADK_LOG_INFO(LOGTAG "adding decoder_bin_ to pipeline");
             gst_bin_add(GST_BIN(pipeline_), decoder_bin_);
             bin_ele_stacks_.pipeline_stack.push(decoder_bin_);
 
             GST_DEBUG_OBJECT(pipeline_, "linking..capsfilter->decoder_bin_");
-            ADK_LOG_INFO(LOGTAG, "linking... capsfilter->decoder_bin_");
+            ADK_LOG_INFO(LOGTAG "linking... capsfilter->decoder_bin_");
             if (!gst_element_link(livesrc_parsers_.capsfilter, decoder_bin_)) {
                 g_printerr("Could not link capsfilter->decoder_bin\n");
-                ADK_LOG_ERROR(LOGTAG, "Could not link capsfilter->decoder_bin");
+                ADK_LOG_ERROR(LOGTAG "Could not link capsfilter->decoder_bin");
                 return false;
             }
 
             GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT,
                 postprocbin_);
-            ADK_LOG_INFO(LOGTAG, "adding postprocbin to pipeline");
+            ADK_LOG_INFO(LOGTAG "adding postprocbin to pipeline");
             gst_bin_add(GST_BIN(pipeline_), postprocbin_);
             bin_ele_stacks_.pipeline_stack.push(postprocbin_);
 
             GST_DEBUG_OBJECT(pipeline_, "linking..decoder_bin->postproc_bin");
-            ADK_LOG_INFO(LOGTAG, "linking..decoder_bin->postproc_bin");
+            ADK_LOG_INFO(LOGTAG "linking..decoder_bin->postproc_bin");
             if (!gst_element_link(decoder_bin_, postprocbin_)) {
                 g_printerr("Could not link decoder_bin to postproc_bin\n");
-                ADK_LOG_ERROR(LOGTAG, "Could not link decoder_bin to postproc_bin");
+                ADK_LOG_ERROR(LOGTAG "Could not link decoder_bin to postproc_bin");
                 return false;
             }
 
             /* Add pulsesink */
             GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, pulsesink_);
-            ADK_LOG_INFO(LOGTAG, "adding pulsesink to pipeline");
+            ADK_LOG_INFO(LOGTAG "adding pulsesink to pipeline");
             gst_bin_add(GST_BIN(pipeline_), pulsesink_);
             bin_ele_stacks_.pipeline_stack.push(pulsesink_);
 
             GST_DEBUG_OBJECT(pipeline_, "linking..postproc_bin->pulsesink");
-            ADK_LOG_INFO(LOGTAG, "linking..postproc_bin->pulsesink");
+            ADK_LOG_INFO(LOGTAG "linking..postproc_bin->pulsesink");
             if (!gst_element_link(decoder_bin_, pulsesink_)) {
                 g_printerr("Could not link postproc_bin->pulsesink\n");
-                ADK_LOG_ERROR(LOGTAG, "Could not link postproc-bin->pulsesink");
+                ADK_LOG_ERROR(LOGTAG "Could not link postproc-bin->pulsesink");
                 return false;
             }
             device_status_ = GST_DEVICE_ACTIVE;
             gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_PLAYING);
         } else if (dsd_path_ == DSD_PATH_NATIVE) {
             GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, pulsedirectsink_);
-            ADK_LOG_INFO(LOGTAG, "adding pulsedirectsink to pipeline");
+            ADK_LOG_INFO(LOGTAG "adding pulsedirectsink to pipeline");
             gst_bin_add(GST_BIN(pipeline_), pulsedirectsink_);
             bin_ele_stacks_.pipeline_stack.push(pulsedirectsink_);
 
             GST_DEBUG_OBJECT(pipeline_, "linking..capsfilter->pulsedirectsink");
-            ADK_LOG_INFO(LOGTAG, "linking..capsfilter->pulsedirectsink");
+            ADK_LOG_INFO(LOGTAG "linking..capsfilter->pulsedirectsink");
             if (!gst_element_link(livesrc_parsers_.capsfilter,
                     pulsedirectsink_)) {
                 g_printerr("Could not link capsfilter->pulsedirectsink\n");
-                ADK_LOG_ERROR(LOGTAG, "Could not link capsfilter->pulsedirectsink");
+                ADK_LOG_ERROR(LOGTAG "Could not link capsfilter->pulsedirectsink");
                 return false;
             }
             device_status_ = GST_DEVICE_ACTIVE;
@@ -1372,7 +1376,7 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
         }
     } else {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "Incoming stream type is ENCODED");
-        ADK_LOG_INFO(LOGTAG, "Incoming stream type is ENCODED");
+        ADK_LOG_INFO(LOGTAG "Incoming stream type is ENCODED");
 
         if ((strcmp(sink_name_, "offload-low-latency") == 0)
             && cur_codec_type_ == GST_CODEC_TYPE_MAT) {
@@ -1381,15 +1385,15 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
         }
         GST_DEBUG_OBJECT(pipeline_, "adding   %" GST_PTR_FORMAT,
             livesrc_parsers_.stream_detect);
-        ADK_LOG_INFO(LOGTAG, "Adding stream detect iec61937 parser to pipeline");
+        ADK_LOG_INFO(LOGTAG "Adding stream detect iec61937 parser to pipeline");
         gst_bin_add(GST_BIN(pipeline_), livesrc_parsers_.stream_detect);
         bin_ele_stacks_.pipeline_stack.push(livesrc_parsers_.stream_detect);
         GST_DEBUG_OBJECT(pipeline_, "linking..capsfilter->iec61937parser");
-        ADK_LOG_INFO(LOGTAG, "Linking capsfilter->iec61937parser");
+        ADK_LOG_INFO(LOGTAG "Linking capsfilter->iec61937parser");
         if (!gst_element_link(livesrc_parsers_.capsfilter,
                 livesrc_parsers_.stream_detect)) {
             GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link capsfilter -> iec61937parser\n");
-            ADK_LOG_ERROR(LOGTAG, "Could not link capsfilter -> iec61937parser\n");
+            ADK_LOG_ERROR(LOGTAG "Could not link capsfilter -> iec61937parser\n");
             return false;
         }
         device_status_ = GST_DEVICE_ACTIVE;
@@ -2306,23 +2310,578 @@ void MediaPlayerPrivate::SetCallbacks() {
     /* Attach a pad-added and a pad-probe callback to monitor the change in the caps of decodebin */
     if (livesrc_decoders_.decbin != NULL) {
         g_signal_connect(livesrc_decoders_.decbin, "pad-added",
-            G_CALLBACK(LiveSourceDecodebinPadAddedCb), this);
+            G_CALLBACK(EncodedStreamDecodebinPadAddedCb), this);
     }
 }
 
-GstPadProbeReturn MediaPlayerPrivate::LiveSourceDecodebinPadAddedCb(
+void MediaPlayerPrivate::EncodedStreamDecodebinPadAddedCb(
     GstElement *element, GstPad *pad, gpointer user_data) {
-    //TBD decodebin pad-added signal handler
+    auto priv = static_cast<MediaPlayerPrivate *>(user_data);
+    GstCaps *caps;
+    const GstStructure *s;
+    const GValue *val = NULL;
+
+    caps = gst_pad_get_current_caps(pad);
+    s = gst_caps_get_structure(caps, 0);
+    /* get rate, channels to be used for decoder properties */
+    val = gst_structure_get_value(s, "rate");
+    if (val)
+        priv->sample_rate_ = g_value_get_int(val);
+    val = NULL;
+    val = gst_structure_get_value(s, "channels");
+    if (val)
+        priv->channel_count_ = g_value_get_int(val);
+
+    /* src ghost pad for decoder_bin from newly available decodebin src pad*/
+    gst_element_add_pad(priv->decoder_bin_, gst_ghost_pad_new("src", pad));
+
+    GST_DEBUG_OBJECT(priv->pipeline_, "adding %" GST_PTR_FORMAT, priv->decoder_bin_);
+    ADK_LOG_INFO(LOGTAG "adding decoder_bin to pipeline");
+    gst_bin_add(GST_BIN(priv->pipeline_), priv->decoder_bin_);
+
+    GST_DEBUG_OBJECT(priv->pipeline_, "linking.. streamdetect parser->decoder_bin_");
+    ADK_LOG_INFO(LOGTAG "linking.. streamdetect parser->decoder_bin_");
+    if (!gst_element_link_pads(
+            priv->livesrc_parsers_.stream_detect, "src", priv->decoder_bin_, "sink")) {
+        ADK_LOG_ERROR(LOGTAG
+            "Could not link streamdetect parser->decoder_bin_");
+        g_printerr("Could not link streamdetect parser->decoder_bin_");
+    }
+
+    if (priv->LinkSink(priv->decoder_bin_) < 0) {
+        g_printerr("Could not link sink to the pipeline\n");
+        ADK_LOG_ERROR(LOGTAG "Could not link sink to the pipeline");
+    }
+    gst_element_set_state(priv->postprocbin_, GST_STATE_PLAYING);
+    gst_element_set_state(priv->decoder_bin_, GST_STATE_PLAYING);
 }
 
 GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     GstPad *pad, GstPadProbeInfo *info, gpointer user_data) {
-    //TBD Handling probe events of dolby stream detect iec61937 parser's pad
+    auto priv = static_cast<MediaPlayerPrivate *>(user_data);
+    GstEvent *event;
+    GstCaps *caps;
+    GstStructure *s;
+    const GstStructure *structure;
+    GstElement *decoder;
+    const gchar *name;
+    const gchar *decoder_name;
+    GstStateChangeReturn state;
+
+
+    if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_DATA(info))
+        == GST_EVENT_CUSTOM_DOWNSTREAM) {
+        event = gst_pad_probe_info_get_event(info);
+        if (event)
+            structure = gst_event_get_structure(event);
+
+        if (!structure)
+            return GST_PAD_PROBE_DROP;
+
+        if (gst_structure_has_name(structure, "pauseframes")
+            && priv->pause_frames_ == FALSE) {
+            /* send signal to client on pause frames first time */
+            RaisePauseBurstSignal();
+            priv->pause_frames_ = TRUE;
+        }
+        if (gst_structure_has_name(structure, "unknown")
+            && priv->stream_type_unknown_ == FALSE) {
+            priv->stream_type_unknown_ = TRUE;
+
+            /* Switch to PCM path */
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "UNKNOWN --> PCM");
+            ADK_LOG_INFO(LOGTAG "UNKNOWN --> PCM");
+
+
+            /* Caps to handle unknown stream, which will be treated as pcm */
+            GstCaps *pcmcaps = gst_caps_new_simple("audio/x-raw", "format",
+               G_TYPE_STRING, "S16LE", "layout", G_TYPE_STRING, "interleaved", "rate",
+               G_TYPE_INT, 44100, "channels", G_TYPE_INT, 2, NULL);
+
+            /* Check if the stream parser is present before removing it */
+            if (gst_bin_get_by_name(
+                    GST_BIN(priv->pipeline_), "iec61937parser")) {
+                GST_DEBUG_OBJECT(priv->pipeline_, "removing %" GST_PTR_FORMAT,
+                    priv->livesrc_parsers_.stream_detect);
+                ADK_LOG_INFO(LOGTAG
+                    "removing dolby stream detect from pipeline");
+                gst_element_set_state(priv->livesrc_parsers_.stream_detect, GST_STATE_NULL);
+                gst_bin_remove(GST_BIN(priv->pipeline_),
+                    priv->livesrc_parsers_.stream_detect);
+            priv->bin_ele_stacks_.pipeline_stack.pop();
+            } else {
+                ADK_LOG_WARNING(LOGTAG "Stream parser is not found in the  pipeline");
+                GST_CAT_DEBUG(GST_CAT_DEFAULT,
+                    "Stream parser is not found in the  pipeline");
+            }
+
+            /* Set pcm caps for unknown stream  */
+            g_object_set(G_OBJECT(priv->livesrc_parsers_.capsfilter),
+                "caps", pcmcaps, NULL);
+
+            GST_DEBUG_OBJECT(priv->pipeline_, "adding %" GST_PTR_FORMAT,
+                priv->livesrc_parsers_.pcm_stream_detect);
+            ADK_LOG_INFO(LOGTAG "adding pcm_stream_detect parser to pipeline");
+            gst_bin_add(GST_BIN(priv->pipeline_),
+                priv->livesrc_parsers_.pcm_stream_detect);
+
+            ADK_LOG_INFO(LOGTAG "Linking capsfilter->pcm_stream-detect parser");
+            GST_DEBUG_OBJECT(priv->pipeline_,
+                "linking..capsfilter->pcm_stream_detect");
+            if (!gst_element_link(priv->livesrc_parsers_.capsfilter,
+                    priv->livesrc_parsers_.pcm_stream_detect)) {
+                ADK_LOG_ERROR(LOGTAG
+                    "Could not link capsfilter to pcm_stream_detect");
+                g_printerr("Could not link capsfilter to pcm_stream_detect\n");
+                return GST_PAD_PROBE_DROP;
+            }
+
+            gst_element_set_state(
+                GST_ELEMENT(priv->pipeline_), GST_STATE_PLAYING);
+            gst_element_set_state(
+                priv->livesrc_parsers_.pcm_stream_detect, GST_STATE_PLAYING);
+            priv->cur_stream_type_ = GST_STREAM_TYPE_PCM;
+        }
+
+        return GST_PAD_PROBE_DROP;
+    }
+
+    /* Check for caps event */
+    if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_DATA(info)) != GST_EVENT_CAPS)
+        return GST_PAD_PROBE_PASS;
+
+    GST_CAT_DEBUG(GST_CAT_DEFAULT, "iec61937parser pad is blocked now");
+    ADK_LOG_INFO(LOGTAG "iec61937parser pad is blocked now");
+    priv->pause_frames_ = FALSE;
+    priv->cur_stream_type_ = GST_STREAM_TYPE_ENCODED;
+    priv->stream_type_unknown_ = FALSE;
+
+    /* Get caps */
+    event = gst_pad_probe_info_get_event(info);
+    gst_event_parse_caps(event, &caps);
+    s = gst_caps_get_structure(caps, 0);
+    name = gst_structure_get_name(s);
+    g_assert(name);
+
+    GST_CAT_DEBUG(GST_CAT_DEFAULT, "iec61937parser got new caps - %s\n", name);
+    ADK_LOG_INFO(LOGTAG "iec61937parser got new caps - %s\n", name);
+
+    if (strcmp(name, "audio/x-ac3") == 0) {
+        ADK_LOG_INFO(LOGTAG "DD content is detected");
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "DD content is detected");
+        priv->cur_codec_type_ = GST_CODEC_TYPE_DD;
+        decoder = priv->livesrc_decoders_.ddpdec;
+
+    } else if (strcmp(name, "audio/x-eac3") == 0) {
+        ADK_LOG_INFO(LOGTAG "DDP content is detected");
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "DDP content is detected");
+        priv->cur_codec_type_ = GST_CODEC_TYPE_DDP;
+        decoder = priv->livesrc_decoders_.ddpdec;
+
+    } else if (strcmp(name, "audio/x-mat") == 0) {
+        ADK_LOG_INFO(LOGTAG "MAT content is detected");
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "MAT content is detected");
+        priv->cur_codec_type_ = GST_CODEC_TYPE_MAT;
+        decoder = priv->livesrc_decoders_.matdec;
+
+    } else if (strcmp(name, "audio/x-dts") == 0) {
+        ADK_LOG_INFO(LOGTAG "DTS content is detected");
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "DTS content is detected");
+        priv->cur_codec_type_ = GST_CODEC_TYPE_DTSX;
+        decoder = priv->livesrc_decoders_.dtsxdec;
+
+    } else if (strcmp(name, "audio/mpeg") == 0) {
+        int version = 0;
+        gst_structure_get_int(s, "mpegversion", &version);
+        if (version == 1) {
+            priv->cur_codec_type_ = GST_CODEC_TYPE_MP3;
+            ADK_LOG_INFO(LOGTAG "MP3 content is detected");
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "MP3 content is detected");
+        } else {
+            ADK_LOG_INFO(LOGTAG "AAC content is detected");
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "AAC content is detected");
+            priv->cur_codec_type_ = GST_CODEC_TYPE_AAC;
+        }
+        decoder = priv->livesrc_decoders_.decbin;
+
+    } else if (strcmp(name, "audio/x-wma") == 0) {
+        ADK_LOG_INFO(LOGTAG "WMA content is detected");
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "WMA content is detected");
+        priv->cur_codec_type_ = GST_CODEC_TYPE_WMA;
+        decoder = priv->livesrc_decoders_.decbin;
+
+    } else if (strcmp(name, "audio/x-raw") == 0) {
+        priv->cur_codec_type_ = GST_CODEC_TYPE_ALS;
+        ADK_LOG_INFO(LOGTAG "ALS content is detected");
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "ALS content is detected");
+        decoder = priv->livesrc_decoders_.decbin;
+    }
+    if (!decoder) {
+        GST_CAT_DEBUG(GST_CAT_DEFAULT,
+            "Cannot decode the received content. Decoder not available");
+        ADK_LOG_INFO(LOGTAG
+            "Cannot decode received content. Decoder not available");
+        return GST_PAD_PROBE_DROP;
+    }
+
+    g_object_get(G_OBJECT(decoder), "name", &decoder_name, NULL);
+    ADK_LOG_INFO(LOGTAG "decoder used is %s\n", decoder_name);
+
+    GST_DEBUG_OBJECT(priv->pipeline_, "adding %" GST_PTR_FORMAT, decoder);
+    if (!gst_bin_add(GST_BIN(priv->pipeline_), decoder)) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add %s decoder to pipeline\n", decoder_name);
+        return GST_PAD_PROBE_DROP;
+    } else {
+        priv->bin_ele_stacks_.pipeline_stack.push(decoder);
+        ADK_LOG_INFO(LOGTAG "added %s to pipeline\n", decoder_name);
+    }
+
+    GST_DEBUG_OBJECT(priv->pipeline_, "linking.. streamparser->%s", decoder_name);
+    ADK_LOG_INFO(LOGTAG "linking.. streamparser->%s\n", decoder_name);
+    if (!gst_element_link(priv->livesrc_parsers_.stream_detect, decoder)) {
+        ADK_LOG_INFO(LOGTAG "Could not link stream parser to %s \n", decoder_name);
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link stream parser to %s\n", decoder_name);
+        return GST_PAD_PROBE_DROP;
+    } else {
+        ADK_LOG_INFO(LOGTAG "linked stream parser to %s deocder\n", decoder_name);
+    }
+
+    if (priv->cur_codec_type_ == GST_CODEC_TYPE_MAT) {
+        GST_DEBUG_OBJECT(priv->pipeline_, "adding %" GST_PTR_FORMAT, priv->livesrc_decoders_.thdec);
+        ADK_LOG_INFO(LOGTAG "mat + thd : adding thdec to pipeline\n");
+        if (!gst_bin_add(GST_BIN(priv->pipeline_), priv->livesrc_decoders_.thdec)) {
+            GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add thdec decoder to pipeline\n");
+            ADK_LOG_ERROR(LOGTAG "couldn't add thdec decoder to pipeline\n");
+            return GST_PAD_PROBE_DROP;
+        } else {
+            priv->bin_ele_stacks_.pipeline_stack.push(priv->livesrc_decoders_.thdec);
+            ADK_LOG_INFO(LOGTAG "added thdec to pipeline\n");
+        }
+
+        GST_DEBUG_OBJECT(priv->pipeline_, "linking.. %s -> thdec", decoder_name);
+        ADK_LOG_INFO(LOGTAG "linking.. %s -> thdec", decoder_name);
+        if (!gst_element_link(decoder, priv->livesrc_decoders_.thdec)) {
+            ADK_LOG_INFO(LOGTAG "Could not link %s to thdec\n", decoder_name);
+            GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not %s to thdec\n", decoder_name);
+            return GST_PAD_PROBE_DROP;
+        } else {
+            ADK_LOG_INFO(LOGTAG "linked  %s deocder to thdec\n", decoder_name);
+        }
+
+        decoder = priv->livesrc_decoders_.thdec;
+        g_object_get(G_OBJECT(priv->livesrc_decoders_.thdec), "name", &decoder_name, NULL);
+        ADK_LOG_INFO(LOGTAG "now decoder is %s\n", decoder_name);
+    }
+
+    GST_DEBUG_OBJECT(priv->pipeline_, "adding %" GST_PTR_FORMAT, priv->pulsedirectsink_);
+    ADK_LOG_INFO(LOGTAG " adding pulsedirectsink\n");
+    if (!gst_bin_add(GST_BIN(priv->pipeline_), priv->pulsedirectsink_)) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add sink to pipeline\n");
+        ADK_LOG_ERROR(LOGTAG " couldn't add sink to pipeline\n");
+        return GST_PAD_PROBE_DROP;
+    } else {
+        ADK_LOG_INFO(LOGTAG " added pulsedirectsink to pipeline\n");
+        priv->bin_ele_stacks_.pipeline_stack.push(priv->pulsedirectsink_);
+    }
+
+    ADK_LOG_INFO(LOGTAG " linking..%s->sink", decoder_name);
+    GST_DEBUG_OBJECT(priv->pipeline_, "linking..%s->sink", decoder_name);
+    if (!gst_element_link(decoder, priv->pulsedirectsink_)) {
+        g_printerr("Could not link %s to sink\n", decoder_name);
+        ADK_LOG_ERROR(LOGTAG " Could not link %s to sink", decoder_name);
+        return GST_PAD_PROBE_DROP;
+    } else {
+        ADK_LOG_INFO(LOGTAG "linked %s to sink\n", decoder_name);
+    }
+
+    GST_CAT_DEBUG(GST_CAT_DEFAULT,
+        "The number of elements in pipeline are %d\n",
+        GST_BIN_NUMCHILDREN(GST_BIN(priv->pipeline_)));
+    ADK_LOG_INFO(LOGTAG " The number of elements in pipeline are %d\n",
+        GST_BIN_NUMCHILDREN(GST_BIN(priv->pipeline_)));
+    GST_CAT_DEBUG(GST_CAT_DEFAULT, "unblocking iec61937parser blocked pad");
+    ADK_LOG_INFO(LOGTAG "unblocking iec61937parser blocked pad\n");
+    state = gst_element_set_state(GST_ELEMENT(priv->pipeline_), GST_STATE_PLAYING);
+    GST_CAT_DEBUG(GST_CAT_DEFAULT, "state change of pipeline is %d\n", state);
+    ADK_LOG_INFO(LOGTAG "state change of pipeline is %d\n", state);
+    return GST_PAD_PROBE_PASS;
 }
 
 GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
     GstPad *pad, GstPadProbeInfo *info, gpointer user_data) {
-    //TBD Handling probe events of PCM stream detect parser's pad
+    auto priv = static_cast<MediaPlayerPrivate *>(user_data);
+    GstEvent *event = NULL;
+    const GstStructure *event_structure = NULL;
+    GstStructure *s = NULL;
+    const gchar *name = NULL;
+    GstCaps *caps = NULL;
+    GstEventType event_type;
+
+    event = gst_pad_probe_info_get_event(info);
+    event_type = event->type;
+
+    switch (event_type) {
+        case GST_EVENT_CAPS:
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "pcmdetector pad is blocked now");
+            ADK_LOG_INFO(LOGTAG "pcmdetector pad is blocked now");
+
+            /* Parse caps */
+            gst_event_parse_caps(event, &caps);
+            priv->caps_ = caps;
+            s = gst_caps_get_structure(caps, 0);
+            name = gst_structure_get_name(s);
+            g_assert(name);
+
+            GST_CAT_DEBUG(
+                GST_CAT_DEFAULT, "pcmdetector got new caps - %s\n", name);
+            ADK_LOG_INFO(LOGTAG "pcmdetector got new caps - %s\n", name);
+
+            if (!g_strcmp0(name, "audio/x-dts")) {
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, "DTS CD type detected");
+                ADK_LOG_INFO(LOGTAG "DTS CD type detected");
+                priv->cur_codec_type_ = GST_CODEC_TYPE_DTS_CD;
+                priv->cur_stream_type_ = GST_STREAM_TYPE_DTS_CD;
+
+                if (!priv->livesrc_decoders_.dtsxdec) {
+                    GST_CAT_DEBUG(GST_CAT_DEFAULT,
+                        "Cannot decode DTS content. Decoder not available");
+                    ADK_LOG_ERROR(LOGTAG "Decoder not available, cannot decode DTS content");
+                    return GST_PAD_PROBE_DROP;
+                }
+                GST_DEBUG_OBJECT(priv->pipeline_, "adding %" GST_PTR_FORMAT, priv->livesrc_decoders_.dtsxdec);
+                ADK_LOG_INFO(LOGTAG " adding dtsx decoder to pipeline\n");
+                if (!gst_bin_add(GST_BIN(priv->pipeline_), priv->livesrc_decoders_.dtsxdec)) {
+                    GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add dtsx decoder to pipeline\n");
+                    ADK_LOG_ERROR(LOGTAG "couldn't add dtsx decoder to pipeline\n");
+                    return GST_PAD_PROBE_DROP;
+                } else {
+                    priv->bin_ele_stacks_.pipeline_stack.push(priv->livesrc_decoders_.dtsxdec);
+                    ADK_LOG_INFO(LOGTAG "added dtsx decoder to pipeline\n");
+                }
+
+                GST_DEBUG_OBJECT(priv->pipeline_, "linking.. pcmstreamparser->dtsxdecoder");
+                ADK_LOG_INFO(LOGTAG "linking.. streamparser->dtsxdecoder\n");
+                if (!gst_element_link(priv->livesrc_parsers_.stream_detect, priv->livesrc_decoders_.dtsxdec)) {
+                    ADK_LOG_INFO(LOGTAG "Could not link stream parser to dtsxdecoder \n");
+                    GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link stream parser to dtsxdecoder\n");
+                    return GST_PAD_PROBE_DROP;
+                } else {
+                    ADK_LOG_INFO(LOGTAG "linked stream parser to dtsxdeocder\n");
+                }
+
+                if (priv->LinkSink(priv->livesrc_decoders_.dtsxdec) < 0) {
+                    ADK_LOG_ERROR(LOGTAG "Could not link sink to the pipeline");
+                    return GST_PAD_PROBE_DROP;
+                }
+
+                GST_CAT_DEBUG(
+                    GST_CAT_DEFAULT, "unblocking pcmdetector blocked pad");
+                ADK_LOG_INFO(LOGTAG "unblocking pcmdetector blocked pad");
+
+                gst_element_set_state(priv->livesrc_parsers_.pcm_stream_detect,
+                    GST_STATE_PLAYING);
+                gst_element_set_state(priv->decoder_bin_, GST_STATE_PLAYING);
+                goto exit;
+
+            } else if (!g_strcmp0(name, "audio/x-raw")) {
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, "PCM type detected, No need of any decoders");
+                ADK_LOG_INFO(LOGTAG "PCM type detected, No need of any decoders");
+
+                if (priv->LinkSink(priv->livesrc_parsers_.pcm_stream_detect) < 0) {
+                    ADK_LOG_ERROR(LOGTAG "Could not link sink to the pipeline");
+                    return GST_PAD_PROBE_DROP;
+                }
+
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, "unblocking pcmdetector blocked pad");
+                ADK_LOG_INFO(LOGTAG "unblocking pcmdetector blocked pad");
+                ADK_LOG_INFO(LOGTAG "Setting pipeline to playing state\n");
+                gst_element_set_state(
+                    priv->livesrc_parsers_.pcm_stream_detect, GST_STATE_PLAYING);
+                goto exit;
+            }
+
+        case GST_EVENT_CUSTOM_DOWNSTREAM:
+            event_structure = gst_event_get_structure(event);
+
+            if (event_structure) {
+                if (gst_structure_has_name(event_structure, "PCM-Zero")) {
+                    GST_CAT_DEBUG(GST_CAT_DEFAULT, "PCM-Zero");
+                    ADK_LOG_INFO(LOGTAG "PCM-Zero");
+                    priv->cur_stream_type_ = GST_STREAM_TYPE_PCM_ZERO;
+                    // TBD call format change
+
+                } else if (gst_structure_has_name(event_structure, "PCM")) {
+                    GST_CAT_DEBUG(GST_CAT_DEFAULT, "PCM");
+                    ADK_LOG_INFO(LOGTAG "PCM");
+                    priv->cur_stream_type_ = GST_STREAM_TYPE_PCM;
+                    // TBD call format change
+
+                } else if (gst_structure_has_name(event_structure, "unknown")) {
+                    /* DTS CD decoder unable to recover. Switch back to PCM */
+                    GST_CAT_DEBUG(GST_CAT_DEFAULT, "UNKNOWN --> PCM");
+                    ADK_LOG_INFO(LOGTAG "UNKNOWN --> PCM");
+
+                    /* No need to relink the pipeline, as PCM detector will set caps in the next frame */
+                    priv->cur_stream_type_ = GST_STREAM_TYPE_PCM;
+                    // TBD call format change
+                } else if (gst_structure_has_name(event_structure, "encoded")) {
+                    /* DTS CD decoder recovered. Continue the current pipeline */
+                    GST_CAT_DEBUG(GST_CAT_DEFAULT, "UNKNOWN --> DTS CD");
+                    ADK_LOG_INFO(LOGTAG "UNKNOWN --> DTS CD");
+                    return GST_PAD_PROBE_PASS;
+                }
+            }
+        default:
+            break;
+    }
+exit:
+    return GST_PAD_PROBE_PASS;
+}
+
+int MediaPlayerPrivate::AddDecoderToDecoderBin(
+    GstElement *stream_parser, GstElement *element) {
+    GstPad *srcpad;
+    GstPad *sinkpad;
+    GstPad *pad1;
+    GstPad *pad2;
+    gchar *name = NULL;
+    gchar *parser_name = NULL;
+    g_object_get(G_OBJECT(element), "name", &name, NULL);
+    g_object_get(G_OBJECT(stream_parser), "name", &parser_name, NULL);
+
+    /* ghost sink pad for decoder_bin */
+    sinkpad = gst_element_get_static_pad(element, "sink");
+    if (!sinkpad) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "failed to get static sink pad");
+    }
+    pad1 = gst_ghost_pad_new("sink", sinkpad);
+    if (!pad1) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "failed to create ghost sink pad\n");
+    }
+    gst_pad_set_active(pad1, TRUE);
+    if (!gst_element_add_pad(decoder_bin_, pad1)) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "Couldn't add ghost sink pad to bin");
+    }
+    gst_object_unref(sinkpad);
+
+    ADK_LOG_INFO(LOGTAG "adding %s to decoder_bin", name);
+    GST_DEBUG_OBJECT(decoder_bin_, "adding %s\n", name);
+    if (!gst_bin_add(GST_BIN(decoder_bin_), element)) {
+        ADK_LOG_ERROR(LOGTAG "couldn't add %s to decoder_bin\n", name);
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add %s to decoder_bin\n", name);
+        return -1;
+    }
+    bin_ele_stacks_.decoder_bin_stack.push(element);
+
+    if (strcmp(name, "matdec") == 0) {
+        ADK_LOG_INFO(LOGTAG "adding thdec to decoder_bin");
+        GST_DEBUG_OBJECT(decoder_bin_, "adding %" GST_PTR_FORMAT,
+            livesrc_decoders_.thdec);
+        gst_bin_add(GST_BIN(decoder_bin_), livesrc_decoders_.thdec);
+
+        if (!gst_element_link_pads(element, "src",
+                livesrc_decoders_.thdec, "sink")) {
+            g_printerr("Could not link %s->thdec\n", name);
+            GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link %s->thdec\n", name);
+            ADK_LOG_ERROR(LOGTAG "Could not link %s->thdec", name);
+            return -1;
+        }
+        bin_ele_stacks_.decoder_bin_stack.push(livesrc_decoders_.thdec);
+        /* to get ghost src pad from thdec */
+        element = livesrc_decoders_.thdec;
+    }
+    if (strcmp(name, "decodebin") != 0) {
+        /* ghost src pad for decoder_bin from all decoders
+            except decodebin*/
+        srcpad = gst_element_get_static_pad(element, "src");
+        if (!srcpad) {
+            GST_CAT_ERROR(GST_CAT_DEFAULT, "failed to get static src pad");
+        }
+        pad2 = gst_ghost_pad_new("src", srcpad);
+        if (!pad1) {
+            GST_CAT_ERROR(GST_CAT_DEFAULT, "failed to create ghost src pad\n");
+        }
+        gst_pad_set_active(pad2, TRUE);
+        if (!gst_element_add_pad(decoder_bin_, pad2)) {
+            GST_CAT_ERROR(GST_CAT_DEFAULT, "Couldn't add ghost src pad to decoder-bin");
+        }
+        gst_object_unref(srcpad);
+
+        GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, decoder_bin_);
+        ADK_LOG_INFO(LOGTAG "adding decoder_bin to pipeline");
+        if (!gst_bin_add(GST_BIN(pipeline_), decoder_bin_)) {
+            GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add decoder-bin to pipeline\n");
+            ADK_LOG_ERROR(LOGTAG "couldn't add decoder-bin to pipeline\n");
+            return -1;
+        }
+        bin_ele_stacks_.pipeline_stack.push(decoder_bin_);
+
+        if (!gst_pad_is_linked(sinkpad)) {
+            ADK_LOG_ERROR(LOGTAG "ghost sink pad is not linked\n");
+        }
+        if (!gst_pad_is_linked(srcpad)) {
+            ADK_LOG_ERROR(LOGTAG "ghost src pad is not linked\n");
+        }
+
+        GST_DEBUG_OBJECT(pipeline_, "linking.. %s->decoder_bin_", parser_name);
+        ADK_LOG_INFO(LOGTAG "linking.. %s->decoder_bin_", parser_name);
+        if (!gst_element_link_pads(
+                stream_parser, "src", decoder_bin_, "sink")) {
+            ADK_LOG_ERROR(LOGTAG
+                "Could not link %s->decoder_bin_",
+                parser_name);
+            g_printerr("Could not link %s->decoder_bin_", parser_name);
+            return -1;
+        }
+    }
+    return 0;
+}
+
+int MediaPlayerPrivate::LinkSink(GstElement *element) {
+    GstElement *sink;
+    gchar *name = NULL;
+    GstStateChangeReturn state;
+    g_object_get(G_OBJECT(element), "name", &name, NULL);
+
+    ADK_LOG_INFO(LOGTAG "TTP enbled:%d", is_ttp_enabled_);
+    if (is_ttp_enabled_) {
+        ADK_LOG_INFO(LOGTAG "Sink used is pulsedirectsink");
+        sink = pulsedirectsink_;
+    } else {
+        ADK_LOG_INFO(LOGTAG "Sink used is pulsesink");
+        sink = pulsesink_;
+    }
+
+    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT,
+        postprocbin_);
+    ADK_LOG_INFO(LOGTAG "adding postprocbin to pipeline");
+    gst_bin_add(GST_BIN(pipeline_), postprocbin_);
+    bin_ele_stacks_.pipeline_stack.push(postprocbin_);
+
+    GST_DEBUG_OBJECT(pipeline_, "linking..%s->postproc_bin", name);
+    ADK_LOG_INFO(LOGTAG "linking..%s->postproc_bin", name);
+    if (!gst_element_link(element, postprocbin_)) {
+        g_printerr("Could not link %s to postproc_bin\n", name);
+        ADK_LOG_ERROR(LOGTAG "Could not link %s to postproc_bin", name);
+        return -1;
+    }
+
+    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT,
+        sink);
+    ADK_LOG_INFO(LOGTAG "adding sink to pipeline");
+    gst_bin_add(GST_BIN(pipeline_), sink);
+    bin_ele_stacks_.pipeline_stack.push(sink);
+
+    ADK_LOG_INFO(LOGTAG "linking..postproc_bin->sink");
+    GST_DEBUG_OBJECT(pipeline_, "linking..postproc_bin->sink");
+    if (!gst_element_link(postprocbin_, sink)) {
+        g_printerr("Could not link postproc_bin to sink\n");
+        ADK_LOG_ERROR(LOGTAG "Could not link postproc_bin to sink");
+        return -1;
+    }
+    gst_element_set_state(postprocbin_, GST_STATE_PLAYING);
+    gst_element_set_state(sink, GST_STATE_PLAYING);
+    return 0;
 }
 
 void MediaPlayerPrivate::RaisePauseBurstSignal() {
@@ -2356,62 +2915,78 @@ int MediaPlayerPrivate::RemoveElementsFromBin(GstElement *element,
 
     if (bin_stack.empty()) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "pipeline is empty\n");
-        ADK_LOG_ERROR(LOGTAG, "pipeline is empty\n");
+        ADK_LOG_ERROR(LOGTAG "pipeline is empty\n");
     }
 
     while (!bin_stack.empty()) {
         auto ele = bin_stack.top();
         g_object_get(G_OBJECT(ele), "name", &name, NULL);
         g_object_get(G_OBJECT(element), "name", &bin_name, NULL);
+        gst_object_ref(G_OBJECT(ele));
         if (!gst_bin_remove(GST_BIN(pipeline_), ele)) {
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "couldn't remove %s from %s\n",
                 name, bin_name);
-            ADK_LOG_ERROR(LOGTAG, "couldn't remove %s from %s\n",
+            ADK_LOG_ERROR(LOGTAG "couldn't remove %s from %s\n",
                 name, bin_name);
             return -1;
         }
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "removing %s from %s\n", name, bin_name);
-        ADK_LOG_INFO(LOGTAG, "removing %s from %s\n", name, bin_name);
+        ADK_LOG_INFO(LOGTAG "removing %s from %s\n", name, bin_name);
         bin_stack.pop();
     }
     return 0;
 }
 
 void MediaPlayerPrivate::DeviceRemoved() {
+    if (device_status_ == GST_DEVICE_INACTIVE) {
+        GST_CAT_WARNING(GST_CAT_DEFAULT, "device is already inactive");
+        ADK_LOG_WARNING(LOGTAG "device is already inactive\n");
+        return;
+    }
+
     GST_CAT_DEBUG(GST_CAT_DEFAULT,
         "The number of elements in pipeline before removal are %d\n",
+        GST_BIN_NUMCHILDREN(GST_BIN(pipeline_)));
+    ADK_LOG_INFO(LOGTAG "The number of elements in pipeline before removal are %d\n",
         GST_BIN_NUMCHILDREN(GST_BIN(pipeline_)));
     GST_CAT_DEBUG(GST_CAT_DEFAULT,
         "The number of elements in decoder_bin before removal are %d\n",
         GST_BIN_NUMCHILDREN(GST_BIN(decoder_bin_)));
+    ADK_LOG_INFO(LOGTAG "The number of elements in decoder_bin before removal are %d\n",
+        GST_BIN_NUMCHILDREN(GST_BIN(decoder_bin_)));
 
     gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_NULL);
-    ADK_LOG_INFO(LOGTAG,
+    device_status_ = GST_DEVICE_INACTIVE;
+    ADK_LOG_INFO(LOGTAG
         "Pipeline is set to NULL state...removing elements from pipeline\n");
     GST_CAT_DEBUG(GST_CAT_DEFAULT,
         "Pipeline is set to NULL state...removing elements from pipeline\n");
 
     if (RemoveElementsFromBin(decoder_bin_, bin_ele_stacks_.decoder_bin_stack) < 0) {
-        ADK_LOG_ERROR(LOGTAG, "All the elements can't be removed from decoder_bin");
+        ADK_LOG_ERROR(LOGTAG "All the elements can't be removed from decoder_bin");
         g_printerr("All the elements can't be removed from decoder_bin");
         return;
     }
 
     if (RemoveElementsFromBin(GST_ELEMENT(pipeline_), bin_ele_stacks_.pipeline_stack) < 0) {
-        ADK_LOG_ERROR(LOGTAG, "All the elements can't be removed from pipeline");
+        ADK_LOG_ERROR(LOGTAG "All the elements can't be removed from pipeline");
         g_printerr("All the elements can't be removed from pipeline");
         return;
     }
+    ADK_LOG_INFO(LOGTAG "The number of elements in decoder_bin after removal are %d\n",
+        GST_BIN_NUMCHILDREN(GST_BIN(decoder_bin_)));
     GST_CAT_DEBUG(GST_CAT_DEFAULT,
         "The number of elements in decoder_bin after removal are %d\n",
         GST_BIN_NUMCHILDREN(GST_BIN(decoder_bin_)));
+    ADK_LOG_INFO(LOGTAG "The number of elements in pipeline after removal are %d\n",
+        GST_BIN_NUMCHILDREN(GST_BIN(pipeline_)));
     GST_CAT_DEBUG(GST_CAT_DEFAULT,
         "The number of elements in pipeline after removal are %d\n",
         GST_BIN_NUMCHILDREN(GST_BIN(pipeline_)));
 }
 
 GstCaps *MediaPlayerPrivate::SetDSDNonNativeCaps(GstCaps *caps) {
-    ADK_LOG_INFO(LOGTAG, "%s: Setting DSD non-native caps");
+    ADK_LOG_INFO(LOGTAG "%s: Setting DSD non-native caps");
     GstStructure *structure = NULL;
     int32_t rate, dsd_type, channels;
     GstCaps *new_caps;

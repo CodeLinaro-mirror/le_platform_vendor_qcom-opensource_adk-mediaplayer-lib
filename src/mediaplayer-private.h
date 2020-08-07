@@ -366,15 +366,13 @@ class MediaPlayerPrivate {
     gst_dolby_graph_type_t dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP;
     gst_dts_graph_type_t dts_graph_ = GST_GRAPH_TYPE_DTSX_ONLY;
     gst_pcm_postproc_path pcm_postproc_path_ = PCM_NO_POSTPROC;
-    //gboolean pause_frames = FALSE;
-    //gboolean stream_type_unknown = FALSE;
+    gboolean pause_frames_ = FALSE;
+    gboolean stream_type_unknown_ = FALSE;
     gchar *cur_device_name_ = NULL;
     latency_val latency_ = LATENCY_UNSET;
     gboolean dsd_path_ = DSD_PATH_NATIVE;
     gboolean chosen_dsd_path_ = DSD_PATH_NATIVE;
     gst_stream_type_t cur_stream_type_;
-    //gst_stream_type_t new_stream_type;
-    gst_stream_type_t pcm_decoded_stream_type_;
     gst_device_status_t device_status_;
 
     GstElement *uridecodebin_ = NULL;
@@ -616,7 +614,11 @@ class MediaPlayerPrivate {
         GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
     static GstPadProbeReturn DecodebinPadProbeCallback(
         GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
-    static GstPadProbeReturn LiveSourceDecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer user_data);
+    static void EncodedStreamDecodebinPadAddedCb(GstElement *element,
+        GstPad *pad, gpointer user_data);
+    int LinkSink(GstElement *element);
+    int AddDecoderToDecoderBin(GstElement *stream_parser, GstElement *element);
+
     static void ElementSetupCb(GstElement *pipeline, GstElement *element, gpointer user_data);
     static void DecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer data);
     void DBusDeinit();
