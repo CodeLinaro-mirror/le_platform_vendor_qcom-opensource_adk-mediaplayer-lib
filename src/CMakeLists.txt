@@ -58,9 +58,10 @@ else()
 
 	add_library(adk-mediaplayer SHARED ${COMMON_SOURCES})
 
-	target_link_libraries(adk-mediaplayer Threads::Threads ${GST_LIBRARIES} ${GSTAPP_LIBRARIES} ${ADK_CONFIG_LIBRARIES})
-	target_include_directories(adk-mediaplayer PUBLIC ${GST_INCLUDE_DIRS} ${GSTAPP_INCLUDE_DIRS} ${ADK_CONFIG_INCLUDE_DIRS})
-	target_compile_options(adk-mediaplayer PUBLIC ${GST_CFLAGS_OTHER} ${GSTAPP_CFLAGS_OTHER})
+	target_link_libraries(adk-mediaplayer Threads::Threads ${GST_LIBRARIES} ${GSTAPP_LIBRARIES} ${ADK_CONFIG_LIBRARIES} ${GST_AUD_LIBRARIES})
+	target_include_directories(adk-mediaplayer PUBLIC ${GST_INCLUDE_DIRS} ${GSTAPP_INCLUDE_DIRS} ${ADK_CONFIG_INCLUDE_DIRS} ${GST_AUD_INCLUDE_DIR})
+	target_compile_options(adk-mediaplayer PUBLIC ${GST_CFLAGS_OTHER} ${GSTAPP_CFLAGS_OTHER}
+	${GST_AUD_CFLAGS_OTHER})
 endif()
 
 install(TARGETS adk-mediaplayer LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
