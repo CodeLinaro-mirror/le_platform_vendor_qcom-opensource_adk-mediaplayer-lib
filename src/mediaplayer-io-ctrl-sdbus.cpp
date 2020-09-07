@@ -1605,9 +1605,8 @@ void MediaPlayerPrivate::MelodInit() {
         value_char = const_cast<char *>(value_str.c_str());
         AroundHelper("mode", value_char);
 
-        audiomanager_config_->Read(&value_str, "audio.manager.md_aroundproeffect");
-        value_char = const_cast<char *>(value_str.c_str());
-        AroundHelper("effect", value_char);
+        audiomanager_config_->Read(&value, "audio.manager.md_aroundproeffect");
+        AroundHelper("effect", &value);
     }
 
     if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodbassmanagement")) {
