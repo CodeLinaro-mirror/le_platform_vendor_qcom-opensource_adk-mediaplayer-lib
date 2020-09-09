@@ -1410,35 +1410,7 @@ uint16_t MediaPlayerPrivate::StrToCHIDMatrix(std::string channel_str) {
     }
     return chid;
 }
-GstAudioChannelPosition MediaPlayerPrivate::StrToGSTPosition(std::string channel_str) {
-    GstAudioChannelPosition chid = GST_AUDIO_CHANNEL_POSITION_NONE;
-    if (channel_str == "front-left") {
-        chid = GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT;
-    } else if (channel_str == "front-right") {
-        chid = GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT;
-    } else if (channel_str == "front-center") {
-        chid = GST_AUDIO_CHANNEL_POSITION_FRONT_CENTER;
-    } else if (channel_str == "lfe") {
-        chid = GST_AUDIO_CHANNEL_POSITION_LFE1;
-    } else if (channel_str == "rear-left") {
-        chid = GST_AUDIO_CHANNEL_POSITION_REAR_LEFT;
-    } else if (channel_str == "rear-right") {
-        chid = GST_AUDIO_CHANNEL_POSITION_REAR_RIGHT;
-    } else if (channel_str == "side-left") {
-        chid = GST_AUDIO_CHANNEL_POSITION_SURROUND_LEFT;
-    } else if (channel_str == "side-right") {
-        chid = GST_AUDIO_CHANNEL_POSITION_SURROUND_RIGHT;
-    } if (channel_str == "top-front-left") {
-        chid = GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_LEFT;
-    } else if (channel_str == "top-front-right") {
-        chid = GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_RIGHT;
-    } else if (channel_str == "top-rear-left") {
-        chid = GST_AUDIO_CHANNEL_POSITION_TOP_REAR_LEFT;
-    } else if (channel_str == "top-rear-right") {
-        chid = GST_AUDIO_CHANNEL_POSITION_TOP_REAR_RIGHT;
-    }
-    return chid;
-}
+
 uint16_t MediaPlayerPrivate::PositionToCHIDMatrix(GstAudioChannelPosition position) {
     uint16_t chid;
     switch (position) {
@@ -1633,9 +1605,8 @@ void MediaPlayerPrivate::MelodInit() {
         value_char = const_cast<char *>(value_str.c_str());
         AroundHelper("mode", value_char);
 
-        audiomanager_config_->Read(&value_str, "audio.manager.md_aroundproeffect");
-        value_char = const_cast<char *>(value_str.c_str());
-        AroundHelper("effect", value_char);
+        audiomanager_config_->Read(&value, "audio.manager.md_aroundproeffect");
+        AroundHelper("effect", &value);
     }
 
     if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodbassmanagement")) {
@@ -2464,19 +2435,19 @@ void MediaPlayerPrivate::MelodLink() {
         elements_order.push_back(melod_audioconvert_around);
     }
     GstAudioChannelPosition gst_channel_positions[hw_channel_count_];
-    guint64 channel_mask = 0;
-    std::string channel_str, key;
 
+    std::string channel_str, key;
+    std::vector<std::string> channel_vector;
     for (int i = 0; (i < hw_channel_count_); i++) {
         key = "audio.manager.zone1.profile_1.ch_list." + std::to_string(i) + ".ch_label";
         audiomanager_config_->Read(&channel_str, key);
-        gst_channel_positions[i] = StrToGSTPosition(channel_str);
+        channel_vector.push_back(channel_str);
     }
 
-    gboolean r = gst_audio_channel_positions_to_mask(gst_channel_positions, hw_channel_count_, false, &channel_mask);
+    guint64 channel_mask = GetChannelMaskFromChannelMap(hw_channel_count_, channel_vector);
     g_print("channel mask before returning= %d\n",channel_mask);
 
-    if (melod_bassmanagement && melod_audioconvert_bm && r) {
+    if (melod_bassmanagement && melod_audioconvert_bm) {
         i_caps_bm = gst_caps_new_simple("audio/x-raw",
             "rate", G_TYPE_INT, sample_rate_,
             "channels", G_TYPE_INT, hw_channel_count_,
