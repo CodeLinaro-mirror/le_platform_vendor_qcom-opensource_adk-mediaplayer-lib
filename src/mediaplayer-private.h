@@ -49,6 +49,10 @@
 #include <adk/config/config.h>
 #include <adk/mediaplayer.h>
 #include <dolby_dap.h>
+#include <melod/bass_management_calibration_api.h>
+#include <melod/meloD_matrix_calibration_api.h>
+#include <melod/meloD_multiband_drc_calibration_api.h>
+#include <melod/melod_around_calibration_api.h>
 
 #include <algorithm>
 #include <condition_variable>
@@ -79,9 +83,10 @@ constexpr const char dbus_type_to_str<Args...>::value[];
 #endif /* PP_CONFIG_ENABLED */
 
 typedef enum {
-    GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP,
     GST_GRAPH_TYPE_DOLBY_DEC_DAP,
     GST_GRAPH_TYPE_DOLBY_DEC_ONLY,
+    GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP, /*regular graph */
+    GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR  /*extended graph */
 } gst_dolby_graph_type_t;
 
 typedef enum {
@@ -356,14 +361,23 @@ class MediaPlayerPrivate {
     /* Live source decoder bin element */
     GstElement *decoder_bin_ = NULL;
 
+    /* Stack to maintain elements in pipeline */
     BinElementsStacks bin_ele_stacks_;
 
     /* PP topology */
     CodecBasedPPTopology codec_topology_;
+
+    /* Post-Processing bin */
+    GstElement *post_processing_bin_ = NULL;
+
+    /* Vector to maintain order of PP plugins from topology */
+    std::vector<GstElement *> plugin_vector_;
+
     /* Live source PP elements */
     GstElement *dolby_postproc_bin_ = NULL;
     GstElement *datdownmix_ = NULL;
     GstElement *dap_ = NULL;
+    GstElement *oar_ = NULL;
     GstElement *audioresampler_ = NULL;
     GstElement *virtualx_postproc_bin_ = NULL;
     GstElement *soundx_ = NULL;
@@ -378,17 +392,35 @@ class MediaPlayerPrivate {
     GstElement *melod_matrix_ = NULL;
     GstElement *melod_around_ = NULL;
     GstElement *melod_drc_ = NULL;
+    GstElement *melod_drc_dev_ = NULL;
     GstElement *melod_audioconvert_drc_ = NULL;
     GstElement *melod_audioconvert_u32le_ = NULL;
     GstElement *melod_audioconvert_s32le_ = NULL;
+    GstElement *melod_drc_audioconvert_dev_ = NULL;
     GstElement *melod_audioconvert_matrix_ = NULL;
     GstElement *melod_audioconvert_around_ = NULL;
     GstElement *melod_audioconvert_bm_ = NULL;
 #endif
 
+    std::map<std::string, GstElement *> PluginNameToElement{
+        {adk::mediaplayerlib::kAudioResampler, NULL},
+        {adk::mediaplayerlib::kDatDownmix, NULL},
+        {adk::mediaplayerlib::kDap, NULL},
+        {adk::mediaplayerlib::kSoundx, NULL},
+        {adk::mediaplayerlib::kMcdyn, NULL},
+    };
+
     bool disable_ddp_force_timeslice_decoding_ = false;
     gst_codec_type_t cur_codec_type_;
+    std::string current_codec_;
     gchar *sink_name_ = "splitter_music";
+
+    gint64 spkr_mask_ = 2569;
+
+    bool reg_graph_ = false;
+    bool ext_graph_ = false;
+    std::vector<int> reg = {1, 3, 5, 7, 9, 13, 11, 15, 25, 27, 29, 31, 524289, 1025, 524293, 1027, 1029, 1031, 524291, 524295, 1037, 1033, 2573, 2569, 524301, 524297, 1039, 2575, 2571, 524303, 524299, 1035, 1043, 1049, 2589, 2585, 1055, 1051, 2591, 2587};
+    std::vector<int> ext = {265, 269, 4617, 4621, 2313, 2317, 4361, 4365, 1545, 1549, 1289, 1293, 3081, 3085, 5129, 5133, 267, 271, 4619, 4623, 2315, 2319, 4363, 4367, 1547, 1551, 1291, 1295, 3083, 3087, 5131, 5135, 285, 287, 4635, 4639, 2331, 2335, 4379, 4383, 1563, 1567, 1307, 1311, 3099, 3103, 5147, 5151, 3743};
 
     DTSDecoderProperty dtsdecprops_;
 
@@ -517,6 +549,10 @@ class MediaPlayerPrivate {
 #endif
     GstElement *CreateVirtualxPostprocBin();
     GstElement *CreateDolbyPostprocBin();
+    void get_dolby_graph();
+    int link_topology_plugins();
+    int CreateDolbyPPBin(GstElement *element);
+    int CreateVirtualxPPBin(GstElement *element);
     int CreateDecoders();
     GstCaps *SetDSDNonNativeCaps(GstCaps *caps);
     GstCaps *GetGstCaps(PASourceDeviceInfo_t info);
@@ -534,6 +570,10 @@ class MediaPlayerPrivate {
     bool SetSource(setup_info_t info);
     int CreateSourceBin(setup_info_t info);
     bool SetSource(std::string uri);
+    bool MakePPPlugins();
+    int AddDolbyPP();
+    void InitDolbyPP();
+    bool SetDefaultPPElements();
     bool SetSource(MediaPlayer::MediaInfo info,
         std::function<void(size_t size)> needDataCb,
         std::function<void(uint64_t offset)> seekDataCb,
@@ -630,9 +670,12 @@ class MediaPlayerPrivate {
     std::list<PPTopology> ProcessPPTopologyList(sd_bus_message *msg);
     void GetPPElementsList();
     void GetPPElementInfo(std::string element_name);
+    bool CheckPPElement(std::string element_name);
     void GetPPTopologyInfo(std::string codec_name);
     void GetPPTopologyList();
     void ReadTopology();
+    static int PPConfigInterfaceAddedCb(
+        sd_bus_message *msg, void *userdata, sd_bus_error *err);
 #endif /* PP_CONFIG_ENABLED */
     void EmitSeekedSignal(gint64 value);
     void EmitPropertyChangeSignal(std::string property);
@@ -661,6 +704,7 @@ class MediaPlayerPrivate {
     static void EncodedStreamDecodebinPadAddedCb(GstElement *element,
         GstPad *pad, gpointer user_data);
     int LinkSink(GstElement *element);
+    int LinkDrc(GstElement *element);
     int AddDecoderToDecoderBin(GstElement *stream_parser, GstElement *element);
 
     static void ElementSetupCb(GstElement *pipeline, GstElement *element, gpointer user_data);

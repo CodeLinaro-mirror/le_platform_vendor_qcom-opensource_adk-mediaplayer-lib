@@ -64,7 +64,8 @@ namespace adk {
 /* structure representing information about each PP plugin */
 struct PPPlugins {
     std::string plugin_name;
-    int topologyId;
+    uint32_t topologyId = -1;
+    uint32_t app_type = -1;
     GstElement *element;
 };
 
