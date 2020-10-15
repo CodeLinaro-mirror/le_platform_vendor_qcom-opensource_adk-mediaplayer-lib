@@ -232,19 +232,8 @@ gboolean MediaPlayerPrivate::BusCallback(
                      * in a dead lock and audio will be mute.
                      */
                     GST_CAT_ERROR(GST_CAT_DEFAULT, "%s", error->message);
-                    if (priv->device_status_ == GST_DEVICE_ACTIVE
-                        && GST_STREAM_TYPE_ENCODED == priv->cur_stream_type_) {
-                        GST_DEBUG_OBJECT(priv->pipeline_,
-                            "removing %" GST_PTR_FORMAT, priv->decoder_bin_);
-                        gst_bin_remove(
-                            GST_BIN(priv->pipeline_), priv->decoder_bin_);
-                    }
-                    GST_CAT_DEBUG(GST_CAT_DEFAULT, "Restarting Pipeline..");
-                    gst_element_set_state(
-                        GST_ELEMENT(priv->pipeline_), GST_STATE_NULL);
-                    gst_element_set_state(
-                        GST_ELEMENT(priv->pipeline_), GST_STATE_PLAYING);
-                    return TRUE;
+                    ADK_LOG_ERROR(LOGTAG "ERROR:%s", error->message);
+                    return false;
                 } else if (g_error_matches(error, GST_STREAM_ERROR,
                                GST_STREAM_ERROR_DECODE)) {
                     GST_CAT_ERROR(GST_CAT_DEFAULT, "%s", error->message);
@@ -328,7 +317,6 @@ gboolean MediaPlayerPrivate::BusCallback(
                     GST_CAT_ERROR(GST_CAT_DEFAULT, "error %s from %s",
                         error->message, GST_OBJECT_NAME(msg->src));
                 }
-                priv->DeviceRemoved();
             }
             if (priv->onError)
                 priv->onError(
@@ -976,10 +964,19 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
     cond_.wait(lock_, [this] { return thread_running_; });
 
 #if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
-    if (DBusInit() < 0)
+    if (DBusInit() < 0){
         ADK_LOG_ERROR(LOGTAG "DBusInit failed\n");
         return false;
 #endif
+    } else {
+        ADK_LOG_INFO(LOGTAG "DBusInit successfull\n");
+        if (!MakePPPlugins()) {
+            ADK_LOG_ERROR(LOGTAG "Couldn't create all PP plugins from topology\n");
+            return -1;
+        } else {
+            ADK_LOG_INFO(LOGTAG "Created required PP plugins from topology\n");
+        }
+    }
     InitGlobalSetting();
 
     if (stream_type_ == MediaPlayer::StreamType::ControlOnly) {
@@ -1984,7 +1981,6 @@ GstElement *MediaPlayerPrivate::CreateVirtualxPostprocBin() {
 
     virtualx_postproc_bin_ = gst_bin_new("Virtualx-PostProc-Bin");
     g_assert(virtualx_postproc_bin_);
-    g_object_ref_sink(virtualx_postproc_bin_);
 
     soundx_ = gst_element_factory_make("soundx", "soundx");
     if (soundx_) {
@@ -2035,7 +2031,6 @@ GstElement *MediaPlayerPrivate::CreateDolbyPostprocBin() {
     GstPad *pad;
     dolby_postproc_bin_ = gst_bin_new("Dolby-PostProc-Bin");
     g_assert(dolby_postproc_bin_);
-    g_object_ref_sink(dolby_postproc_bin_);
     dap_ = gst_element_factory_make("dap", "dap");
     if (!dap_) {
         GST_CAT_WARNING(GST_CAT_DEFAULT,
@@ -2089,6 +2084,330 @@ GstElement *MediaPlayerPrivate::CreateDolbyPostprocBin() {
     }
 
     return dolby_postproc_bin_;
+}
+
+int MediaPlayerPrivate::link_topology_plugins() {
+    gchar *name1;
+    gchar *name2;
+    for (auto ele1 = plugin_vector_.begin(); ele1 != plugin_vector_.end(); ++ele1) {
+        g_object_get(G_OBJECT(*ele1), "name", &name1, NULL);
+        if (plugin_vector_.end() == (ele1 + 1)) {
+            break;
+        }
+        g_object_get(G_OBJECT(*(ele1 + 1)), "name", &name2, NULL);
+        if (!gst_element_link(*ele1, *(ele1 + 1))) {
+            ADK_LOG_ERROR(LOGTAG "%s and %s were not linked\n", name1, name2);
+            return -1;
+        } else {
+            ADK_LOG_ERROR(LOGTAG "%s and %s were linked\n", name1, name2);
+        }
+    }
+    return 0;
+}
+
+void MediaPlayerPrivate::get_dolby_graph() {
+    if (std::find(reg.begin(), reg.end(), spkr_mask_) != reg.end()) {
+        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP;
+        ADK_LOG_INFO(LOGTAG " Dolby graph to be applied: regular graph\n");
+    } else if (std::find(ext.begin(), ext.end(), spkr_mask_) != ext.end()) {
+        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR;
+        ADK_LOG_INFO(LOGTAG " Dolby graph to be applied: extended graph\n");
+    }
+}
+
+int MediaPlayerPrivate::CreateVirtualxPPBin(GstElement *element) {
+    gchar *name;
+    const gchar *name1;
+    const gchar *name2;
+    GstElement *sink;
+
+    if (is_ttp_enabled_) {
+        ADK_LOG_INFO(LOGTAG "Sink used is pulsedirectsink");
+        sink = pulsedirectsink_;
+    } else {
+        ADK_LOG_INFO(LOGTAG "Sink used is pulsesink");
+        sink = pulsesink_;
+    }
+
+    g_object_get(G_OBJECT(element), "name", &name, NULL);
+
+    if (!SetDefaultPPElements()) {
+        ADK_LOG_INFO(LOGTAG "%s:SetDefaultPPElements failed", __func__);
+        return -1;
+    }
+
+    g_object_get(G_OBJECT(plugin_vector_[0]), "name", &name1, NULL);
+    GST_DEBUG_OBJECT(pipeline_, "linking..%s -> %s", name, name1);
+    ADK_LOG_INFO(LOGTAG " linking..%s-> %s", name, name1);
+    if (!gst_element_link(element, plugin_vector_[0])) {
+        ADK_LOG_ERROR(LOGTAG " Could not link %s to %s", name, name1);
+        return -1;
+    } else {
+        g_print("Linked %s to %s\n", name, name1);
+    }
+
+    if (link_topology_plugins() < 0) {
+        ADK_LOG_ERROR(LOGTAG "PP plugins were not linked properly\n");
+        return -1;
+    }
+
+    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, melod_drc_dev_);
+    ADK_LOG_INFO(LOGTAG " adding melodDrc to pipeline\n");
+    if (!gst_bin_add(GST_BIN(pipeline_), melod_drc_dev_)) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add melodDrc to pipeline\n");
+        ADK_LOG_ERROR(LOGTAG "couldn't add melodDrc to pipeline\n");
+        return -1;
+    } else {
+        ADK_LOG_INFO(LOGTAG " added melodDrc to pipeline\n");
+        bin_ele_stacks_.pipeline_stack.push(melod_drc_dev_);
+        ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
+            bin_ele_stacks_.pipeline_stack.size());
+    }
+
+    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, melod_drc_audioconvert_dev_);
+    ADK_LOG_INFO(LOGTAG " adding meloddrcAudioconvert to pipeline\n");
+    if (!gst_bin_add(GST_BIN(pipeline_), melod_drc_audioconvert_dev_)) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add meloddrcAudioconvert to pipeline\n");
+        ADK_LOG_ERROR(LOGTAG "couldn't add meloddrcAudioconvert to pipeline\n");
+        return -1;
+    } else {
+        ADK_LOG_INFO(LOGTAG " added meloddrcAudioconvert to pipeline\n");
+        bin_ele_stacks_.pipeline_stack.push(melod_drc_audioconvert_dev_);
+        ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
+            bin_ele_stacks_.pipeline_stack.size());
+    }
+
+    g_object_get(G_OBJECT(plugin_vector_.back()), "name", &name2, NULL);
+    ADK_LOG_INFO(LOGTAG " linking..%s->meloddrcAudioconvert\n", name2);
+    GST_DEBUG_OBJECT(pipeline_, "linking..oar->meloddrcAudioconvert", name2);
+    if (!gst_element_link(plugin_vector_.back(), melod_drc_audioconvert_dev_)) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link %s to meloddrcAudioconvert\n", name2);
+        ADK_LOG_ERROR(LOGTAG " Could not link %s to meloddrcAudioconvert\n", name2);
+        return -1;
+    } else {
+        ADK_LOG_INFO(LOGTAG "linked %s to meloddrcAudioconvert\n", name2);
+    }
+
+    ADK_LOG_INFO(LOGTAG " linking..meloddrcAudioconvert -> melodDrc\n");
+    GST_DEBUG_OBJECT(pipeline_, "linking..meloddrcAudioconvert -> melodDrc");
+    if (!gst_element_link(melod_drc_audioconvert_dev_, melod_drc_dev_)) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link meloddrcAudioconvert to melodDrc\n");
+        ADK_LOG_ERROR(LOGTAG " Could not link meloddrcAudioconvert to melodDrc\n");
+        return -1;
+    } else {
+        ADK_LOG_INFO(LOGTAG "linked meloddrcAudioconvert to melodDrc\n");
+    }
+
+    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, sink);
+    ADK_LOG_INFO(LOGTAG " adding sink\n");
+    if (!gst_bin_add(GST_BIN(pipeline_), sink)) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add sink to pipeline\n");
+        ADK_LOG_ERROR(LOGTAG "couldn't add sink to pipeline\n");
+        return GST_PAD_PROBE_DROP;
+    } else {
+        ADK_LOG_INFO(LOGTAG " added sink to pipeline\n");
+        bin_ele_stacks_.pipeline_stack.push(sink);
+        ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
+            bin_ele_stacks_.pipeline_stack.size());
+    }
+
+    ADK_LOG_INFO(LOGTAG " linking..melodDrc -> sink\n");
+    GST_DEBUG_OBJECT(pipeline_, "linking.. melodDrc -> sink\n");
+    if (!gst_element_link(melod_drc_dev_, sink)) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link melodDrc to sink\n");
+        ADK_LOG_ERROR(LOGTAG " Could not link melodDrc to sink\n");
+        return -1;
+    } else {
+        ADK_LOG_INFO(LOGTAG "linked melodDrc to sink\n");
+    }
+
+    return 0;
+}
+
+int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
+    gchar *name;
+    GstElement *pp_element;
+    const gchar *name1;
+    const gchar *name2;
+    GstElement *sink;
+
+    if (is_ttp_enabled_) {
+        ADK_LOG_INFO(LOGTAG "Sink used is pulsedirectsink");
+        sink = pulsedirectsink_;
+    } else {
+        ADK_LOG_INFO(LOGTAG "Sink used is pulsesink");
+        sink = pulsesink_;
+    }
+
+    g_object_get(G_OBJECT(element), "name", &name, NULL);
+
+    if (!SetDefaultPPElements()) {
+        ADK_LOG_INFO(LOGTAG " %s: SetDefaultPPElements failed", __func__);
+        return -1;
+    }
+
+    pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "dap");
+    if (!pp_element) {
+        ADK_LOG_INFO(LOGTAG " DAP is not enabled in topology, need to add dolby plugins\n");
+        if (AddDolbyPP() < 0) {
+            ADK_LOG_ERROR(LOGTAG " Couldn't add dolby PP plugins to pipeline\n");
+            return -1;
+        } else {
+            ADK_LOG_INFO(LOGTAG " Added Dolby PP plugins to Pipeline\n");
+        }
+    }
+
+    get_dolby_graph();
+
+    pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "audioresampler");
+    if (pp_element) {
+        g_object_set(G_OBJECT(pp_element), "mode", 1, NULL);
+    }
+
+    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, oar_);
+    ADK_LOG_INFO(LOGTAG " Adding oar to the pipeline");
+    if (!gst_bin_add(GST_BIN(pipeline_), oar_)) {
+        ADK_LOG_ERROR(LOGTAG " Couldn't add oar to pipeline\n");
+        return -1;
+    } else {
+        ADK_LOG_INFO(LOGTAG " added oar to pipeline\n");
+        bin_ele_stacks_.pipeline_stack.push(oar_);
+        ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
+            bin_ele_stacks_.pipeline_stack.size());
+    }
+
+    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, sink);
+    ADK_LOG_INFO(LOGTAG " adding sink\n");
+    if (!gst_bin_add(GST_BIN(pipeline_), sink)) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add sink to pipeline\n");
+        ADK_LOG_ERROR(LOGTAG "couldn't add sink to pipeline\n");
+        return GST_PAD_PROBE_DROP;
+    } else {
+        ADK_LOG_INFO(LOGTAG " added sink to pipeline\n");
+        bin_ele_stacks_.pipeline_stack.push(sink);
+        ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
+            bin_ele_stacks_.pipeline_stack.size());
+    }
+
+    g_object_get(G_OBJECT(plugin_vector_[0]), "name", &name1, NULL);
+
+    /* Regular dolby graph */
+    if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP) {
+        GST_DEBUG_OBJECT(pipeline_, "linking..%s -> oar", name);
+        ADK_LOG_INFO(LOGTAG " linking..%s-> oar", name);
+        if (!gst_element_link(element, oar_)) {
+            ADK_LOG_ERROR(LOGTAG " Could not link %s to oar", name);
+            return -1;
+        } else {
+            g_print("Linked %s to oar\n", name);
+        }
+        GST_DEBUG_OBJECT(pipeline_, "linking..oar->%s\n", name1);
+        ADK_LOG_INFO(LOGTAG " linking..oar->%s\n", name1);
+        if (!gst_element_link(oar_, plugin_vector_[0])) {
+            ADK_LOG_ERROR(LOGTAG "Could not link oar to %s\n", name1);
+            return -1;
+        } else {
+            g_print("linked oar to %s\n", name1);
+        }
+        if (link_topology_plugins() < 0) {
+            ADK_LOG_ERROR(LOGTAG "PP plugins were not linked properly\n");
+            return -1;
+        }
+        g_object_get(G_OBJECT(plugin_vector_.back()), "name", &name1, NULL);
+
+        ADK_LOG_INFO(LOGTAG " linking..%s->sink\n", name1);
+        GST_DEBUG_OBJECT(pipeline_, "linking..%s->sink", name1);
+        if (!gst_element_link(plugin_vector_.back(), sink)) {
+            g_printerr("Could not link %s to sink\n", name1);
+            ADK_LOG_ERROR(LOGTAG " Could not link %s to sink\n", name1);
+            return -1;
+        } else {
+            ADK_LOG_INFO(LOGTAG "linked %s to sink\n", name1);
+        }
+
+    } else if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR) {
+        /* Extended dolby graph */
+        GST_DEBUG_OBJECT(pipeline_, "linking..%s -> %s", name, name1);
+        ADK_LOG_INFO(LOGTAG " linking..%s-> %s", name, name1);
+        if (!gst_element_link(element, plugin_vector_[0])) {
+            ADK_LOG_ERROR(LOGTAG " Could not link %s to %s", name, name1);
+            return -1;
+        } else {
+            g_print("Linked %s to %s\n", name, name1);
+        }
+        if (link_topology_plugins() < 0) {
+            ADK_LOG_ERROR(LOGTAG "PP plguns were not linked properly\n");
+            return -1;
+        }
+        g_object_get(G_OBJECT(plugin_vector_.back()), "name", &name1, NULL);
+
+        ADK_LOG_INFO(LOGTAG " linking..%s->oar\n", name1);
+        GST_DEBUG_OBJECT(pipeline_, "linking..%s->oar", name1);
+        if (!gst_element_link(plugin_vector_.back(), oar_)) {
+            GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link %s to oar\n", name1);
+            ADK_LOG_ERROR(LOGTAG " Could not link %s to oar\n", name1);
+            return -1;
+        } else {
+            ADK_LOG_INFO(LOGTAG "linked %s to oar\n", name1);
+        }
+
+        GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, melod_drc_dev_);
+        ADK_LOG_INFO(LOGTAG " adding melodDrc to pipeline\n");
+        if (!gst_bin_add(GST_BIN(pipeline_), melod_drc_dev_)) {
+            GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add melodDrc to pipeline\n");
+            ADK_LOG_ERROR(LOGTAG "couldn't add melodDrc to pipeline\n");
+            return -1;
+        } else {
+            ADK_LOG_INFO(LOGTAG " added melodDrc to pipeline\n");
+            bin_ele_stacks_.pipeline_stack.push(melod_drc_dev_);
+            ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
+                bin_ele_stacks_.pipeline_stack.size());
+        }
+
+        GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, melod_drc_audioconvert_dev_);
+        ADK_LOG_INFO(LOGTAG " adding meloddrcAudioconvert to pipeline\n");
+        if (!gst_bin_add(GST_BIN(pipeline_), melod_drc_audioconvert_dev_)) {
+            GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add meloddrcAudioconvert to pipeline\n");
+            ADK_LOG_ERROR(LOGTAG "couldn't add meloddrcAudioconvert to pipeline\n");
+            return -1;
+        } else {
+            ADK_LOG_INFO(LOGTAG " added meloddrcAudioconvert to pipeline\n");
+            bin_ele_stacks_.pipeline_stack.push(melod_drc_audioconvert_dev_);
+            ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
+                bin_ele_stacks_.pipeline_stack.size());
+        }
+
+        ADK_LOG_INFO(LOGTAG " linking..oar->meloddrcAudioconvert\n");
+        GST_DEBUG_OBJECT(pipeline_, "linking..oar->meloddrcAudioconvert");
+        if (!gst_element_link(oar_, melod_drc_audioconvert_dev_)) {
+            GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link oar to meloddrcAudioconvert\n");
+            ADK_LOG_ERROR(LOGTAG " Could not link oar to meloddrcAudioconvert\n");
+            return -1;
+        } else {
+            ADK_LOG_INFO(LOGTAG "linked oar to meloddrcAudioconvert\n");
+        }
+
+        ADK_LOG_INFO(LOGTAG " linking..meloddrcAudioconvert -> melodDrc\n");
+        GST_DEBUG_OBJECT(pipeline_, "linking..meloddrcAudioconvert -> melodDrc");
+        if (!gst_element_link(melod_drc_audioconvert_dev_, melod_drc_dev_)) {
+            GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link meloddrcAudioconvert to melodDrc\n");
+            ADK_LOG_ERROR(LOGTAG " Could not link meloddrcAudioconvert to melodDrc\n");
+            return -1;
+        } else {
+            ADK_LOG_INFO(LOGTAG "linked meloddrcAudioconvert to melodDrc\n");
+        }
+
+        ADK_LOG_INFO(LOGTAG " linking..melodDrc->sink\n");
+        GST_DEBUG_OBJECT(pipeline_, "linking..melodDrc->sink");
+        if (!gst_element_link(melod_drc_dev_, sink)) {
+            GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link melodDrc to sink\n");
+            ADK_LOG_ERROR(LOGTAG " Could not link melodDrc to sink\n");
+            return -1;
+        } else {
+            ADK_LOG_INFO(LOGTAG "linked melodDrc to sink\n");
+        }
+    }
+    return 0;
 }
 
 int MediaPlayerPrivate::InitElements() {
@@ -2159,9 +2478,6 @@ int MediaPlayerPrivate::InitElements() {
                 "device", SINKOFFLOAD0, "slave-method", 2,
                 "stream-properties", sink_props_, NULL);
     }
-
-    // temporarily representing post processing bin in pipeline; to be removed later
-    postprocbin_ = gst_element_factory_make("identity", "postprocbin");
     return 0;
 }
 
@@ -2184,7 +2500,6 @@ int MediaPlayerPrivate::CreateDecoders() {
 
     livesrc_decoders_.ddpdec = gst_element_factory_make("ddpdec", "ddp_decoder");
     if (livesrc_decoders_.ddpdec) {
-        g_object_ref_sink(livesrc_decoders_.ddpdec);
         if (!disable_ddp_force_timeslice_decoding_)
             g_object_set(
                 G_OBJECT(livesrc_decoders_.ddpdec),
@@ -2202,9 +2517,7 @@ int MediaPlayerPrivate::CreateDecoders() {
     }
 
     livesrc_decoders_.matdec = gst_element_factory_make("matdec", "mat_decoder");
-    if (livesrc_decoders_.matdec) {
-        g_object_ref_sink(livesrc_decoders_.matdec);
-    } else {
+    if (!livesrc_decoders_.matdec) {
         GST_CAT_WARNING(GST_CAT_DEFAULT,
             "Dolby MAT decoder not found! All the MAT buffers will be dropped");
         ADK_LOG_WARNING(LOGTAG
@@ -2269,7 +2582,6 @@ int MediaPlayerPrivate::CreateDecoders() {
         livesrc_decoders_.dtsxdec = gst_element_factory_make(
             "valve", "dtsx_decoder_valve");
         g_object_set(G_OBJECT(livesrc_decoders_.dtsxdec), "drop", TRUE, NULL);
-        g_object_ref_sink(livesrc_decoders_.dtsxdec);
     }
 
     livesrc_decoders_.decbin = gst_element_factory_make("decodebin", "decodebin");
@@ -2286,7 +2598,7 @@ int MediaPlayerPrivate::CreateDecoders() {
     }
     cur_codec_type_ = GST_CODEC_TYPE_DDP;
     return 0;
-}
+}  // namespace adk
 
 void MediaPlayerPrivate::SetCallbacks() {
     GstPad *pad;
@@ -2364,7 +2676,9 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     GstStructure *s;
     const GstStructure *structure;
     GstElement *decoder;
+    GstElement *element;
     const gchar *name;
+    const gchar *pp_name;
     const gchar *decoder_name;
     GstStateChangeReturn state;
 
@@ -2471,24 +2785,32 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "DD content is detected");
         priv->cur_codec_type_ = GST_CODEC_TYPE_DD;
         decoder = priv->livesrc_decoders_.ddpdec;
+        priv->current_codec_ = "x-ac3";
+        ADK_LOG_INFO(LOGTAG "iec61937parser got new caps - %s\n", priv->current_codec_.c_str());
 
     } else if (strcmp(name, "audio/x-eac3") == 0) {
         ADK_LOG_INFO(LOGTAG "DDP content is detected");
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "DDP content is detected");
         priv->cur_codec_type_ = GST_CODEC_TYPE_DDP;
         decoder = priv->livesrc_decoders_.ddpdec;
+        priv->current_codec_ = "x-eac3";
+        ADK_LOG_INFO(LOGTAG "iec61937parser got new caps - %s\n", priv->current_codec_.c_str());
 
     } else if (strcmp(name, "audio/x-mat") == 0) {
         ADK_LOG_INFO(LOGTAG "MAT content is detected");
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "MAT content is detected");
         priv->cur_codec_type_ = GST_CODEC_TYPE_MAT;
         decoder = priv->livesrc_decoders_.matdec;
+        priv->current_codec_ = "x-mat";
+        ADK_LOG_INFO(LOGTAG "iec61937parser got new caps - %s\n", priv->current_codec_.c_str());
 
     } else if (strcmp(name, "audio/x-dts") == 0) {
         ADK_LOG_INFO(LOGTAG "DTS content is detected");
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "DTS content is detected");
         priv->cur_codec_type_ = GST_CODEC_TYPE_DTSX;
         decoder = priv->livesrc_decoders_.dtsxdec;
+        priv->current_codec_ = "x-dts";
+        ADK_LOG_INFO(LOGTAG "iec61937parser got new caps - %s\n", priv->current_codec_.c_str());
 
     } else if (strcmp(name, "audio/mpeg") == 0) {
         int version = 0;
@@ -2573,27 +2895,27 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         ADK_LOG_INFO(LOGTAG "now decoder is %s\n", decoder_name);
     }
 
-    GST_DEBUG_OBJECT(priv->pipeline_, "adding %" GST_PTR_FORMAT, priv->pulsedirectsink_);
-    ADK_LOG_INFO(LOGTAG " adding pulsedirectsink\n");
-    if (!gst_bin_add(GST_BIN(priv->pipeline_), priv->pulsedirectsink_)) {
-        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add sink to pipeline\n");
-        ADK_LOG_ERROR(LOGTAG " couldn't add sink to pipeline\n");
-        return GST_PAD_PROBE_DROP;
+    if (priv->cur_codec_type_ == GST_CODEC_TYPE_DTSX) {
+        ADK_LOG_INFO(LOGTAG "Virtualx PP is to be applied\n");
+        if (priv->CreateVirtualxPPBin(decoder) < 0) {
+            ADK_LOG_ERROR(LOGTAG "couldn't create virtualx pp elements\n");
+            if (priv->LinkDrc(decoder) < 0) {
+                ADK_LOG_ERROR(LOGTAG "Couldn't  add and link DRC plugins\n");
+                return GST_PAD_PROBE_DROP;
+            }
+            ADK_LOG_INFO(LOGTAG "Added and Linked DRC plugins to pipeline\n");
+        }
     } else {
-        ADK_LOG_INFO(LOGTAG " added pulsedirectsink to pipeline\n");
-        priv->bin_ele_stacks_.pipeline_stack.push(priv->pulsedirectsink_);
+        ADK_LOG_INFO(LOGTAG "DAP PP is to be applied\n");
+        if (priv->CreateDolbyPPBin(decoder) < 0) {
+            ADK_LOG_ERROR(LOGTAG "couldn't create dolby pp elements\n");
+            if (priv->LinkDrc(decoder) < 0) {
+                ADK_LOG_ERROR(LOGTAG "Couldn't  add and link DRC plugins\n");
+                return GST_PAD_PROBE_DROP;
+            }
+            ADK_LOG_INFO(LOGTAG "Added and Linked DRC plugins to pipeline\n");
+        }
     }
-
-    ADK_LOG_INFO(LOGTAG " linking..%s->sink", decoder_name);
-    GST_DEBUG_OBJECT(priv->pipeline_, "linking..%s->sink", decoder_name);
-    if (!gst_element_link(decoder, priv->pulsedirectsink_)) {
-        g_printerr("Could not link %s to sink\n", decoder_name);
-        ADK_LOG_ERROR(LOGTAG " Could not link %s to sink", decoder_name);
-        return GST_PAD_PROBE_DROP;
-    } else {
-        ADK_LOG_INFO(LOGTAG "linked %s to sink\n", decoder_name);
-    }
-
     GST_CAT_DEBUG(GST_CAT_DEFAULT,
         "The number of elements in pipeline are %d\n",
         GST_BIN_NUMCHILDREN(GST_BIN(priv->pipeline_)));
@@ -2616,6 +2938,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
     const gchar *name = NULL;
     GstCaps *caps = NULL;
     GstEventType event_type;
+    GstStateChangeReturn state;
 
     event = gst_pad_probe_info_get_event(info);
     event_type = event->type;
@@ -2677,10 +3000,8 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 GST_CAT_DEBUG(
                     GST_CAT_DEFAULT, "unblocking pcmdetector blocked pad");
                 ADK_LOG_INFO(LOGTAG "unblocking pcmdetector blocked pad");
-
-                gst_element_set_state(priv->livesrc_parsers_.pcm_stream_detect,
-                    GST_STATE_PLAYING);
-                gst_element_set_state(priv->decoder_bin_, GST_STATE_PLAYING);
+                state = gst_element_set_state(
+                    GST_ELEMENT(priv->pipeline_), GST_STATE_PLAYING);
                 goto exit;
 
             } else if (!g_strcmp0(name, "audio/x-raw")) {
@@ -2691,12 +3012,10 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                     ADK_LOG_ERROR(LOGTAG "Could not link sink to the pipeline");
                     return GST_PAD_PROBE_DROP;
                 }
-
                 GST_CAT_DEBUG(GST_CAT_DEFAULT, "unblocking pcmdetector blocked pad");
                 ADK_LOG_INFO(LOGTAG "unblocking pcmdetector blocked pad");
-                ADK_LOG_INFO(LOGTAG "Setting pipeline to playing state\n");
-                gst_element_set_state(
-                    priv->livesrc_parsers_.pcm_stream_detect, GST_STATE_PLAYING);
+                state = gst_element_set_state(
+                    GST_ELEMENT(priv->pipeline_), GST_STATE_PLAYING);
                 goto exit;
             }
 
@@ -2837,10 +3156,11 @@ int MediaPlayerPrivate::AddDecoderToDecoderBin(
     return 0;
 }
 
-int MediaPlayerPrivate::LinkSink(GstElement *element) {
-    GstElement *sink;
-    gchar *name = NULL;
-    GstStateChangeReturn state;
+int MediaPlayerPrivate::LinkDrc(GstElement *element) {
+    ADK_LOG_INFO(LOGTAG " :%s\n", __func__);
+    GstElement *sink = NULL;
+    gchar *name;
+
     g_object_get(G_OBJECT(element), "name", &name, NULL);
 
     ADK_LOG_INFO(LOGTAG "TTP enbled:%d", is_ttp_enabled_);
@@ -2851,37 +3171,360 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
         ADK_LOG_INFO(LOGTAG "Sink used is pulsesink");
         sink = pulsesink_;
     }
-
-    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT,
-        postprocbin_);
-    ADK_LOG_INFO(LOGTAG "adding postprocbin to pipeline");
-    gst_bin_add(GST_BIN(pipeline_), postprocbin_);
-    bin_ele_stacks_.pipeline_stack.push(postprocbin_);
-
-    GST_DEBUG_OBJECT(pipeline_, "linking..%s->postproc_bin", name);
-    ADK_LOG_INFO(LOGTAG "linking..%s->postproc_bin", name);
-    if (!gst_element_link(element, postprocbin_)) {
-        g_printerr("Could not link %s to postproc_bin\n", name);
-        ADK_LOG_ERROR(LOGTAG "Could not link %s to postproc_bin", name);
+    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, melod_drc_dev_);
+    ADK_LOG_INFO(LOGTAG " adding melodDrc to pipeline\n");
+    if (!gst_bin_add(GST_BIN(pipeline_), melod_drc_dev_)) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add melodDrc to pipeline\n");
+        ADK_LOG_ERROR(LOGTAG " couldn't add melodDrc to pipeline\n");
         return -1;
+    } else {
+        ADK_LOG_INFO(LOGTAG " added melodDrc to pipeline\n");
+        bin_ele_stacks_.pipeline_stack.push(melod_drc_dev_);
+        ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
+            bin_ele_stacks_.pipeline_stack.size());
+    }
+
+    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, melod_drc_audioconvert_dev_);
+    ADK_LOG_INFO(LOGTAG " adding meloddrcAudioconvert to pipeline\n");
+    if (!gst_bin_add(GST_BIN(pipeline_), melod_drc_audioconvert_dev_)) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add meloddrcAudioconvert to pipeline\n");
+        ADK_LOG_ERROR(LOGTAG "couldn't add meloddrcAudioconvert to pipeline\n");
+        return -1;
+    } else {
+        ADK_LOG_INFO(LOGTAG " added meloddrcAudioconvert to pipeline\n");
+        bin_ele_stacks_.pipeline_stack.push(melod_drc_audioconvert_dev_);
+        ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
+            bin_ele_stacks_.pipeline_stack.size());
+    }
+
+    ADK_LOG_INFO(LOGTAG " linking..%s->meloddrcAudioconvert\n", name);
+    GST_DEBUG_OBJECT(pipeline_, "linking..%s->meloddrcAudioconvert", name);
+    if (!gst_element_link(element, melod_drc_audioconvert_dev_)) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link %s to meloddrcAudioconvert\n", name);
+        ADK_LOG_ERROR(LOGTAG " Could not link %s to meloddrcAudioconvert\n", name);
+        return -1;
+    } else {
+        ADK_LOG_INFO(LOGTAG "linked %s to meloddrcAudioconvert\n", name);
+    }
+
+    ADK_LOG_INFO(LOGTAG " linking..meloddrcAudioconvert -> melodDrc\n");
+    GST_DEBUG_OBJECT(pipeline_, "linking..meloddrcAudioconvert -> melodDrc");
+    if (!gst_element_link(melod_drc_audioconvert_dev_, melod_drc_dev_)) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link meloddrcAudioconvert to melodDrc\n");
+        ADK_LOG_ERROR(LOGTAG " Could not link meloddrcAudioconvert to melodDrc\n");
+        return -1;
+    } else {
+        ADK_LOG_INFO(LOGTAG "linked meloddrcAudioconvert to melodDrc\n");
     }
 
     GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT,
         sink);
     ADK_LOG_INFO(LOGTAG "adding sink to pipeline");
-    gst_bin_add(GST_BIN(pipeline_), sink);
-    bin_ele_stacks_.pipeline_stack.push(sink);
-
-    ADK_LOG_INFO(LOGTAG "linking..postproc_bin->sink");
-    GST_DEBUG_OBJECT(pipeline_, "linking..postproc_bin->sink");
-    if (!gst_element_link(postprocbin_, sink)) {
-        g_printerr("Could not link postproc_bin to sink\n");
-        ADK_LOG_ERROR(LOGTAG "Could not link postproc_bin to sink");
+    if (!gst_bin_add(GST_BIN(pipeline_), sink)) {
+        ADK_LOG_ERROR(LOGTAG "Sink is not added pipeline\n");
         return -1;
+    } else {
+        ADK_LOG_INFO(LOGTAG "Sink is added pipeline\n");
+        bin_ele_stacks_.pipeline_stack.push(sink);
     }
-    gst_element_set_state(postprocbin_, GST_STATE_PLAYING);
-    gst_element_set_state(sink, GST_STATE_PLAYING);
+
+    ADK_LOG_INFO(LOGTAG " linking..melodDrc->sink\n");
+    GST_DEBUG_OBJECT(pipeline_, "linking..melodDrc->sink");
+    if (!gst_element_link(melod_drc_dev_, sink)) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link melodDrc to sink\n");
+        ADK_LOG_ERROR(LOGTAG " Could not link melodDrc to sink\n");
+        return -1;
+    } else {
+        ADK_LOG_INFO(LOGTAG "linked melodDrc to sink\n");
+    }
     return 0;
+}
+
+int MediaPlayerPrivate::LinkSink(GstElement *element) {
+    GstElement *sink;
+    gchar *name = NULL;
+    gchar *pp_name = NULL;
+    GstStateChangeReturn state;
+    g_object_get(G_OBJECT(element), "name", &name, NULL);
+
+    current_codec_ = "x-raw";
+
+    if (CreateDolbyPPBin(element) < 0) {
+        ADK_LOG_WARNING(LOGTAG "couldn't create pp elements\n");
+        ADK_LOG_INFO(LOGTAG " %s will be linked to sink\n", name);
+        if (LinkDrc(element) < 0) {
+            ADK_LOG_ERROR(LOGTAG "Couldn't  add and link DRC plugins\n");
+            return -1;
+        }
+        ADK_LOG_INFO(LOGTAG "Added and Linked DRC plugins to pipeline\n");
+    } else {
+        ADK_LOG_INFO(LOGTAG "TTP enbled:%d", is_ttp_enabled_);
+        if (is_ttp_enabled_) {
+            ADK_LOG_INFO(LOGTAG "Sink used is pulsedirectsink");
+            sink = pulsedirectsink_;
+        } else {
+            ADK_LOG_INFO(LOGTAG "Sink used is pulsesink");
+            sink = pulsesink_;
+        }
+        g_object_get(G_OBJECT(plugin_vector_.back()), "name", &pp_name, NULL);
+        /* Regular dolby graph */
+        if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP) {
+            ADK_LOG_INFO(LOGTAG " linking..%s->sink\n", pp_name);
+            GST_DEBUG_OBJECT(pipeline_, "linking..%s->sink", pp_name);
+            if (!gst_element_link(plugin_vector_.back(), sink)) {
+                g_printerr("Could not link %s to sink\n", pp_name);
+                ADK_LOG_ERROR(LOGTAG " Could not link %s to sink\n", pp_name);
+                return GST_PAD_PROBE_DROP;
+            } else {
+                ADK_LOG_INFO(LOGTAG "linked %s to sink\n", pp_name);
+            }
+        }
+
+        /* Extended dolby graph */
+        if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR) {
+            ADK_LOG_INFO(LOGTAG " linking..%s->oar\n", pp_name);
+            GST_DEBUG_OBJECT(pipeline_, "linking..%s->oar", pp_name);
+            if (!gst_element_link(plugin_vector_.back(), oar_)) {
+                g_printerr("Could not link %s to oar\n", pp_name);
+                ADK_LOG_ERROR(LOGTAG " Could not link %s to oar\n", pp_name);
+                return GST_PAD_PROBE_DROP;
+            } else {
+                ADK_LOG_INFO(LOGTAG "linked %s to oar\n", pp_name);
+            }
+
+            GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, melod_drc_dev_);
+            ADK_LOG_INFO(LOGTAG " adding melodDrc to pipeline\n");
+            if (!gst_bin_add(GST_BIN(pipeline_), melod_drc_dev_)) {
+                GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add melodDrc to pipeline\n");
+                ADK_LOG_ERROR(LOGTAG "couldn't add melodDrc to pipeline\n");
+                return GST_PAD_PROBE_DROP;
+            } else {
+                ADK_LOG_INFO(LOGTAG " added melodDrc to pipeline\n");
+                bin_ele_stacks_.pipeline_stack.push(melod_drc_dev_);
+                ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
+                    bin_ele_stacks_.pipeline_stack.size());
+            }
+
+            ADK_LOG_INFO(LOGTAG " linking..oar->melodDrc\n");
+            GST_DEBUG_OBJECT(pipeline_, "linking..oar->melodDrc");
+            if (!gst_element_link(oar_, melod_drc_dev_)) {
+                GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link oar to melodDrc\n");
+                ADK_LOG_ERROR(LOGTAG " Could not link oar to melodDrc\n");
+                return GST_PAD_PROBE_DROP;
+            } else {
+                ADK_LOG_INFO(LOGTAG "linked oar to melodDrc\n");
+            }
+
+            ADK_LOG_INFO(LOGTAG " linking..melodDrc->sink\n");
+            GST_DEBUG_OBJECT(pipeline_, "linking..melodDrc->sink");
+            if (!gst_element_link(melod_drc_dev_, sink)) {
+                GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link melodDrc to sink\n");
+                ADK_LOG_ERROR(LOGTAG " Could not link melodDrc to sink\n");
+                return GST_PAD_PROBE_DROP;
+            } else {
+                ADK_LOG_INFO(LOGTAG "linked melodDrc to sink\n");
+            }
+        }
+
+        ADK_LOG_INFO(LOGTAG " linking..%s->sink\n", pp_name);
+        GST_DEBUG_OBJECT(pipeline_, "linking..%s->sink", pp_name);
+        if (!gst_element_link(plugin_vector_.back(), sink)) {
+            g_printerr("Could not link %s to sink\n", pp_name);
+            ADK_LOG_ERROR(LOGTAG " Could not link %s to sink\n", pp_name);
+            return GST_PAD_PROBE_DROP;
+        } else {
+            ADK_LOG_INFO(LOGTAG "linked %s to sink\n", pp_name);
+        }
+    }
+    ADK_LOG_INFO(LOGTAG
+        "The number of elements in pipeline are %d\n",
+        GST_BIN_NUMCHILDREN(GST_BIN(pipeline_)));
+    return 0;
+}
+
+void MediaPlayerPrivate::InitDolbyPP() {
+    if (!dap_) {
+        ADK_LOG_INFO(LOGTAG " %s:Dap is not from topology", __func__);
+        dap_ = gst_element_factory_make("dap", "dap");
+        if (!dap_) {
+            GST_CAT_WARNING(GST_CAT_DEFAULT,
+                "Dolby DAP not found! DAP post processing is disabled");
+            ADK_LOG_WARNING(LOGTAG "Dolby DAP not found! DAP post processing is disabled");
+            dap_ = gst_element_factory_make("identity", "dap_passthrough");
+            g_object_set(G_OBJECT(dap_), "signal-handoffs", FALSE, NULL);
+        } else {
+            InitPPElementWithSystemValue("dap");
+        }
+    } else {
+        g_print("DAP is present\n");
+    }
+    datdownmix_ = gst_element_factory_make("datdownmix", "datdownmix");
+    if (datdownmix_ == NULL) {
+        ADK_LOG_WARNING(LOGTAG
+            " datdownmix is not created, identity plugin will be used\n");
+        datdownmix_ =
+            gst_element_factory_make("identity", "datdownmix_passthrough");
+        g_object_set(G_OBJECT(datdownmix_), "signal-handoffs", FALSE, NULL);
+    }
+    audioresampler_ =
+        gst_element_factory_make("audioresampler", "audioresampler");
+    if (audioresampler_)
+        g_object_set(G_OBJECT(audioresampler_), "mode", 1, NULL);
+    else {
+        ADK_LOG_WARNING(LOGTAG
+            " audioresampler is not created, identity plugin will be used\n");
+        audioresampler_ = gst_element_factory_make(
+            "identity", "audioresampler_passthrough");
+        g_object_set(
+            G_OBJECT(audioresampler_), "signal-handoffs", FALSE, NULL);
+    }
+}
+
+int MediaPlayerPrivate::AddDolbyPP() {
+    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, audioresampler_);
+    ADK_LOG_INFO(LOGTAG " adding audioresampler to pipeline\n");
+    if (!gst_bin_add(GST_BIN(pipeline_), audioresampler_)) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add audioresampler to pipeline\n");
+        ADK_LOG_ERROR(LOGTAG "couldn't add audioresampler to pipeline\n");
+        return -1;
+    } else {
+        ADK_LOG_INFO(LOGTAG " added audioresampler to pipeline\n");
+        bin_ele_stacks_.pipeline_stack.push(audioresampler_);
+        plugin_vector_.push_back(audioresampler_);
+        ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
+            bin_ele_stacks_.pipeline_stack.size());
+    }
+
+    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, datdownmix_);
+    ADK_LOG_INFO(LOGTAG " adding datdownmix to pipeline\n");
+    if (!gst_bin_add(GST_BIN(pipeline_), datdownmix_)) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add datdownmix to pipeline\n");
+        ADK_LOG_ERROR(LOGTAG "couldn't add datdownmix to pipeline\n");
+        return -1;
+    } else {
+        ADK_LOG_INFO(LOGTAG " added datdownmix to pipeline\n");
+        bin_ele_stacks_.pipeline_stack.push(datdownmix_);
+        plugin_vector_.push_back(datdownmix_);
+        ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
+            bin_ele_stacks_.pipeline_stack.size());
+    }
+
+    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, dap_);
+    ADK_LOG_INFO(LOGTAG " adding dap to pipeline\n");
+    if (!gst_bin_add(GST_BIN(pipeline_), dap_)) {
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add dap to pipeline\n");
+        ADK_LOG_ERROR(LOGTAG "couldn't add dap to pipeline\n");
+        return -1;
+    } else {
+        ADK_LOG_INFO(LOGTAG " added dap to pipeline\n");
+        bin_ele_stacks_.pipeline_stack.push(dap_);
+        plugin_vector_.push_back(dap_);
+        ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
+            bin_ele_stacks_.pipeline_stack.size());
+    }
+
+    return 0;
+}
+
+bool MediaPlayerPrivate::MakePPPlugins() {
+    ADK_LOG_INFO(LOGTAG "MakePPPlugins: Read the PP topology\n");
+    for (auto j = codec_topology_.CodecPluginVector.begin();
+         j != codec_topology_.CodecPluginVector.end(); j++) {
+        ADK_LOG_INFO(LOGTAG "The codec name is %s\n", j->codec_name.c_str());
+        for (auto k = j->PPPluginVector.begin(); k != j->PPPluginVector.end(); k++) {
+            GstElement *temp;
+            for (auto itr = PluginNameToElement.begin(); itr != PluginNameToElement.end(); ++itr) {
+                if (itr->first.compare(k->plugin_name) == 0) {
+                    g_print("%s: Plugin name matched with %s\n", k->plugin_name.c_str(), itr->first.c_str());
+                    if (!itr->second) {
+                        temp = gst_element_factory_make(k->plugin_name.c_str(), k->plugin_name.c_str());
+                        if (!temp) {
+                            g_print("Couldn't create %s\n", k->plugin_name.c_str());
+                            return false;
+                        }
+                        if ((k->plugin_name.compare("dap")) == 0) {
+                            g_print("Plugin is DAP\n");
+                            dap_ = temp;
+                        }
+                        g_print("created %s\n", k->plugin_name.c_str());
+                        itr->second = temp;
+                        k->element = temp;
+                    } else {
+                        g_print("%s : %s plugin is already created\n", k->plugin_name.c_str(), itr->first.c_str());
+                        k->element = itr->second;
+                    }
+                    // } else {
+                    //     g_print("%s: Plugin names  did not match with %s\n", k->plugin_name.c_str(), itr->first.c_str());
+                }
+            }
+        }
+    }
+
+    InitDolbyPP();
+
+    oar_ = gst_element_factory_make("oar", "oar");
+    if (!oar_) {
+        GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby OAR not found! Atmos processing is disabled");
+        ADK_LOG_WARNING(LOGTAG "Dolby OAR not found! Atmos processing is disabled");
+        oar_ = gst_element_factory_make("identity", "oar_passthrough");
+        g_object_set(G_OBJECT(oar_), "signal-handoffs", FALSE, NULL);
+    }
+
+    melod_drc_audioconvert_dev_ = gst_element_factory_make("audioconvert", "melodaudioconvertdrc");
+    if (!melod_drc_audioconvert_dev_) {
+        ADK_LOG_ERROR(LOGTAG "meloddrcAudioconvert is not created\n");
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "meloddrcAudioconvert is not created\n");
+    } else {
+        ADK_LOG_INFO(LOGTAG " Created melodDrc Audioconvert\n");
+    }
+    melod_drc_dev_ = gst_element_factory_make("melodmultibanddrc", "melodDrc");
+    if (!melod_drc_dev_) {
+        ADK_LOG_ERROR(LOGTAG "melodDrc plugin is not created\n");
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "melodDrc is not created\n");
+    } else {
+        ADK_LOG_INFO(LOGTAG " Created melodDrc\n");
+    }
+    return true;
+}
+
+bool MediaPlayerPrivate::SetDefaultPPElements() {
+    ADK_LOG_INFO(LOGTAG "MediaPlayerPrivate::SetDefaultPPElements\n");
+    gchar *name;
+    GstElement *element;
+
+    for (auto j = codec_topology_.CodecPluginVector.begin();
+         j != codec_topology_.CodecPluginVector.end(); j++) {
+        if ((current_codec_.compare(j->codec_name)) == 0) {
+            ADK_LOG_INFO(LOGTAG " The codec from topology is %s\n", j->codec_name.c_str());
+            ADK_LOG_INFO(LOGTAG " The current codec is %s\n", current_codec_.c_str());
+            if (j->PPPluginVector.size() == 0) {
+                ADK_LOG_ERROR(LOGTAG "PP plugins are not created... No plugins are available for %s\n",
+                    current_codec_.c_str());
+                return false;
+            }
+            for (auto k = j->PPPluginVector.begin(); k != j->PPPluginVector.end(); k++) {
+                if (!gst_bin_add(GST_BIN(pipeline_), k->element)) {
+                    GST_CAT_ERROR(GST_CAT_DEFAULT,
+                        "%s was not added to pipeline\n", k->plugin_name.c_str());
+                    ADK_LOG_INFO(LOGTAG "%s was not added to pipeline\n",
+                        k->plugin_name.c_str());
+                    return false;
+                } else {
+                    ADK_LOG_INFO(LOGTAG " %s was added to pipeline\n",
+                        k->plugin_name.c_str());
+                    bin_ele_stacks_.pipeline_stack.push(k->element);
+                    plugin_vector_.push_back(k->element);
+                }
+            }
+            ADK_LOG_INFO(LOGTAG
+                "The number of elements in pipeline after adding PP plugins are %d\n",
+                GST_BIN_NUMCHILDREN(GST_BIN(pipeline_)));
+            ADK_LOG_INFO(LOGTAG " size of PP plugin elements vector %d", plugin_vector_.size());
+            return true;
+        }
+    }
+    ADK_LOG_WARNING(LOGTAG "No PP plugins are available for %s codec", current_codec_.c_str());
+    return false;
 }
 
 void MediaPlayerPrivate::RaisePauseBurstSignal() {
@@ -2922,6 +3565,8 @@ int MediaPlayerPrivate::RemoveElementsFromBin(GstElement *element,
         auto ele = bin_stack.top();
         g_object_get(G_OBJECT(ele), "name", &name, NULL);
         g_object_get(G_OBJECT(element), "name", &bin_name, NULL);
+        ADK_LOG_INFO(LOGTAG " Ref count of %s before removal is %d", name,
+            GST_OBJECT_REFCOUNT_VALUE(G_OBJECT(ele)));
         gst_object_ref(G_OBJECT(ele));
         if (!gst_bin_remove(GST_BIN(pipeline_), ele)) {
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "couldn't remove %s from %s\n",
@@ -2929,15 +3574,19 @@ int MediaPlayerPrivate::RemoveElementsFromBin(GstElement *element,
             ADK_LOG_ERROR(LOGTAG "couldn't remove %s from %s\n",
                 name, bin_name);
             return -1;
+        } else {
+            ADK_LOG_INFO(LOGTAG " Ref count of %s after removal is %d", name,
+                GST_OBJECT_REFCOUNT_VALUE(G_OBJECT(ele)));
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, " removed %s from %s\n", name, bin_name);
+            ADK_LOG_INFO(LOGTAG " removed %s from %s\n", name, bin_name);
+            bin_stack.pop();
         }
-        GST_CAT_DEBUG(GST_CAT_DEFAULT, "removing %s from %s\n", name, bin_name);
-        ADK_LOG_INFO(LOGTAG "removing %s from %s\n", name, bin_name);
-        bin_stack.pop();
     }
     return 0;
 }
 
 void MediaPlayerPrivate::DeviceRemoved() {
+    ADK_LOG_INFO(LOGTAG " Device got Removed");
     if (device_status_ == GST_DEVICE_INACTIVE) {
         GST_CAT_WARNING(GST_CAT_DEFAULT, "device is already inactive");
         ADK_LOG_WARNING(LOGTAG "device is already inactive\n");
@@ -2949,11 +3598,6 @@ void MediaPlayerPrivate::DeviceRemoved() {
         GST_BIN_NUMCHILDREN(GST_BIN(pipeline_)));
     ADK_LOG_INFO(LOGTAG "The number of elements in pipeline before removal are %d\n",
         GST_BIN_NUMCHILDREN(GST_BIN(pipeline_)));
-    GST_CAT_DEBUG(GST_CAT_DEFAULT,
-        "The number of elements in decoder_bin before removal are %d\n",
-        GST_BIN_NUMCHILDREN(GST_BIN(decoder_bin_)));
-    ADK_LOG_INFO(LOGTAG "The number of elements in decoder_bin before removal are %d\n",
-        GST_BIN_NUMCHILDREN(GST_BIN(decoder_bin_)));
 
     gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_NULL);
     device_status_ = GST_DEVICE_INACTIVE;
@@ -2962,22 +3606,18 @@ void MediaPlayerPrivate::DeviceRemoved() {
     GST_CAT_DEBUG(GST_CAT_DEFAULT,
         "Pipeline is set to NULL state...removing elements from pipeline\n");
 
-    if (RemoveElementsFromBin(decoder_bin_, bin_ele_stacks_.decoder_bin_stack) < 0) {
-        ADK_LOG_ERROR(LOGTAG "All the elements can't be removed from decoder_bin");
-        g_printerr("All the elements can't be removed from decoder_bin");
-        return;
+    ADK_LOG_INFO(LOGTAG " size of PP plugin vector before removal is %d\n", plugin_vector_.size());
+    auto it = plugin_vector_.begin();
+    while (it != plugin_vector_.end()) {
+        it = plugin_vector_.erase(it);
     }
+    ADK_LOG_INFO(LOGTAG " size of PP plugin vector after removal is %d\n", plugin_vector_.size());
 
     if (RemoveElementsFromBin(GST_ELEMENT(pipeline_), bin_ele_stacks_.pipeline_stack) < 0) {
         ADK_LOG_ERROR(LOGTAG "All the elements can't be removed from pipeline");
         g_printerr("All the elements can't be removed from pipeline");
         return;
     }
-    ADK_LOG_INFO(LOGTAG "The number of elements in decoder_bin after removal are %d\n",
-        GST_BIN_NUMCHILDREN(GST_BIN(decoder_bin_)));
-    GST_CAT_DEBUG(GST_CAT_DEFAULT,
-        "The number of elements in decoder_bin after removal are %d\n",
-        GST_BIN_NUMCHILDREN(GST_BIN(decoder_bin_)));
     ADK_LOG_INFO(LOGTAG "The number of elements in pipeline after removal are %d\n",
         GST_BIN_NUMCHILDREN(GST_BIN(pipeline_)));
     GST_CAT_DEBUG(GST_CAT_DEFAULT,
@@ -3075,27 +3715,39 @@ void MediaPlayerPrivate::IntelligentEqAmount(void *value) {
 }
 
 void MediaPlayerPrivate::VolumeLevelerAmount(void *value) {
-    //     volume_leveler_t *vol_leveler = NULL;
-    //     g_object_get(G_OBJECT(dap), "volume-leveler", &vol_leveler, NULL);
-    //     auto val = *(uint8_t *)value;
-    //     vol_leveler->volume_leveler_amount = static_cast<int32_t>(val);
-    //     g_object_set(G_OBJECT(dap), "volume-leveler", vol_leveler, NULL);
+    volume_leveler_t *vol_leveler = NULL;
+    GstElement *element;
+    element = gst_bin_get_by_name(GST_BIN(pipeline_), "dap");
+    if (!element)
+        element = dap_;
+    g_object_get(G_OBJECT(element), "volume-leveler", &vol_leveler, NULL);
+    auto val = *(uint8_t *)value;
+    vol_leveler->volume_leveler_amount = static_cast<int32_t>(val);
+    g_object_set(G_OBJECT(element), "volume-leveler", vol_leveler, NULL);
 }
 
 void MediaPlayerPrivate::VolumeLevelerInTarget(void *value) {
-    //     volume_leveler_t *vol_leveler = NULL;
-    //     g_object_get(G_OBJECT(dap), "volume-leveler", &vol_leveler, NULL);
-    //     auto val = *(int32_t *)value;
-    //     vol_leveler->volume_leveler_in_target = val;
-    //     g_object_set(G_OBJECT(dap), "volume-leveler", vol_leveler, NULL);
+    volume_leveler_t *vol_leveler = NULL;
+    GstElement *element;
+    element = gst_bin_get_by_name(GST_BIN(pipeline_), "dap");
+    if (!element)
+        element = dap_;
+    g_object_get(G_OBJECT(element), "volume-leveler", &vol_leveler, NULL);
+    auto val = *(int32_t *)value;
+    vol_leveler->volume_leveler_in_target = val;
+    g_object_set(G_OBJECT(element), "volume-leveler", vol_leveler, NULL);
 }
 
 void MediaPlayerPrivate::VolumeLevelerOutTarget(void *value) {
-    //     volume_leveler_t *vol_leveler = NULL;
-    //     g_object_get(G_OBJECT(dap), "volume-leveler", &vol_leveler, NULL);
-    //     auto val = *(int32_t *)value;
-    //     vol_leveler->volume_leveler_out_target = val;
-    //     g_object_set(G_OBJECT(dap), "volume-leveler", vol_leveler, NULL);
+    volume_leveler_t *vol_leveler = NULL;
+    GstElement *element;
+    element = gst_bin_get_by_name(GST_BIN(pipeline_), "dap");
+    if (!element)
+        element = dap_;
+    g_object_get(G_OBJECT(element), "volume-leveler", &vol_leveler, NULL);
+    auto val = *(int32_t *)value;
+    vol_leveler->volume_leveler_out_target = val;
+    g_object_set(G_OBJECT(element), "volume-leveler", vol_leveler, NULL);
 }
 
 void MediaPlayerPrivate::DialogEnhancerEnable(void *value) {

@@ -35,6 +35,8 @@
 
 #include "mediaplayer-private.h"
 
+#define LOGTAG "MEDIAPLAYER_IO_CTRL_SDBUS"
+
 namespace adk {
 static int method_next(sd_bus_message *m, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
     MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
@@ -1997,24 +1999,26 @@ int MediaPlayerPrivate::DBusInit() {
         }
 
 #ifdef PP_CONFIG_ENABLED
-        /// If audio manager is available, try to get PP configuration information
-        if (IsAudioManagerAvailable()) {
-            // GetPPElementsList();
-            // GetPPElementInfo("dap");
-            // GetPPElementInfo("improper");
-            GetPPTopologyList();
-            ReadTopology();
-            // GetPPTopologyInfo("x-dts");
-            // GetPPTopologyInfo("improper");
-        }
+        if (stream_type_ != MediaPlayer::StreamType::ControlOnly) {
+            /// If audio manager is available, try to get PP configuration information
+            if (IsAudioManagerAvailable()) {
+                // GetPPElementsList();
+                // GetPPElementInfo("dap");
+                // GetPPElementInfo("improper");
+                GetPPTopologyList();
+                ReadTopology();
+                // GetPPTopologyInfo("x-dts");
+                // GetPPTopologyInfo("improper");
+            }
 
-#if 0
-        /// Add a match for pp configuration interface added indication
-        res = sd_bus_add_match(d_bus, &ppconfig_match_slot, ppconfigrule.c_str(), MediaPlayerPrivate::PPConfigInterfaceAddedCb, this);
-        if (res < 0) {
-            break;
-        }
+#if 1
+            /// Add a match for pp configuration interface added indication
+            res = sd_bus_add_match(d_bus, &ppconfig_match_slot, ppconfigrule.c_str(), MediaPlayerPrivate::PPConfigInterfaceAddedCb, this);
+            if (res < 0) {
+                break;
+            }
 #endif
+        }
 #endif /* PP_CONFIG_ENABLED */
         source_ = g_unix_fd_source_new(sd_bus_get_fd(d_bus), G_IO_IN);
         g_source_set_callback(source_, (GSourceFunc)MediaPlayerPrivate::ProcessDBusRequest, this, NULL);
@@ -2722,20 +2726,27 @@ bool MediaPlayerPrivate::IsAudioManagerAvailable() {
     return ret;
 }
 
-#if 0
+#if 1
 int MediaPlayerPrivate::PPConfigInterfaceAddedCb(
     sd_bus_message *msg, void *userdata, sd_bus_error *err) {
     auto priv = (MediaPlayerPrivate *)userdata;
 
-    std::string object_path = SdBusGetObjPath(msg);
+    const char *object_path = NULL;
+    int r = sd_bus_message_read(msg, "o", &object_path);
+    if (r < 0) {
+        ADK_LOG_ERROR("%s, " LOGTAG " %s Object path parsing err: %d - %s\n",
+            priv->app_name_.c_str(), __func__, -r, strerror(-r));
+        return r;
+    }
     if (object_path == adk::mediaplayerlib::kAMPPConfigurationObjPath) {
         /* Possible start / restart of audio manager, re-initialize pp configuration */
-        GetPPElementsList();
-        GetPPElementInfo("dap");
-        GetPPElementInfo("improper");
-        GetPPTopologyList();
-        GetPPTopologyInfo("x-dts");
-        GetPPTopologyInfo("improper");
+        // GetPPElementsList();
+        // GetPPElementInfo("dap");
+        // GetPPElementInfo("improper");
+        priv->GetPPTopologyList();
+        priv->ReadTopology();
+        // GetPPTopologyInfo("x-dts");
+        // GetPPTopologyInfo("improper");
     }
 
     return 0;
@@ -2824,6 +2835,8 @@ void MediaPlayerPrivate::ReadTopology() {
             for (auto iter1 = (*iter).elements.begin(); iter1 != (*iter).elements.end(); ++iter1) {
                 PPPlugins pp;
                 pp.plugin_name = (*iter1).name;
+                //pp.topologyId = std::stoi((*iter1).module_id);
+                //pp.topologyId = (*iter).module_id;
                 cp.PPPluginVector.push_back(pp);
                 g_print("%s\t", pp.plugin_name.c_str());
             }
