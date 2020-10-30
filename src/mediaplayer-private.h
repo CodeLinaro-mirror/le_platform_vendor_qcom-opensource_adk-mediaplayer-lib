@@ -68,6 +68,16 @@
 
 #define PA_MAX_CHANNEL_POSITION 25
 
+#ifdef PP_CONFIG_ENABLED
+#include <list>
+template <char... Args>
+struct dbus_type_to_str {
+    static constexpr const char value[] = {Args..., '\0'};
+};
+template <char... Args>
+constexpr const char dbus_type_to_str<Args...>::value[];
+#endif /* PP_CONFIG_ENABLED */
+
 typedef enum {
     GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP,
     GST_GRAPH_TYPE_DOLBY_DEC_DAP,
@@ -113,8 +123,6 @@ typedef enum {
     GST_DEVICE_ACTIVE,
 } gst_device_status_t;
 
-
-
 typedef enum {
     PCM_NO_POSTPROC,
     PCM_DOLBY_DAP_POSTPROC,
@@ -159,6 +167,25 @@ static const struct {
     {"front-right-wide", GST_AUDIO_CHANNEL_POSITION_WIDE_RIGHT},
     {"surround-left", GST_AUDIO_CHANNEL_POSITION_SURROUND_LEFT},
     {"surround-right", GST_AUDIO_CHANNEL_POSITION_SURROUND_RIGHT}};
+
+#ifdef PP_CONFIG_ENABLED
+struct PPElement {
+    /** Name */
+    std::string name;
+    /** Processor */
+    uint16_t type;
+    /** module id */
+    std::string module_id;
+};
+
+/** Topology representing PP elements with its codec type */
+struct PPTopology {
+    /** Codec extension */
+    std::string codec;
+    /** PP elements list */
+    std::list<PPElement> elements;
+};
+#endif /* PP_CONFIG_ENABLED */
 
 #define MAXRATE 384000
 #define SINKOFFLOAD0 "offload0"
@@ -331,6 +358,8 @@ class MediaPlayerPrivate {
 
     BinElementsStacks bin_ele_stacks_;
 
+    /* PP topology */
+    CodecBasedPPTopology codec_topology_;
     /* Live source PP elements */
     GstElement *dolby_postproc_bin_ = NULL;
     GstElement *datdownmix_ = NULL;
@@ -407,6 +436,9 @@ class MediaPlayerPrivate {
 
 #ifdef BASEMACHINE_qcs40x
     sd_bus_slot *slot = NULL, *player_slot = NULL, *vm_match_slot = NULL;
+#ifdef PP_CONFIG_ENABLED
+    sd_bus_slot *ppconfig_match_slot = NULL;
+#endif /* PP_CONFIG_ENABLED */
     sd_bus *d_bus = NULL;
     // map to match the effects uuid with element names <uuid, element_name>;
     std::unordered_map<std::string, std::string> effects_uuid_map;
@@ -590,6 +622,18 @@ class MediaPlayerPrivate {
     static void PadAdded(GstElement *dec, GstPad *pad, gpointer data);
     int DBusInit();
     void MPRISInit();
+#ifdef PP_CONFIG_ENABLED
+    bool IsAudioManagerAvailable();
+    PPElement ProcessPPElementInfo(sd_bus_message *msg);
+    PPElement ProcessPPElement(sd_bus_message *msg);
+    std::list<PPElement> ProcessPPElementList(sd_bus_message *msg);
+    std::list<PPTopology> ProcessPPTopologyList(sd_bus_message *msg);
+    void GetPPElementsList();
+    void GetPPElementInfo(std::string element_name);
+    void GetPPTopologyInfo(std::string codec_name);
+    void GetPPTopologyList();
+    void ReadTopology();
+#endif /* PP_CONFIG_ENABLED */
     void EmitSeekedSignal(gint64 value);
     void EmitPropertyChangeSignal(std::string property);
     static void MainloopThread(MediaPlayerPrivate *priv);

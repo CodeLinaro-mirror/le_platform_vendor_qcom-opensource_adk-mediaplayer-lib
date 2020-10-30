@@ -21,6 +21,8 @@ else()
     message(FATAL_ERROR "Set BASEMACHINE type")
 endif()
 
+add_definitions(-DPP_CONFIG_ENABLED)
+
 set(DATA_DIR "" CACHE PATH "Location of Media Files")
 
 # The expectation is that we don't set the DATA_DIR on local builds so tests

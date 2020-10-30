@@ -1953,6 +1953,9 @@ int MediaPlayerPrivate::McdynamicsGetAllCb(sd_bus_message *m, void *userdata, sd
 int MediaPlayerPrivate::DBusInit() {
     int res;
     std::string rule("type='signal',sender='com.qualcomm.qti.adk.audiomanager',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'");
+#ifdef PP_CONFIG_ENABLED
+    std::string ppconfigrule("type='signal',sender='com.qualcomm.qti.adk.audiomanager',interface='org.freedesktop.DBus.ObjectManager',member='InterfacesAdded'");
+#endif /* PP_CONFIG_ENABLED */
 
     effects_uuid_map = {
         {adk::mediaplayerlib::kMelodUuid, adk::mediaplayerlib::kMelod},
@@ -1993,6 +1996,26 @@ int MediaPlayerPrivate::DBusInit() {
             break;
         }
 
+#ifdef PP_CONFIG_ENABLED
+        /// If audio manager is available, try to get PP configuration information
+        if (IsAudioManagerAvailable()) {
+            // GetPPElementsList();
+            // GetPPElementInfo("dap");
+            // GetPPElementInfo("improper");
+            GetPPTopologyList();
+            ReadTopology();
+            // GetPPTopologyInfo("x-dts");
+            // GetPPTopologyInfo("improper");
+        }
+
+#if 0
+        /// Add a match for pp configuration interface added indication
+        res = sd_bus_add_match(d_bus, &ppconfig_match_slot, ppconfigrule.c_str(), MediaPlayerPrivate::PPConfigInterfaceAddedCb, this);
+        if (res < 0) {
+            break;
+        }
+#endif
+#endif /* PP_CONFIG_ENABLED */
         source_ = g_unix_fd_source_new(sd_bus_get_fd(d_bus), G_IO_IN);
         g_source_set_callback(source_, (GSourceFunc)MediaPlayerPrivate::ProcessDBusRequest, this, NULL);
         g_source_attach(source_, thread_main_context_);
@@ -2008,6 +2031,13 @@ int MediaPlayerPrivate::DBusInit() {
             sd_bus_slot_unref(vm_match_slot);
             vm_match_slot = NULL;
         }
+
+#ifdef PP_CONFIG_ENABLED
+        if (ppconfig_match_slot) {
+            sd_bus_slot_unref(ppconfig_match_slot);
+            ppconfig_match_slot = NULL;
+        }
+#endif /* PP_CONFIG_ENABLED */
     }
 
     if ((stream_type_ == MediaPlayer::StreamType::Music) || (stream_type_ == MediaPlayer::StreamType::ControlOnly)) {
@@ -2032,6 +2062,13 @@ void MediaPlayerPrivate::DBusDeinit() {
         sd_bus_slot_unref(vm_match_slot);
         vm_match_slot = NULL;
     }
+
+#ifdef PP_CONFIG_ENABLED
+    if (ppconfig_match_slot) {
+        sd_bus_slot_unref(ppconfig_match_slot);
+        ppconfig_match_slot = NULL;
+    }
+#endif /* PP_CONFIG_ENABLED */
 
     if (d_bus) {
         sd_bus_flush_close_unref(d_bus);
@@ -2620,5 +2657,413 @@ void MediaPlayerPrivate::CreateMelodPostprocBin() {
         g_printerr("melod_postproc_bin is NULL\n");
     return;
 }
+
+#ifdef PP_CONFIG_ENABLED
+//PP Elemenet and topology configuration related
+std::string SdBusGetString(sd_bus_message *msg) {
+    char *s;
+    if (sd_bus_message_read_basic(msg, SD_BUS_TYPE_STRING, &s) < 0) {
+        return {};
+    }
+    return std::string{s};
+}
+
+std::string SdBusGetStringFromVariant(sd_bus_message *msg) {
+    int r = sd_bus_message_enter_container(msg, SD_BUS_TYPE_VARIANT,
+        dbus_type_to_str<SD_BUS_TYPE_STRING>::value);
+
+    if (r < 0) {
+        return {};
+    }
+    std::string s = SdBusGetString(msg);
+    sd_bus_message_exit_container(msg);
+    return s;
+}
+
+uint16_t SdBusGetUint16(sd_bus_message *msg) {
+    uint16_t i = 0;
+    sd_bus_message_read_basic(msg, SD_BUS_TYPE_UINT16, &i);
+    return i;
+}
+
+uint16_t SdBusGetUint16FromVariant(sd_bus_message *msg) {
+    int r = sd_bus_message_enter_container(msg, SD_BUS_TYPE_VARIANT,
+        dbus_type_to_str<SD_BUS_TYPE_UINT16>::value);
+    if (r < 0) {
+        return 0;
+    }
+    uint16_t i = SdBusGetUint16(msg);
+    sd_bus_message_exit_container(msg);
+    return i;
+}
+
+bool MediaPlayerPrivate::IsAudioManagerAvailable() {
+    char **names = NULL;
+    bool ret = false;
+
+    /* read current list of available services */
+    int r = sd_bus_list_names(d_bus,
+        &names, NULL);
+    if (r < 0) {
+        g_print("sd_bus_list_names failed : %d - %s", -r, strerror(-r));
+    } else {
+        char **temp = names;
+        while (*temp) {
+            if (strcmp(*temp, adk::mediaplayerlib::kAMServiceName) == 0) {
+                ret = true;
+            }
+            free(*temp);
+            temp++;
+        }
+        free(names);
+    }
+
+    g_print("Audio manager is %s\n", (ret) ? "available" : "not available");
+    return ret;
+}
+
+#if 0
+int MediaPlayerPrivate::PPConfigInterfaceAddedCb(
+    sd_bus_message *msg, void *userdata, sd_bus_error *err) {
+    auto priv = (MediaPlayerPrivate *)userdata;
+
+    std::string object_path = SdBusGetObjPath(msg);
+    if (object_path == adk::mediaplayerlib::kAMPPConfigurationObjPath) {
+        /* Possible start / restart of audio manager, re-initialize pp configuration */
+        GetPPElementsList();
+        GetPPElementInfo("dap");
+        GetPPElementInfo("improper");
+        GetPPTopologyList();
+        GetPPTopologyInfo("x-dts");
+        GetPPTopologyInfo("improper");
+    }
+
+    return 0;
+}
+#endif
+
+PPElement MediaPlayerPrivate::ProcessPPElementInfo(sd_bus_message *msg) {
+    PPElement pp_info;
+
+    int r = sd_bus_message_has_signature(msg, dbus_type_to_str<SD_BUS_TYPE_ARRAY, SD_BUS_TYPE_DICT_ENTRY_BEGIN, SD_BUS_TYPE_STRING, SD_BUS_TYPE_VARIANT, SD_BUS_TYPE_DICT_ENTRY_END>::value);
+    if (r < 0) {
+        g_print("Signature mismatch err: %d - %s", -r, strerror(-r));
+        return pp_info;
+    }
+
+    r = sd_bus_message_enter_container(msg, SD_BUS_TYPE_ARRAY,
+        dbus_type_to_str<SD_BUS_TYPE_DICT_ENTRY_BEGIN, SD_BUS_TYPE_STRING,
+            SD_BUS_TYPE_VARIANT, SD_BUS_TYPE_DICT_ENTRY_END>::value);
+    if (r < 0) {
+        g_print("parsing err: %d - %s", -r, strerror(-r));
+        return pp_info;
+    }
+
+    for (;;) {
+        r = sd_bus_message_enter_container(msg, SD_BUS_TYPE_DICT_ENTRY,
+            dbus_type_to_str<SD_BUS_TYPE_STRING, SD_BUS_TYPE_VARIANT>::value);
+
+        // Parse error
+        if (r < 0) {
+            g_print("parsing err: %d - %s", -r, strerror(-r));
+            break;
+        }
+
+        // end of array
+        if (r == 0) {
+            break;
+        }
+
+        std::string key = SdBusGetString(msg);
+        if (key == "type") {
+            pp_info.type = SdBusGetUint16FromVariant(msg);
+        } else if (key == "module_id") {
+            pp_info.module_id = SdBusGetStringFromVariant(msg);
+        } else {
+            sd_bus_message_skip(msg, dbus_type_to_str<SD_BUS_TYPE_VARIANT>::value);
+        }
+        sd_bus_message_exit_container(msg);  // exit dict entry
+    }
+    sd_bus_message_exit_container(msg);  // exit array container
+    return pp_info;
+}
+
+void DisplayPPElement(PPElement pp_info) {
+    g_print("PPElement %s is %s based and has %s module id\n",
+        pp_info.name.c_str(),
+        (pp_info.type == 0) ? "ARM" : "DSP",
+        (pp_info.type == 0) ? "Invalid" : pp_info.module_id.c_str());
+}
+
+void DisplayPPTopology(PPTopology pp_info) {
+    g_print("For %s codec, element list\n", pp_info.codec.c_str());
+    for (auto iter = pp_info.elements.begin(); iter != pp_info.elements.end(); ++iter) {
+        DisplayPPElement(*iter);
+    }
+}
+
+void MediaPlayerPrivate::ReadTopology() {
+    /* read pp list and fill the topology */
+    sd_bus_message *m = NULL;
+    int r = sd_bus_call_method(d_bus,
+        adk::mediaplayerlib::kAMServiceName,
+        adk::mediaplayerlib::kAMPPConfigurationObjPath,
+        adk::mediaplayerlib::kAMPPConfigurationInterface,
+        "AvailablePPTopologies",
+        NULL,
+        &m,
+        NULL);
+    if (r < 0) {
+        g_print("AvailablePPTopologies failed : %d - %s", -r, strerror(-r));
+    } else {
+        std::list<PPTopology> elements = ProcessPPTopologyList(m);
+        for (auto iter = elements.begin(); iter != elements.end(); ++iter) {
+            CodecPlugin cp;
+            cp.codec_name = (*iter).codec;
+            g_print("For Codec:%s, the plugins available are\n", cp.codec_name.c_str());
+            for (auto iter1 = (*iter).elements.begin(); iter1 != (*iter).elements.end(); ++iter1) {
+                PPPlugins pp;
+                pp.plugin_name = (*iter1).name;
+                cp.PPPluginVector.push_back(pp);
+                g_print("%s\t", pp.plugin_name.c_str());
+            }
+            g_print("\n");
+            codec_topology_.CodecPluginVector.push_back(cp);
+        }
+    }
+}
+
+void MediaPlayerPrivate::GetPPElementInfo(std::string element_name) {
+    /* read PP element information */
+    sd_bus_message *m = NULL;
+    int r = sd_bus_call_method(d_bus,
+        adk::mediaplayerlib::kAMServiceName,
+        adk::mediaplayerlib::kAMPPConfigurationObjPath,
+        adk::mediaplayerlib::kAMPPConfigurationInterface,
+        "PPElement",
+        NULL,
+        &m,
+        dbus_type_to_str<SD_BUS_TYPE_STRING>::value,
+        element_name.c_str());
+    if (r < 0) {
+        g_print("PPElement failed : %d - %s\n", -r, strerror(-r));
+    } else {
+        PPElement pp_info = ProcessPPElementInfo(m);
+        pp_info.name = element_name;
+        DisplayPPElement(pp_info);
+    }
+
+    return;
+}
+
+PPElement MediaPlayerPrivate::ProcessPPElement(sd_bus_message *msg) {
+    PPElement pa_si;
+
+    int r = sd_bus_message_has_signature(msg, dbus_type_to_str<SD_BUS_TYPE_STRING, SD_BUS_TYPE_ARRAY, SD_BUS_TYPE_DICT_ENTRY_BEGIN, SD_BUS_TYPE_STRING, SD_BUS_TYPE_VARIANT, SD_BUS_TYPE_DICT_ENTRY_END>::value);
+    if (r < 0) {
+        g_print("Signature mismatch err: %d - %s", -r, strerror(-r));
+        return pa_si;
+    }
+
+    pa_si.name = SdBusGetString(msg);
+
+    r = sd_bus_message_enter_container(msg, SD_BUS_TYPE_ARRAY,
+        dbus_type_to_str<SD_BUS_TYPE_DICT_ENTRY_BEGIN, SD_BUS_TYPE_STRING,
+            SD_BUS_TYPE_VARIANT, SD_BUS_TYPE_DICT_ENTRY_END>::value);
+    if (r < 0) {
+        g_print("parsing err: %d - %s", -r, strerror(-r));
+        return pa_si;
+    }
+
+    for (;;) {
+        r = sd_bus_message_enter_container(msg, SD_BUS_TYPE_DICT_ENTRY,
+            dbus_type_to_str<SD_BUS_TYPE_STRING, SD_BUS_TYPE_VARIANT>::value);
+
+        // Parse error
+        if (r < 0) {
+            g_print("parsing err: %d - %s", -r, strerror(-r));
+            break;
+        }
+
+        // end of array
+        if (r == 0) {
+            break;
+        }
+
+        std::string key = SdBusGetString(msg);
+        if (key == "type") {
+            pa_si.type = SdBusGetUint16FromVariant(msg);
+        } else if (key == "module_id") {
+            pa_si.module_id = SdBusGetStringFromVariant(msg);
+        } else {
+            sd_bus_message_skip(msg, dbus_type_to_str<SD_BUS_TYPE_VARIANT>::value);
+        }
+        sd_bus_message_exit_container(msg);  // exit dict entry
+    }
+    sd_bus_message_exit_container(msg);  // exit array container
+    return pa_si;
+}
+
+std::list<PPElement> MediaPlayerPrivate::ProcessPPElementList(sd_bus_message *msg) {
+    std::list<PPElement> elements;
+
+    int r = sd_bus_message_has_signature(msg, dbus_type_to_str<SD_BUS_TYPE_ARRAY, SD_BUS_TYPE_DICT_ENTRY_BEGIN, SD_BUS_TYPE_STRING, SD_BUS_TYPE_ARRAY, SD_BUS_TYPE_DICT_ENTRY_BEGIN, SD_BUS_TYPE_STRING, SD_BUS_TYPE_VARIANT, SD_BUS_TYPE_DICT_ENTRY_END, SD_BUS_TYPE_DICT_ENTRY_END>::value);
+    if (r < 0) {
+        g_print("Signature mismatch err: %d - %s", -r, strerror(-r));
+        return elements;
+    }
+
+    r = sd_bus_message_enter_container(msg, SD_BUS_TYPE_ARRAY,
+        dbus_type_to_str<SD_BUS_TYPE_DICT_ENTRY_BEGIN, SD_BUS_TYPE_STRING,
+            SD_BUS_TYPE_ARRAY, SD_BUS_TYPE_DICT_ENTRY_BEGIN, SD_BUS_TYPE_STRING,
+            SD_BUS_TYPE_VARIANT, SD_BUS_TYPE_DICT_ENTRY_END, SD_BUS_TYPE_DICT_ENTRY_END>::value);
+    if (r < 0) {
+        g_print("parsing err: %d - %s", -r, strerror(-r));
+        return elements;
+    }
+
+    for (;;) {
+        r = sd_bus_message_enter_container(msg, SD_BUS_TYPE_DICT_ENTRY,
+            dbus_type_to_str<SD_BUS_TYPE_STRING,
+                SD_BUS_TYPE_ARRAY, SD_BUS_TYPE_DICT_ENTRY_BEGIN, SD_BUS_TYPE_STRING,
+                SD_BUS_TYPE_VARIANT, SD_BUS_TYPE_DICT_ENTRY_END>::value);
+
+        // Parse error
+        if (r < 0) {
+            g_print("parsing err: %d - %s", -r, strerror(-r));
+            break;
+        }
+
+        // end of array
+        if (r == 0) {
+            break;
+        }
+
+        PPElement pa_si = ProcessPPElement(msg);
+        elements.push_back(pa_si);
+
+        sd_bus_message_exit_container(msg);  // exit dict entry
+    }
+    sd_bus_message_exit_container(msg);  // exit array container
+    return elements;
+}
+
+void MediaPlayerPrivate::GetPPElementsList() {
+    /* read pp elements list */
+    sd_bus_message *m = NULL;
+    int r = sd_bus_call_method(d_bus,
+        adk::mediaplayerlib::kAMServiceName,
+        adk::mediaplayerlib::kAMPPConfigurationObjPath,
+        adk::mediaplayerlib::kAMPPConfigurationInterface,
+        "AvailablePPElements",
+        NULL,
+        &m,
+        NULL);
+    if (r < 0) {
+        g_print("AvailablePPElements failed : %d - %s", -r, strerror(-r));
+    } else {
+        std::list<PPElement> elements = ProcessPPElementList(m);
+        for (auto iter = elements.begin(); iter != elements.end(); ++iter) {
+            DisplayPPElement(*iter);
+        }
+    }
+    return;
+}
+
+void MediaPlayerPrivate::GetPPTopologyInfo(std::string codec_name) {
+    /* read PP topology information */
+    sd_bus_message *m = NULL;
+    int r = sd_bus_call_method(d_bus,
+        adk::mediaplayerlib::kAMServiceName,
+        adk::mediaplayerlib::kAMPPConfigurationObjPath,
+        adk::mediaplayerlib::kAMPPConfigurationInterface,
+        "PPTopology",
+        NULL,
+        &m,
+        dbus_type_to_str<SD_BUS_TYPE_STRING>::value,
+        codec_name.c_str());
+    if (r < 0) {
+        g_print("PPTopology failed : %d - %s\n", -r, strerror(-r));
+    } else {
+        PPTopology pp_info;
+        pp_info.codec = codec_name;
+        pp_info.elements = ProcessPPElementList(m);
+        DisplayPPTopology(pp_info);
+    }
+
+    return;
+}
+
+std::list<PPTopology> MediaPlayerPrivate::ProcessPPTopologyList(sd_bus_message *msg) {
+    std::list<PPTopology> elements;
+
+    int r = sd_bus_message_has_signature(msg, dbus_type_to_str<SD_BUS_TYPE_ARRAY, SD_BUS_TYPE_DICT_ENTRY_BEGIN, SD_BUS_TYPE_STRING, SD_BUS_TYPE_ARRAY, SD_BUS_TYPE_DICT_ENTRY_BEGIN, SD_BUS_TYPE_STRING, SD_BUS_TYPE_ARRAY, SD_BUS_TYPE_DICT_ENTRY_BEGIN, SD_BUS_TYPE_STRING, SD_BUS_TYPE_VARIANT, SD_BUS_TYPE_DICT_ENTRY_END, SD_BUS_TYPE_DICT_ENTRY_END, SD_BUS_TYPE_DICT_ENTRY_END>::value);
+    if (r < 0) {
+        g_print("Signature mismatch err: %d - %s", -r, strerror(-r));
+        return elements;
+    }
+
+    r = sd_bus_message_enter_container(msg, SD_BUS_TYPE_ARRAY,
+        dbus_type_to_str<SD_BUS_TYPE_DICT_ENTRY_BEGIN, SD_BUS_TYPE_STRING,
+            SD_BUS_TYPE_ARRAY, SD_BUS_TYPE_DICT_ENTRY_BEGIN, SD_BUS_TYPE_STRING,
+            SD_BUS_TYPE_ARRAY, SD_BUS_TYPE_DICT_ENTRY_BEGIN, SD_BUS_TYPE_STRING,
+            SD_BUS_TYPE_VARIANT, SD_BUS_TYPE_DICT_ENTRY_END, SD_BUS_TYPE_DICT_ENTRY_END, SD_BUS_TYPE_DICT_ENTRY_END>::value);
+    if (r < 0) {
+        g_print("parsing err: %d - %s", -r, strerror(-r));
+        return elements;
+    }
+
+    for (;;) {
+        r = sd_bus_message_enter_container(msg, SD_BUS_TYPE_DICT_ENTRY,
+            dbus_type_to_str<SD_BUS_TYPE_STRING,
+                SD_BUS_TYPE_ARRAY, SD_BUS_TYPE_DICT_ENTRY_BEGIN, SD_BUS_TYPE_STRING,
+                SD_BUS_TYPE_ARRAY, SD_BUS_TYPE_DICT_ENTRY_BEGIN, SD_BUS_TYPE_STRING,
+                SD_BUS_TYPE_VARIANT, SD_BUS_TYPE_DICT_ENTRY_END, SD_BUS_TYPE_DICT_ENTRY_END>::value);
+
+        // Parse error
+        if (r < 0) {
+            g_print("parsing err: %d - %s", -r, strerror(-r));
+            break;
+        }
+
+        // end of array
+        if (r == 0) {
+            break;
+        }
+
+        PPTopology pa_si;
+        pa_si.codec = SdBusGetString(msg);
+        pa_si.elements = ProcessPPElementList(msg);
+        elements.push_back(pa_si);
+
+        sd_bus_message_exit_container(msg);  // exit dict entry
+    }
+    sd_bus_message_exit_container(msg);  // exit array container
+    return elements;
+}
+
+void MediaPlayerPrivate::GetPPTopologyList() {
+    /* read pp topology list */
+    sd_bus_message *m = NULL;
+    int r = sd_bus_call_method(d_bus,
+        adk::mediaplayerlib::kAMServiceName,
+        adk::mediaplayerlib::kAMPPConfigurationObjPath,
+        adk::mediaplayerlib::kAMPPConfigurationInterface,
+        "AvailablePPTopologies",
+        NULL,
+        &m,
+        NULL);
+    if (r < 0) {
+        g_print("AvailablePPTopologies failed : %d - %s", -r, strerror(-r));
+    } else {
+        std::list<PPTopology> elements = ProcessPPTopologyList(m);
+        for (auto iter = elements.begin(); iter != elements.end(); ++iter) {
+            DisplayPPTopology(*iter);
+        }
+    }
+
+    return;
+}
+#endif /* PP_CONFIG_ENABLED */
 
 }  // namespace adk
