@@ -102,6 +102,11 @@ const char kAMEffectsControllerObjPath[] = "/com/qualcomm/qti/adk/audiomanager/e
 const char kAMEffectsControllerIface[] = "com.qualcomm.qti.adk.audiomanager.effects";
 const char kAMMelodIface[] = "com.qualcomm.qti.adk.audiomanager.melod";
 
+#ifdef PP_CONFIG_ENABLED
+const char kAMPPConfigurationObjPath[] = "/com/qualcomm/qti/adk/audiomanager/ppconfiguration";
+const char kAMPPConfigurationInterface[] = "com.qualcomm.qti.adk.audiomanager.ppconfiguration";
+#endif /* PP_CONFIG_ENABLED */
+
 const char kDapUuid[] = "109ddea4d91c4969a2346fbe2ad0ef3a";
 const char kSoundxUuid[] = "ba53503374c641d0b2b02545f17a3a3c";
 const char kMcdynamicsUuid[] = "a380398a4f4e448d8a412b8f204a5605";
