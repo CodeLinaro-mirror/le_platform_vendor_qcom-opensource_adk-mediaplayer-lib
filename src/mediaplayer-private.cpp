@@ -1049,7 +1049,7 @@ guint64 MediaPlayerPrivate::GetChannelMaskFromChannelMap(guint8 channels, std::v
 GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
     GstCaps *caps;
     int blocksize;
-    gchar *encoding_format = (gchar *)info.encoding_formats_.at(0).c_str();
+    gchar *encoding_format = (gchar *)info.format_info_.encoding_formats_.at(0).c_str();
     params_.sampling_rate = info.sample_spec_.rate_;
     params_.channels = info.sample_spec_.channels_;
     guint64 channel_mask = GetChannelMaskFromChannelMap(params_.channels, info.channel_map_);

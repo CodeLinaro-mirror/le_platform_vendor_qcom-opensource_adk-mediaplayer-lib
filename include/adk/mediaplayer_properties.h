@@ -69,6 +69,12 @@ typedef struct {
     dtsxdec_init_props_t dtsx;
 }decoder_init_props_t;
 
+/*********structure for format info****************/
+typedef struct {
+    std::vector<std::string> encoding_formats_;
+    std::string format_proplist_;
+} format_info_t;
+
 /*********structure for device sample spec****************/
 typedef struct {
     std::string format_;
@@ -81,9 +87,10 @@ typedef struct {
     std::string name_;
     uint32_t id_;
     PADeviceSampleSpec_t sample_spec_;
-    std::vector<std::string> encoding_formats_;
+    format_info_t format_info_;
     uint8_t channels_;
     std::vector<std::string> channel_map_;
+    uint64_t buffer_size_ = UINT64_MAX;
 } PASourceDeviceInfo_t;
 
 /********** structure to send for setting source***********/
