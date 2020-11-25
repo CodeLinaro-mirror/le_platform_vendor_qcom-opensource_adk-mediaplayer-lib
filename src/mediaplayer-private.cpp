@@ -776,6 +776,11 @@ void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
                 priv->SetHigherSampleRate(true);
         }
 
+        val = gst_structure_get_value(s, "format");
+        if (val) {
+            priv->format_ = g_value_get_string(val);
+        }
+
         val = gst_structure_get_value(s, "channel-mask");
         if (val) {
             channel_mask = gst_value_get_bitmask(val);
