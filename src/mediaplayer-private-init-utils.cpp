@@ -34,21 +34,21 @@ namespace adk {
 void MediaPlayerPrivate::InitPPPropMatchTables() {
     using std::placeholders::_1;
     PPTable dap_prop_match = {
-        {"Mode", std::make_tuple(GstElemPropType::kDirect, "dap-profile", Types::kInt32, nullptr)},
-        {"SpeakerPresenceMask", std::make_tuple(GstElemPropType::kDirect, "output-speaker-mask", Types::kUint64, nullptr)},
-        {"VirtualizationMode", std::make_tuple(GstElemPropType::kDirect, "virtualizer-enable", Types::kInt32, nullptr)},
-        {"FrontSpeakerAngle", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::VirtualizerFrontSpeakerAngle, this, _1))},
-        {"SurroundSpeakerAngle", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::VirtualizerSurroundSpeakerAngle, this, _1))},
-        {"RearSurroundSpeaker", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::VirtualizerRearSurroundSpeakerAngle, this, _1))},
-        {"HeightSpeakerAngle", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::VirtualizerHeightSpeakerAngle, this, _1))},
-        {"RearHeightSpeakerAngle", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::VirtualizerRearHeightSpeakerAngle, this, _1))},
-        {"HeightFilterEn", std::make_tuple(GstElemPropType::kDirect, "height-filter", Types::kInt32, nullptr)},
-        {"VlampEn", std::make_tuple(GstElemPropType::kDirect, "volume-leveler-enable", Types::kBool, nullptr)},
+        {"Mode", std::make_tuple(GstElemPropType::kDirect, "dap-profile", Types::kInt32, std::bind(&MediaPlayerPrivate::SetDapMode, this, _1))},
+        {"SpeakerPresenceMask", std::make_tuple(GstElemPropType::kDirect, "output-speaker-mask", Types::kUint64, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "SpeakerPresenceMask", _1))},
+        {"VirtualizationMode", std::make_tuple(GstElemPropType::kDirect, "virtualizer-enable", Types::kInt32, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "VirtualizationMode", _1))},
+        {"FrontSpeakerAngle", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "FrontSpeakerAngle", _1))},
+        {"SurroundSpeakerAngle", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "SurroundSpeakerAngle", _1))},
+        {"RearSurroundSpeaker", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "RearSurroundSpeaker", _1))},
+        {"HeightSpeakerAngle", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "HeightSpeakerAngle", _1))},
+        {"RearHeightSpeakerAngle", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "RearHeightSpeakerAngle", _1))},
+        {"HeightFilterEn", std::make_tuple(GstElemPropType::kDirect, "height-filter", Types::kInt32, std::bind(&MediaPlayerPrivate::HeightFilterEn, this, _1))},
+        {"VlampEn", std::make_tuple(GstElemPropType::kDirect, "volume-leveler", Types::kBool, std::bind(&MediaPlayerPrivate::VolumeLevelerVlampEn, this, _1))},
         {"UpmixEnable", std::make_tuple(GstElemPropType::kDirect, "surround-decoder-enable", Types::kBool, nullptr)},
-        {"VmCal", std::make_tuple(GstElemPropType::kDirect, "volume-modeler-calibration", Types::kInt32, nullptr)},
-        {"XmlFile", std::make_tuple(GstElemPropType::kDirect, "xml-file-location", Types::kStr, nullptr)},
-        {"IntelligentEqEnable", std::make_tuple(GstElemPropType::kPointer, "intelligent-equalizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::IntelligentEqEnable, this, _1))},
-        {"IntelligentEqAmount", std::make_tuple(GstElemPropType::kPointer, "intelligent-equalizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::IntelligentEqAmount, this, _1))},
+        {"Vmcal", std::make_tuple(GstElemPropType::kDirect, "volume-modeler-calibration", Types::kInt32, std::bind(&MediaPlayerPrivate::VolumeModelerCalibrationVmCal, this, _1))},
+        {"XmlFile", std::make_tuple(GstElemPropType::kDirect, "xml-file-location", Types::kStr, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "XmlFile", _1))},
+        {"IntelligentEqEnable", std::make_tuple(GstElemPropType::kPointer, "intelligent-equilizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::IntelligentEqEnable, this, _1))},
+        {"IntelligentEqAmount", std::make_tuple(GstElemPropType::kPointer, "intelligent-equilizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::IntelligentEqAmount, this, _1))},
         {"VolLevelerAmount", std::make_tuple(GstElemPropType::kPointer, "volume-leveler", Types::kVoidptr, std::bind(&MediaPlayerPrivate::VolumeLevelerAmount, this, _1))},
         {"VolLevelerInTarget", std::make_tuple(GstElemPropType::kPointer, "volume-leveler", Types::kVoidptr, std::bind(&MediaPlayerPrivate::VolumeLevelerInTarget, this, _1))},
         {"VolLevelerOutTarget", std::make_tuple(GstElemPropType::kPointer, "volume-leveler", Types::kVoidptr, std::bind(&MediaPlayerPrivate::VolumeLevelerOutTarget, this, _1))},
@@ -63,9 +63,9 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"SurroundCompressorEnable", std::make_tuple(GstElemPropType::kPointer, "media-intelligence", Types::kVoidptr, std::bind(&MediaPlayerPrivate::MiSurroundBoostEn, this, _1))},
         {"VolumeModelerEnable", std::make_tuple(GstElemPropType::kDirect, "volume-modeler-enable", Types::kBool, nullptr)},
         {"VolumeMaxBoost", std::make_tuple(GstElemPropType::kDirect, "volume-boost", Types::kInt32, nullptr)},
-        {"BassExtractionEnable", std::make_tuple(GstElemPropType::kDirect, "bass-extraction-enable", Types::kBool, nullptr)},
-        {"BassLfeGain", std::make_tuple(GstElemPropType::kDirect, "bass-extraction-lfe-gain", Types::kInt32, nullptr)},
-        {"BassCutoffFreq", std::make_tuple(GstElemPropType::kDirect, "bass-extraction-cutoff-freq", Types::kInt32, nullptr)},
+        {"BassExtractionEnable", std::make_tuple(GstElemPropType::kDirect, "bass-extraction-enable", Types::kBool, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "BassExtractionEnable", _1))},
+        {"BassLfeGain", std::make_tuple(GstElemPropType::kDirect, "bass-extraction-lfe-gain", Types::kInt32, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "BassLfeGain", _1))},
+        {"BassCutoffFreq", std::make_tuple(GstElemPropType::kDirect, "bass-extraction-cutoff-freq", Types::kInt32, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "BassCutoffFreq", _1))},
         {"BassEnhancementEnable", std::make_tuple(GstElemPropType::kPointer, "bass-enhancer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BassEnhancerEnable, this, _1))},
         {"BassEnhancementBoost", std::make_tuple(GstElemPropType::kPointer, "bass-enhancer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BassEnhancerBoostSet, this, _1))},
         {"BassEnhancementCutoffFreq", std::make_tuple(GstElemPropType::kPointer, "bass-enhancer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BassEnhancerCutoffFreq, this, _1))},
@@ -80,10 +80,13 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"RegulatorTimbrePreservation", std::make_tuple(GstElemPropType::kPointer, "audio-regulator", Types::kVoidptr, std::bind(&MediaPlayerPrivate::RegulatorTimbrePreservation, this, _1))}};
 
     PPTable soundx_prop_match = {
+        {"Interleaved", std::make_tuple(GstElemPropType::kDirect, "interleaved", Types::kBool, nullptr)},
+        {"TlaTesting", std::make_tuple(GstElemPropType::kDirect, "tla-testing", Types::kBool, nullptr)},
+        {"SoundxEn", std::make_tuple(GstElemPropType::kDirect, "soundx-en", Types::kBool, nullptr)},
         {"Discard", std::make_tuple(GstElemPropType::kDirect, "soundx-discard", Types::kBool, nullptr)},
         {"HeightDiscard", std::make_tuple(GstElemPropType::kDirect, "soundx-height-discard", Types::kBool, nullptr)},
-        {"InMode", std::make_tuple(GstElemPropType::kDirect, "soundx-in-mode", Types::kInt32, nullptr)},
-        {"OutMode", std::make_tuple(GstElemPropType::kDirect, "soundx-out-mode", Types::kInt32, nullptr)},
+        {"InMode", std::make_tuple(GstElemPropType::kDirect, "soundx-in-mode", Types::kInt32, std::bind(&MediaPlayerPrivate::SoundxInMode, this, _1))},
+        {"OutMode", std::make_tuple(GstElemPropType::kDirect, "soundx-out-mode", Types::kInt32, std::bind(&MediaPlayerPrivate::SoundxOutMode, this, _1))},
         {"InGain", std::make_tuple(GstElemPropType::kDirect, "soundx-in-gain", Types::kDouble, nullptr)},
         {"OutGain", std::make_tuple(GstElemPropType::kDirect, "soundx-out-gain", Types::kDouble, nullptr)},
         {"DownMixCoEff", std::make_tuple(GstElemPropType::kDirect, "soundx-downmix-coeff", Types::kDouble, nullptr)},
@@ -142,6 +145,7 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"Tshd2HorizFrtShpfFreq", std::make_tuple(GstElemPropType::kDirect, "soundx-tshd2-horiz-frt-shpf-freq", Types::kInt32, nullptr)},
         {"Tshd2HorizSurShpfEnable", std::make_tuple(GstElemPropType::kDirect, "soundx-tshd2-horiz-sur-shpf-en", Types::kBool, nullptr)},
         {"Tshd2HorizSurShpfFreq", std::make_tuple(GstElemPropType::kDirect, "soundx-tshd2-horiz-sur-shpf-freq", Types::kInt32, nullptr)},
+        {"InputSampleRate", std::make_tuple(GstElemPropType::kDirect, "soundx-input-sample-rate", Types::kInt32, nullptr)},
         {"AppFrtSpacehpfFreq", std::make_tuple(GstElemPropType::kDirect, "soundx-app-frt-spacehpf-freq", Types::kDouble, nullptr)},
         {"AppSurSpacehpfFreq", std::make_tuple(GstElemPropType::kDirect, "soundx-app-sur-spacehpf-freq", Types::kDouble, nullptr)},
         {"AppFrtTbhdxSpkSize", std::make_tuple(GstElemPropType::kDirect, "soundx-app-frt-tbhdx-spksize", Types::kInt32, nullptr)},
@@ -159,10 +163,12 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"AppSubTbhdxSpkSize", std::make_tuple(GstElemPropType::kDirect, "soundx-app-sub-tbhdx-spksize", Types::kInt32, nullptr)},
         {"AppSubTbhdxGain", std::make_tuple(GstElemPropType::kDirect, "soundx-app-sub-tbhdx-tgain", Types::kDouble, nullptr)},
         {"AppSubTbhdxHpr", std::make_tuple(GstElemPropType::kDirect, "soundx-app-sub-tbhdx-hpr", Types::kDouble, nullptr)},
-        {"AppSubTbhdxExtBass", std::make_tuple(GstElemPropType::kDirect, "soundx-app-sub-tbhdx-extbass", Types::kDouble, nullptr)}};
+        {"AppSubTbhdxExtBass", std::make_tuple(GstElemPropType::kDirect, "soundx-app-sub-tbhdx-extbass", Types::kDouble, nullptr)},
+        {"OutSampleFreq", std::make_tuple(GstElemPropType::kDirect, "out-sample-freq", Types::kInt32, nullptr)}};
 
     PPTable mcdyn_prop_match = {
-        {"MbhlIoMode", std::make_tuple(GstElemPropType::kDirect, "mcd-mbhl-io-mode", Types::kInt32, nullptr)},
+        {"McdProcessEnable", std::make_tuple(GstElemPropType::kDirect, "mcd-process-en", Types::kInt32, nullptr)},
+        {"MbhlIoMode", std::make_tuple(GstElemPropType::kDirect, "mcd-mbhl-io-mode", Types::kInt32, std::bind(&MediaPlayerPrivate::McdMbhlIoMode, this, _1))},
         {"MbhlMVolEnable", std::make_tuple(GstElemPropType::kDirect, "mcd-mbhl-mvol-en", Types::kInt32, nullptr)},
         {"MbhlMVol", std::make_tuple(GstElemPropType::kDirect, "mcd-mbhl-mvol-step", Types::kInt32, nullptr)},
         {"MbhlMVolMute", std::make_tuple(GstElemPropType::kDirect, "mcd-mbhl-mvol-mute", Types::kInt32, nullptr)},
@@ -207,6 +213,24 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"AroundProMode", std::make_tuple(GstElemPropType::kPointer, "mode", Types::kVoidptr, std::bind(&MediaPlayerPrivate::AroundHelper, this, "mode", _1))}
 
     };
+        PPTable oar_prop_match = {
+        {"MaxBlockSize", std::make_tuple(GstElemPropType::kDirect, "max-block-size", Types::kUint32, nullptr)},
+        {"ProcessingBlockSize", std::make_tuple(GstElemPropType::kDirect, "processing-block-size", Types::kUint32, nullptr)},
+        {"SpeakerBitfield", std::make_tuple(GstElemPropType::kDirect, "speaker-bitfield", Types::kUint32, nullptr)},
+        {"MaxObjects", std::make_tuple(GstElemPropType::kDirect, "max-objects", Types::kUint32, nullptr)},
+        {"MaxObjectsWithSize", std::make_tuple(GstElemPropType::kDirect, "max-objects-with-size", Types::kUint32, nullptr)},
+        {"MaxNumOamdPayloads", std::make_tuple(GstElemPropType::kDirect, "max-num-oamd-payloads", Types::kUint32, nullptr)},
+        {"MinPeriodMdUpdate", std::make_tuple(GstElemPropType::kDirect, "min-period-md-update", Types::kUint32, nullptr)},
+        {"BLimiterEnable", std::make_tuple(GstElemPropType::kDirect, "b-limiter-enable", Types::kUint32, nullptr)},
+        {"BassExtractionMode", std::make_tuple(GstElemPropType::kDirect, "bass-extraction-mode", Types::kInt32, nullptr)},
+        {"OutbufferType", std::make_tuple(GstElemPropType::kDirect, "outbuffer-type", Types::kUint32, nullptr)},
+        {"NbElements", std::make_tuple(GstElemPropType::kDirect, "nb-elements", Types::kUint32, nullptr)},
+        {"Usecase", std::make_tuple(GstElemPropType::kDirect, "usecase", Types::kUint32, nullptr)},
+        {"OamdEncodeEnable", std::make_tuple(GstElemPropType::kDirect, "oamd-encode-enable", Types::kBool, nullptr)},
+        {"Upmixenable", std::make_tuple(GstElemPropType::kDirect, "upmixenable", Types::kBool, nullptr)},
+        {"HeightLrOnWallEnable", std::make_tuple(GstElemPropType::kDirect, "height-lr-on-wall-enable", Types::kBool, nullptr)},
+        {"EnableLatencySync", std::make_tuple(GstElemPropType::kDirect, "enable-latency-sync", Types::kBool, nullptr)}
+    };
 #endif
     pp_prop_match = {
 #ifdef BASEMACHINE_qcs40x
@@ -214,7 +238,8 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
 #endif
         {std::string(adk::mediaplayerlib::kDap), dap_prop_match},
         {std::string(adk::mediaplayerlib::kSoundx), soundx_prop_match},
-        {std::string(adk::mediaplayerlib::kMcdynamics), mcdyn_prop_match}
+        {std::string(adk::mediaplayerlib::kMcdyn), mcdyn_prop_match},
+        {std::string(adk::mediaplayerlib::kOar), oar_prop_match}
     };
 }
 
@@ -279,4 +304,69 @@ void MediaPlayerPrivate::InitDelayTables() {
         {std::string(adk::mediaplayerlib::kMcdynamics), mcdynamics_delay_table}
     };
 }
+
+void MediaPlayerPrivate::DapPropInitialize () {
+
+    /* set default values*/
+
+    dap_props.dynamic_params.b_vlamp = false;
+    dap_props.static_params.virt_mode = DATMOS_VIRT_SPEAKER;
+    dap_props.static_params.front_angle = 15;
+    dap_props.static_params.height_angle = 15;
+    dap_props.static_params.rear_height_angle = 0;
+    dap_props.static_params.surr_angle = 30;
+    dap_props.static_params.rear_surr_angle = 0;
+    dap_props.dynamic_params.mode = DATMOS_DAP_OFF;
+
+    dap_props.dynamic_params.b_height_filter = true;
+    dap_props.static_params.speakers = 1039;
+    dap_props.static_params.updated_speakers = 0;
+    dap_props.static_params.is_speakers_updated = false;
+    dap_props.static_params.b_bass_extraction_enable = true;
+    dap_props.static_params.bass_cutoff = 200;
+    dap_props.static_params.bass_lfe_gain = 0;
+    dap_props.static_params.xml_file_set = false;
+    dap_props.static_params.xml_file_success = false;
+    dap_props.static_params.endpoint_name_set = false;
+    dap_props.static_params.endpoint_name_success = false;
+    dap_props.static_params.xml_file_name = "";
+    dap_props.static_params.endpoint_name = "";
+    //strlcpy(dap_props.static_params.xml_file_name, "", MAX_XML_FILE_NAME_LENGTH);
+    //strlcpy(dap_props.static_params.endpoint_name, "", MAX_ENDPOINT_NAME_LENGTH);
+    dap_props.dynamic_params.b_media_intelligence = false;
+
+    dap_props.dynamic_params.surround_boost = 0;
+    dap_props.dynamic_params.volume_leveler_en = 0;
+    dap_props.dynamic_params.volume_leveler_amount = 0;
+    dap_props.dynamic_params.volume_leveler_in_target = QAP_DAP_LEVELER_IN_TARGET_DOLBY;
+    dap_props.dynamic_params.volume_leveler_out_target = QAP_DAP_LEVELER_OUT_TARGET_DOLBY_NO_AMP;
+    dap_props.dynamic_params.b_volume_modeler = 0;
+    dap_props.dynamic_params.vmcal = 0.0;
+    dap_props.dynamic_params.intelligent_equalizer_en = 0;
+    dap_props.dynamic_params.intelligent_equalizer_amount = 0;
+    dap_props.dynamic_params.b_dialog_enhancer = 0;
+    dap_props.dynamic_params.dialog_enhancer_amount = 0;
+    dap_props.dynamic_params.dialog_enhancer_ducking = 0;
+    dap_props.dynamic_params.b_surroundmode = true;
+    dap_props.dynamic_params.b_surroundcenterspread = false;
+    dap_props.dynamic_params.b_bass_enhancement_enable = false;
+    dap_props.dynamic_params.bass_enhancement_boost = 0;
+    dap_props.dynamic_params.bass_enhancement_cutoff_freq = 0;
+    dap_props.dynamic_params.bass_enhancement_width = 0;
+    dap_props.dynamic_params.vol_max_boost = QAP_DAP_CPDP_VOLMAX_BOOST_MIN;
+    dap_props.dynamic_params.pregain = QAP_DAP_CPDP_PREGAIN_DEFAULT;
+    dap_props.dynamic_params.post_gain = QAP_DAP_CPDP_POSTGAIN_DEFAULT;
+    dap_props.dynamic_params.system_gain = QAP_DAP_CPDP_SYSTEM_GAIN_DEFAULT;
+    dap_props.dynamic_params.volume_cal_boost = QAP_DAP_CPDP_CALIBRATION_BOOST_DEFAULT;
+
+    dap_props.dynamic_params.mi_vol_leveler_en = 0;
+    dap_props.dynamic_params.mi_ieq_en = 0;
+    dap_props.dynamic_params.mi_dialog_enhancer_en = 0;
+    dap_props.dynamic_params.mi_surround_boost_en = 1;
+    dap_props.dynamic_params.audio_regulator_en = 0;
+    dap_props.dynamic_params.audio_regulator_relaxation_amount = QAP_DAP_CPDP_REGULATOR_RELAXATION_AMOUNT_DEFAULT;
+    dap_props.dynamic_params.audio_regulator_speaker_dist_en = 0;
+    dap_props.dynamic_params.audio_regulator_timbre_preservation = QAP_DAP_CPDP_REGULATOR_TP_AMOUNT_DEFAULT;
+}
+
 }  // namespace adk

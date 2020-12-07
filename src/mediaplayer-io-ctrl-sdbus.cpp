@@ -999,11 +999,12 @@ int MediaPlayerPrivate::PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, voi
         }
 
     } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMDapIface)) {
+        ADK_LOG_INFO("%s, " LOGTAG " received propertieschanged signal for Dap\n", priv->app_name_.c_str());
         return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kDap, m);
     } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMSoundxIface)) {
         return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kSoundx, m);
     } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMMcdynamicsIface)) {
-        return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kMcdynamics, m);
+        return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kMcdyn, m);
     } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMEffectsControllerIface)) {
         return priv->HandleEffectsPropertyUpdate(m);
     } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMDeviceControllerIface)) {
@@ -1765,6 +1766,7 @@ std::unordered_map<std::string, bool> MediaPlayerPrivate::ParseSupportedEffects(
 }
 
 int MediaPlayerPrivate::HandlePropertyUpdateOnGstElement(std::string elem_name, sd_bus_message *m) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s : %s\n", app_name_.c_str(), __func__, elem_name.c_str());
     int r = sd_bus_message_enter_container(m, SD_BUS_TYPE_ARRAY, "{sv}");
     if (r < 0) {
         return r;
@@ -1799,6 +1801,8 @@ int MediaPlayerPrivate::HandlePropertyUpdateOnGstElement(std::string elem_name, 
             case SD_BUS_TYPE_INT32:
                 int32_t val_int32;
                 r = sd_bus_message_read_basic(m, 'i', &val_int32);
+                ADK_LOG_INFO("%s, " LOGTAG " %s, value is : %d\n", app_name_.c_str(), __func__,
+                    val_int32);
                 UpdateGstElemPropertyInt(elem_name, std::string(key), val_int32);
                 break;
             case SD_BUS_TYPE_UINT16:
@@ -1824,10 +1828,10 @@ int MediaPlayerPrivate::HandlePropertyUpdateOnGstElement(std::string elem_name, 
             case SD_BUS_TYPE_STRING:
                 char *val_str;
                 r = sd_bus_message_read_basic(m, 's', &val_str);
-                if (elem_name.compare(adk::mediaplayerlib::kMelodBin) == 0)
+                //if (elem_name.compare(adk::mediaplayerlib::kMelodBin) == 0)
                     UpdateGstElemPropertyChar(elem_name, std::string(key), val_str);
-                else
-                    UpdateGstElemPropertyStr(elem_name, std::string(key), val_str);
+                //else
+                    //UpdateGstElemPropertyStr(elem_name, std::string(key), val_str);
                 break;
             case SD_BUS_TYPE_DOUBLE:
                 double val_double;
@@ -1835,7 +1839,7 @@ int MediaPlayerPrivate::HandlePropertyUpdateOnGstElement(std::string elem_name, 
                 UpdateGstElemPropertyInt(elem_name, std::string(key), val_double);
                 break;
             case SD_BUS_TYPE_BOOLEAN:
-                uint32_t val_bool;
+                int32_t val_bool;
                 r = sd_bus_message_read_basic(m, 'b', &val_bool);
                 UpdateGstElemPropertyInt(elem_name, std::string(key), val_bool);
                 break;
@@ -1900,6 +1904,7 @@ std::vector<std::string> MediaPlayerPrivate::GetEnabledPPElementsList() {
 }
 
 void MediaPlayerPrivate::InitPPElementWithSystemValue(std::string elem_name) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s for : %s", app_name_.c_str(), __func__, elem_name.c_str());
     if (d_bus) {
         if (pp_elem_dbus_params_map.find(elem_name) != pp_elem_dbus_params_map.end()) {
             auto params = pp_elem_dbus_params_map[elem_name];
@@ -1949,7 +1954,54 @@ int MediaPlayerPrivate::McdynamicsGetAllCb(sd_bus_message *m, void *userdata, sd
         int r = sd_bus_error_get_errno(err);
         return r;
     }
-    return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kMcdynamics, m);
+    return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kMcdyn, m);
+}
+
+int MediaPlayerPrivate::OarGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error) {
+    auto priv = (MediaPlayerPrivate *)userdata;
+    const sd_bus_error *err;
+    err = sd_bus_message_get_error(m);
+    if (err) {
+        int r = sd_bus_error_get_errno(err);
+        return r;
+    }
+    return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kOar, m);
+}
+
+void MediaPlayerPrivate::InitPPsWithSystemValue() {
+    ADK_LOG_INFO("%s, " LOGTAG " %s",app_name_.c_str(), __func__);
+
+    //Initialize dap
+    if (IsPPElementPresent(adk::mediaplayerlib::kDap)) {
+        InitPPElementWithSystemValue(adk::mediaplayerlib::kDap);
+    } else {
+        ADK_LOG_INFO("%s, " LOGTAG " %s, %s is not present",app_name_.c_str(), __func__,
+            adk::mediaplayerlib::kDap);
+    }
+
+    //Initialize mcdyn
+    if (IsPPElementPresent(adk::mediaplayerlib::kMcdyn)) {
+        InitPPElementWithSystemValue(adk::mediaplayerlib::kMcdyn);
+    } else {
+        ADK_LOG_INFO("%s, " LOGTAG " %s, %s is not present",app_name_.c_str(), __func__,
+            adk::mediaplayerlib::kMcdyn);
+    }
+
+    //Initialize Soundx
+    if (IsPPElementPresent(adk::mediaplayerlib::kSoundx)) {
+        InitPPElementWithSystemValue(adk::mediaplayerlib::kSoundx);
+    } else {
+        ADK_LOG_INFO("%s, " LOGTAG " %s, %s is not present",app_name_.c_str(), __func__,
+            adk::mediaplayerlib::kSoundx);
+    }
+
+    //Initialize Oar
+    /*if (IsPPElementPresent(adk::mediaplayerlib::kOar)) {
+        InitPPElementWithSystemValue(adk::mediaplayerlib::kOar);
+    } else {
+        ADK_LOG_INFO("%s, " LOGTAG " %s, %s is not present",app_name_.c_str(), __func__,
+            adk::mediaplayerlib::kOar);
+    }*/
 }
 
 int MediaPlayerPrivate::DBusInit() {
@@ -1963,7 +2015,8 @@ int MediaPlayerPrivate::DBusInit() {
         {adk::mediaplayerlib::kMelodUuid, adk::mediaplayerlib::kMelod},
         {adk::mediaplayerlib::kDapUuid, adk::mediaplayerlib::kDap},
         {adk::mediaplayerlib::kSoundxUuid, adk::mediaplayerlib::kSoundx},
-        {adk::mediaplayerlib::kMcdynamicsUuid, adk::mediaplayerlib::kMcdynamics}};
+        {adk::mediaplayerlib::kMcdynamicsUuid, adk::mediaplayerlib::kMcdynamics},
+        {adk::mediaplayerlib::kOarUuid, adk::mediaplayerlib::kOar}};
 
     pp_elem_dbus_params_map = {
         {adk::mediaplayerlib::kMelod,
@@ -1972,8 +2025,10 @@ int MediaPlayerPrivate::DBusInit() {
             std::make_tuple(adk::mediaplayerlib::kDapUuid, adk::mediaplayerlib::kAMDapIface, &MediaPlayerPrivate::DapGetAllCb)},
         {adk::mediaplayerlib::kSoundx,
             std::make_tuple(adk::mediaplayerlib::kSoundxUuid, adk::mediaplayerlib::kAMSoundxIface, &MediaPlayerPrivate::SoundxGetAllCb)},
-        {adk::mediaplayerlib::kMcdynamics,
-            std::make_tuple(adk::mediaplayerlib::kMcdynamicsUuid, adk::mediaplayerlib::kAMMcdynamicsIface, &MediaPlayerPrivate::McdynamicsGetAllCb)}};
+        {adk::mediaplayerlib::kMcdyn,
+            std::make_tuple(adk::mediaplayerlib::kMcdynamicsUuid, adk::mediaplayerlib::kAMMcdynamicsIface, &MediaPlayerPrivate::McdynamicsGetAllCb)},
+        {adk::mediaplayerlib::kOar,
+            std::make_tuple(adk::mediaplayerlib::kOarUuid, adk::mediaplayerlib::kAMOarIface, &MediaPlayerPrivate::OarGetAllCb)}};
 
     do {
         // Connect to the user bus this time
@@ -2706,6 +2761,7 @@ bool MediaPlayerPrivate::IsAudioManagerAvailable() {
     bool ret = false;
 
     /* read current list of available services */
+    std::lock_guard<std::mutex> bus_lock(dbus_mutex_);
     int r = sd_bus_list_names(d_bus,
         &names, NULL);
     if (r < 0) {
@@ -2727,9 +2783,62 @@ bool MediaPlayerPrivate::IsAudioManagerAvailable() {
 }
 
 #if 1
+int MediaPlayerPrivate::HandlePPInterfaceAddedSignal(sd_bus_message *msg, std::string elem_name,
+    std::string interface_name) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s from %s object path", app_name_.c_str(), __func__,
+        elem_name.c_str());
+
+    int r = sd_bus_message_enter_container(msg, 'a', "{sa{sv}}");
+    if (r < 0) {
+        ADK_LOG_ERROR("%s, " LOGTAG " %s Array parsing err: %d - %s\n",
+            app_name_.c_str(), __func__, -r, strerror(-r));
+        return r;
+    }
+    for (;;) {
+        r = sd_bus_message_enter_container(msg, 'e', "sa{sv}");
+        // Parse error
+        if (r < 0) {
+            ADK_LOG_ERROR("%s, " LOGTAG " %s Unable to enter dict: %d - %s\n",
+                app_name_.c_str(), __func__, -r, strerror(-r));
+            break;
+        }
+
+        // End of array
+        if (r == 0) {
+            break;
+        }
+
+        const char *iface = NULL;
+        r = sd_bus_message_read(msg, "s", &iface);
+        if (r < 0) {
+            ADK_LOG_ERROR("%s, " LOGTAG " %s Interface name parsing err: %d - %s\n",
+                app_name_.c_str(), __func__, -r, strerror(-r));
+            return r;
+        }
+
+        if (std::string(iface) == interface_name) {
+            ADK_LOG_INFO("%s, " LOGTAG " %s received interfaces added signal for %s interface",
+                app_name_.c_str(), __func__, elem_name.c_str());
+            if(IsPPElementPresent(elem_name)) {
+                return HandlePropertyUpdateOnGstElement(elem_name, msg);
+            } else {
+                ADK_LOG_INFO("%s, " LOGTAG " %s %s is not present",
+                    app_name_.c_str(), __func__, elem_name.c_str());
+                sd_bus_message_skip(msg, "a{sv}");
+            }
+        } else {
+            sd_bus_message_skip(msg, "a{sv}");
+        }
+        sd_bus_message_exit_container(msg);  // exit dict entry
+    }
+    sd_bus_message_exit_container(msg);  // exit array container
+    return r;
+}
+
 int MediaPlayerPrivate::PPConfigInterfaceAddedCb(
     sd_bus_message *msg, void *userdata, sd_bus_error *err) {
     auto priv = (MediaPlayerPrivate *)userdata;
+    ADK_LOG_INFO("%s, " LOGTAG " %s", priv->app_name_.c_str(), __func__);
 
     const char *object_path = NULL;
     int r = sd_bus_message_read(msg, "o", &object_path);
@@ -2747,6 +2856,25 @@ int MediaPlayerPrivate::PPConfigInterfaceAddedCb(
         priv->ReadTopology();
         // GetPPTopologyInfo("x-dts");
         // GetPPTopologyInfo("improper");
+    } else if (std::string(object_path) == std::string(adk::mediaplayerlib::kAMEffectsControllerObjPath) + "/" +
+        std::string(adk::mediaplayerlib::kDapUuid)) {
+        return priv->HandlePPInterfaceAddedSignal(msg, adk::mediaplayerlib::kDap,
+            adk::mediaplayerlib::kAMDapIface);
+    } else if (std::string(object_path) == std::string(adk::mediaplayerlib::kAMEffectsControllerObjPath) + "/" +
+        std::string(adk::mediaplayerlib::kMcdynamicsUuid)) {
+        return priv->HandlePPInterfaceAddedSignal(msg, adk::mediaplayerlib::kMcdyn,
+            adk::mediaplayerlib::kAMMcdynamicsIface);
+    } else if (std::string(object_path) == std::string(adk::mediaplayerlib::kAMEffectsControllerObjPath) + "/" +
+        std::string(adk::mediaplayerlib::kSoundxUuid)) {
+        return priv->HandlePPInterfaceAddedSignal(msg, adk::mediaplayerlib::kSoundx,
+            adk::mediaplayerlib::kAMSoundxIface);
+    }/*else if (std::string(object_path) == std::string(adk::mediaplayerlib::kAMEffectsControllerObjPath) + "/" +
+        std::string(adk::mediaplayerlib::kOarUuid)) {
+        return priv->HandlePPInterfaceAddedSignal(msg, adk::mediaplayerlib::kOar,
+            adk::mediaplayerlib::kAMOarIface);
+    }*/ else {
+        //obj path not of interest, hence skip processing
+        sd_bus_message_skip(msg, "a{sa{sv}}");
     }
 
     return 0;

@@ -69,6 +69,7 @@
 
 #include "adk/log.h"
 #include "mediaplayer-strings.h"
+#define LOGTAG "MEDIAPLAYER_PRIVATE"
 
 #define PA_MAX_CHANNEL_POSITION 25
 
@@ -214,6 +215,75 @@ struct PPTopology {
 
 #define AROUND_PAR_EFFECT_STRENGTH_SPATIAL_RECOMMENDED 50
 
+#define QAP_DAP_CPDP_HEIGHT_FILTER_DISABLED      (0)
+#define QAP_DAP_CPDP_HEIGHT_FILTER_FRONT_FIRING  (1)
+#define QAP_DAP_CPDP_HEIGHT_FILTER_UP_FIRING     (2)
+#define QAP_DAP_CPDP_REGULATOR_RELAXATION_AMOUNT_DEFAULT   (96)
+#define QAP_DAP_CPDP_REGULATOR_TP_AMOUNT_DEFAULT   (16)
+#define QAP_DAP_CPDP_PREGAIN_DEFAULT   (0)
+#define QAP_DAP_CPDP_PREGAIN_DEFAULT   (0)
+#define QAP_DAP_CPDP_SYSTEM_GAIN_DEFAULT   (0)
+#define QAP_DAP_CPDP_POSTGAIN_DEFAULT   (0)
+#define QAP_DAP_CPDP_CALIBRATION_BOOST_DEFAULT (0)
+#define QAP_DAP_CPDP_VOLUME_MODELER_CALIBRATION_FRAC_BITS (4u)
+#define QAP_DAP_CPDP_VOLMAX_BOOST_MIN (0)
+#define QAP_DAP_CPDP_VOLMAX_BOOST_DEFAULT (144)
+#define QAP_DAP_CPDP_VOLMAX_BOOST_MAX (192)
+#define QAP_DAP_CPDP_VOLUME_LEVELER_OUT_TARGET_DEFAULT (-320)
+#define QAP_DAP_LEVELER_IN_TARGET_DOLBY -496
+#define QAP_DAP_LEVELER_OUT_TARGET_DOLBY_NO_AMP -496
+
+#define MAX_XML_FILE_NAME_LENGTH 1024
+#define MAX_ENDPOINT_NAME_LENGTH 1024
+
+/**
+ * @name Speaker pair index definitions
+ * These specify the index of each allowed set of speakers in the bitmask.
+ * @{
+ */
+#define AR_SPEAKER_LFH_RFH_INDEX   (8)  /**< Lfh/Rfh   (2 speakers) */
+#define AR_SPEAKER_LTF_RTF_INDEX   (9)  /**< Ltf/Rtf   (2 speakers) */
+#define AR_SPEAKER_LTM_RTM_INDEX   (10) /**< Ltm/Rtm   (2 speakers) */
+#define AR_SPEAKER_LTR_RTR_INDEX   (11) /**< Ltr/Rtr   (2 speakers) */
+#define AR_SPEAKER_LRH_RRH_INDEX   (12) /**< Lrh/Rrh   (2 speakers) */
+
+#define AR_SPEAKER_SH_INDEX        (19) /**< Sh        (1 speaker)  */
+/** @} */
+
+
+/** @brief Creates a speaker mask for the given speaker (pair) index */
+#define AR_SPEAKER_MASK(X)             ((unsigned long)1 << AR_SPEAKER_##X##_INDEX)
+
+/**
+ * @anchor speaker_masks
+ * @name Speaker mask definitions
+ * These are the bitmasks for each pair of speakers (or single speaker).
+ * Bitmasks for more complex speaker configurations can be built up from these
+ * masks. Not all possible speaker masks will be valid: see the relevant
+ * specification to determine if a particular speaker configuration is valid.
+ * @{
+ */
+
+#define AR_SPEAKER_LFH_RFH_MASK   AR_SPEAKER_MASK(LFH_RFH)   /**< Lfh/Rfh   (2 speakers) */
+#define AR_SPEAKER_LTF_RTF_MASK   AR_SPEAKER_MASK(LTF_RTF)   /**< Ltf/Rtf   (2 speakers) */
+#define AR_SPEAKER_LTM_RTM_MASK   AR_SPEAKER_MASK(LTM_RTM)   /**< Ltm/Rtm   (2 speakers) */
+#define AR_SPEAKER_LTR_RTR_MASK   AR_SPEAKER_MASK(LTR_RTR)   /**< Ltr/Rtr   (2 speakers) */
+#define AR_SPEAKER_LRH_RRH_MASK   AR_SPEAKER_MASK(LRH_RRH)   /**< Lrh/Rrh   (2 speakers) */
+
+#define AR_SPEAKER_SH_MASK        AR_SPEAKER_MASK(SH)        /**< SH        (1 speaker)  */
+
+/** @} */
+
+/** @brief Combined mask for all height speakers. */
+#define AR_SPEAKER_HEIGHTS_MASK                 \
+  ( AR_SPEAKER_LFH_RFH_MASK                     \
+    | AR_SPEAKER_LTF_RTF_MASK                   \
+    | AR_SPEAKER_LTM_RTM_MASK                   \
+    | AR_SPEAKER_LTR_RTR_MASK                   \
+    | AR_SPEAKER_LRH_RRH_MASK                   \
+    | AR_SPEAKER_SH_MASK                        \
+    )
+
 namespace adk {
 
 /*  Decoder elements */
@@ -253,6 +323,144 @@ struct DTSDecoderProperty {
 struct BinElementsStacks {
     std::stack<GstElement *> decoder_bin_stack;
     std::stack<GstElement *> pipeline_stack;
+};
+
+#define MAX_XML_FILE_NAME_LENGTH 1024
+#define MAX_ENDPOINT_NAME_LENGTH 1024
+
+/**
+ * @brief Processing modes for products with DAP
+ *
+ * Further details can be found in the SIDM
+ */
+typedef enum datmos_dap_mode_e {
+    /** Processing optimized for movie content */
+    DATMOS_DAP_MOVIE = 0,
+    /**< Processing optimized for music content */
+    DATMOS_DAP_MUSIC,
+    /**< Processing optimized for low dynamic range */
+    DATMOS_DAP_NIGHT,
+    DATMOS_DAP_OFF,
+    DATMOS_DAP_DYNAMIC,
+    DATMOS_DAP_GAME,
+    DATMOS_DAP_VOICE,
+    DATMOS_DAP_PERSONALIZE,
+    DATMOS_DAP_CUSTOM_A,
+    DATMOS_DAP_CUSTOM_B,
+    DATMOS_DAP_CUSTOM_C,
+    DATMOS_DAP_CUSTOM_D
+} datmos_dap_mode;
+
+typedef enum datmos_dap_virt_mode_e {
+    DATMOS_VIRT_DISABLED = 0,
+    DATMOS_VIRT_SPEAKER,
+    DATMOS_VIRT_HEADPHONE
+} datmos_dap_virt_mode;
+
+/**
+ * @brief Static parameter structure
+ */
+typedef struct dpf_param_static_datmos_dap_s {
+    /** If set, Bass extraction is enabled in DAP. Default: disabled*/
+    int b_bass_extraction_enable;
+    /** Frequency for bass extraction in DAP. Default: 0 (disabled). */
+    unsigned int bass_cutoff;
+    /** Bass extraction LFE gain. Default: 0  Allowed: -36 to 0 */
+    unsigned int bass_lfe_gain;
+    /** If set, surround virtualization is enabled in DAP. Allowed values are Speaker, Headphone or Disabled. Default: disabled */
+    int virt_mode;
+    /** Sets the angle between the central listening plane and the listener for
+     the front speaker pair, in degrees on [0, 30] */
+    unsigned int front_angle;
+    /** Sets the angle between the central listening plane and the listener for
+     the height speaker pair, in degrees on [0, 30] */
+    unsigned int height_angle;
+    /** Sets the angle between the central listening plane and the listener for
+     the height speaker pair, in degrees on [0, 30] */
+    unsigned int rear_height_angle;
+    /** Sets the angle between the central listening plane and the listener for
+     the surround speaker pair, in degrees on [0, 30] */
+    unsigned int surr_angle;
+    /** Sets the angle between the central listening plane and the listener for
+     the rear surround speaker pair, in degrees on [0, 30] */
+    unsigned int rear_surr_angle;
+    /**< Control: Mask indicating speaker presence */
+    uint64_t speakers;
+    /* Updated speaker mask */
+    uint64_t updated_speakers;
+    bool is_speakers_updated;
+    //char xml_file_name[MAX_XML_FILE_NAME_LENGTH];
+    char *xml_file_name;
+    //char endpoint_name[MAX_ENDPOINT_NAME_LENGTH];
+    char *endpoint_name;
+    bool xml_file_success;
+    bool xml_file_set;
+    int endpoint_name_set;
+    bool endpoint_name_success;
+    bool is_static_params_updated;
+} dpf_param_static_datmos_dap;
+
+/**
+ * @brief Dynamic parameter structure
+ */
+typedef struct dpf_param_dynamic_datmos_dap_s {
+    /** Surround boost */
+    int surround_boost;
+    /** If set, height filter is enabled in DAP. Default: enabled */
+    int b_height_filter;
+    /** If set, the Volume Leveler output target level is set to -20.0 dBFS.
+     Default: enabled */
+    int b_vlamp;
+    /** Volume Modeler calibration level, in decibels on [-20, 20] */
+    double vmcal;
+    /** If set, upmixing is enabled in DAP. Default: enabled */
+    int b_surroundmode;
+    /** If set, center spreading of surround decoder is enabled in DAP. Default: disaabled */
+    int b_surroundcenterspread;
+    /** Requested processing mode, DATMOS_DAP_MOVIE by default */
+    //datmos_dap_mode mode;
+    int mode;
+    int b_volume_modeler;
+    int height_filter_enable;
+    int volume_cal_boost;
+    int vol_max_boost;
+    int b_media_intelligence;
+    int pregain;
+    int post_gain;
+    int system_gain;
+    int b_dialog_enhancer;
+    int dialog_enhancer_amount;
+    int dialog_enhancer_ducking;
+    int audio_regulator_en;
+    int audio_regulator_relaxation_amount;
+    int audio_regulator_speaker_dist_en;
+    int audio_regulator_timbre_preservation;
+    int volume_leveler_en;
+    int volume_leveler_amount;
+    int volume_leveler_in_target;
+    int volume_leveler_out_target;
+    int mi_vol_leveler_en;
+    int mi_ieq_en;
+    int mi_dialog_enhancer_en;
+    int mi_surround_boost_en;
+    int is_valid_mi_vol_leveler;
+    int is_valid_mi_ieq;
+    int is_valid_mi_surround_boost;
+    int is_valid_mi_dialog_enhancer;
+    int intelligent_equalizer_en;
+    int intelligent_equalizer_amount;
+    int b_bass_enhancement_enable;
+    int bass_enhancement_boost;
+    int bass_enhancement_cutoff_freq;
+    int bass_enhancement_width;
+} dpf_param_dynamic_datmos_dap;
+
+/**
+ * Configurable DAP parameters
+ */
+struct dap_dbus_handle {
+    dpf_param_static_datmos_dap static_params;
+    dpf_param_dynamic_datmos_dap dynamic_params;
 };
 
 class MediaPlayerPrivate {
@@ -674,6 +882,8 @@ class MediaPlayerPrivate {
     void GetPPTopologyInfo(std::string codec_name);
     void GetPPTopologyList();
     void ReadTopology();
+    int HandlePPInterfaceAddedSignal(sd_bus_message *msg,
+        std::string elem_name, std::string interface_name);
     static int PPConfigInterfaceAddedCb(
         sd_bus_message *msg, void *userdata, sd_bus_error *err);
 #endif /* PP_CONFIG_ENABLED */
@@ -725,34 +935,67 @@ class MediaPlayerPrivate {
     void UpdatePPElementStatus(std::string elem_name, bool status) {
         g_print("PP Element update: %s %d\n", elem_name.c_str(), (status ? 1 : 0));
     }
+    GstElement *IsPPElementPresent(std::string name);
+    void InitPPsWithSystemValue();
+
 
     template <typename T>
     void UpdateGstElemPropertyInt(std::string elem_name, std::string dbus_prop_name, T value) {
-        GstElement *elem = gst_bin_get_by_name(GST_BIN(pipeline_), elem_name.c_str());
-        PPTable pp_table = GetPPPropMatchTable(elem_name);
-        // TODO: Check if the element is active in the pipeline
+        ADK_LOG_INFO("%s, " LOGTAG " %s, %s, dbus property name : %s\n",app_name_.c_str(), __func__,
+            elem_name.c_str(), dbus_prop_name.c_str());
+        //GstElement *elem = gst_bin_get_by_name(GST_BIN(pipeline_), elem_name.c_str());
+        GstElement *elem = IsPPElementPresent(elem_name);
         if (!elem) {
-            g_printerr("element is null, returning\n");
+            ADK_LOG_INFO("%s, " LOGTAG " %s, element is null, returning\n",
+                app_name_.c_str(), __func__);
             return;
         }
+
+        PPTable pp_table = GetPPPropMatchTable(elem_name);
+        if (pp_table.empty()){
+            ADK_LOG_INFO("%s, " LOGTAG " %s, PPTable is empty, returning\n",
+                app_name_.c_str(), __func__);
+            return;
+        }
+
         if (pp_table.find(dbus_prop_name) != pp_table.end()) {
             auto val = pp_table[dbus_prop_name];
-            switch (std::get<0>(val)) {
+            if (std::get<3>(val) == nullptr) {
+                SetElemPropertyInt(elem, std::get<1>(val), std::get<2>(val), value);
+            } else {
+                std::get<3>(val)(&value);
+            }
+            /*switch (std::get<0>(val)) {
                 case GstElemPropType::kDirect:
-                    SetElemPropertyInt(elem, std::get<1>(val), std::get<2>(val), value);
+                    if (std::get<3>(val) != nullptr) {
+                        SetElemPropertyInt(elem, std::get<1>(val), std::get<2>(val), value);
+                    } else {
+                        std::get<3>(val)(&value);
+                    }
                     break;
                 case GstElemPropType::kPointer:
                     std::get<3>(val)(&value);
                     break;
-            }
+            }*/
+        } else {
+            ADK_LOG_INFO("%s, " LOGTAG " %s, No entry for - %s in the PPTable of - %s \n",
+                app_name_.c_str(), __func__, dbus_prop_name.c_str(), elem_name.c_str());
         }
     }
 
     template <typename T>
     void SetElemPropertyInt(GstElement *elem, std::string prop_name, Types prop_type, T value) {
+        ADK_LOG_INFO("%s, " LOGTAG " %s, element property name is : %s", app_name_.c_str(),
+            __func__, prop_name.c_str());
         switch (prop_type) {
             case Types::kInt32:
+                ADK_LOG_INFO("%s, " LOGTAG " %s, value being set is : %d", app_name_.c_str(),
+                    __func__, static_cast<int32_t>(value));
                 g_object_set(G_OBJECT(elem), prop_name.c_str(), static_cast<int32_t>(value), NULL);
+                int32_t v_int32;
+                g_object_get(G_OBJECT(elem), prop_name.c_str(), &v_int32, NULL);
+                ADK_LOG_INFO("%s, " LOGTAG " %s, value extracted after set : %d", app_name_.c_str(),
+                    __func__, v_int32);
                 break;
             case Types::kUint32:
                 g_object_set(G_OBJECT(elem), prop_name.c_str(), static_cast<uint32_t>(value), NULL);
@@ -764,10 +1007,22 @@ class MediaPlayerPrivate {
                 g_object_set(G_OBJECT(elem), prop_name.c_str(), static_cast<uint64_t>(value), NULL);
                 break;
             case Types::kBool:
+                ADK_LOG_INFO("%s, " LOGTAG " %s, value being set is : %d", app_name_.c_str(),
+                    __func__, static_cast<bool>(value));
                 g_object_set(G_OBJECT(elem), prop_name.c_str(), static_cast<bool>(value), NULL);
+                bool v_bool;
+                g_object_get(G_OBJECT(elem), prop_name.c_str(), &v_bool, NULL);
+                ADK_LOG_INFO("%s, " LOGTAG " %s, value extracted after set : %d", app_name_.c_str(),
+                    __func__, v_bool);
                 break;
             case Types::kDouble:
+                ADK_LOG_INFO("%s, " LOGTAG " %s, value being set is : %lf", app_name_.c_str(),
+                    __func__, static_cast<double>(value));
                 g_object_set(G_OBJECT(elem), prop_name.c_str(), static_cast<double>(value), NULL);
+                double v_double;
+                g_object_get(G_OBJECT(elem), prop_name.c_str(), &v_double, NULL);
+                ADK_LOG_INFO("%s, " LOGTAG " %s, value extracted after set : %lf", app_name_.c_str(),
+                    __func__, v_double);
                 break;
             case Types::kUint8:
                 g_object_set(G_OBJECT(elem), prop_name.c_str(), static_cast<uint8_t>(value), NULL);
@@ -778,6 +1033,9 @@ class MediaPlayerPrivate {
 
     void UpdateGstElemPropertyChar(std::string elem_name, std::string dbus_prop_name, char *value);
     void UpdateGstElemPropertyStr(std::string elem_name, std::string dbus_prop_name, std::string value);
+
+    struct dap_dbus_handle dap_props;
+    void DapPropInitialize();
 
     // Callback functions for handling Dap pointer properties
     void UpdateDapEnableStatus(void *value);
@@ -791,6 +1049,7 @@ class MediaPlayerPrivate {
     void VolumeLevelerAmount(void *value);
     void VolumeLevelerInTarget(void *value);
     void VolumeLevelerOutTarget(void *value);
+    void VolumeLevelerVlampEn(void *value);
     void DialogEnhancerEnable(void *value);
     void DialogEnhancerAmount(void *value);
     void DialogEnhancerDuckingAmt(void *value);
@@ -806,6 +1065,13 @@ class MediaPlayerPrivate {
     void RegulatorSpeakerDistEnable(void *value);
     void RegulatorRelaxationAmount(void *value);
     void RegulatorTimbrePreservation(void *value);
+    void HeightFilterEn(void *value);
+    void VolumeModelerCalibrationVmCal(void *value);
+    void SetDapMode(void* value);
+    void DapStaticPropUpdate(std::string key, void *value_p);
+    void SoundxInMode(void *value);
+    void SoundxOutMode(void *value);
+    void McdMbhlIoMode(void *value);
 
     // Delay Calculation functions
     void InitDelayTables();
@@ -832,6 +1098,7 @@ class MediaPlayerPrivate {
     static int DapGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int SoundxGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int McdynamicsGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    static int OarGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
 
     static int MelodGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     void EmptyMelodBin();
