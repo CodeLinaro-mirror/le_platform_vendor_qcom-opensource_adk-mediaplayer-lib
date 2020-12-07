@@ -53,6 +53,7 @@ namespace adk {
 MediaPlayerPrivate::MediaPlayerPrivate() {
     config_ = adk::config::Config::Create(CONFIG_FILENAME);
     InitPPPropMatchTables();
+    DapPropInitialize();
     InitDelayTables();
 }
 
@@ -978,6 +979,13 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
         }
     }
     InitGlobalSetting();
+
+    //TODO : The below call is not needed if InitPPElementWithSystemValue is called after
+    //       factory making post processing elements appropriately. the below is added as by the
+    //       time InitPPElementWithSystemValue is called, dbus connection was not yet established.
+    if (IsAudioManagerAvailable()) {
+        InitPPsWithSystemValue();
+    }
 
     if (stream_type_ == MediaPlayer::StreamType::ControlOnly) {
         return true;
@@ -2039,7 +2047,7 @@ GstElement *MediaPlayerPrivate::CreateDolbyPostprocBin() {
         g_object_set(G_OBJECT(dap_), "signal-handoffs", FALSE, NULL);
     } else {
 #if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
-        InitPPElementWithSystemValue("dap");
+        //InitPPElementWithSystemValue("dap");
 #endif
     }
     datdownmix_ = gst_element_factory_make("datdownmix", "datdownmix");
@@ -3353,7 +3361,7 @@ void MediaPlayerPrivate::InitDolbyPP() {
             dap_ = gst_element_factory_make("identity", "dap_passthrough");
             g_object_set(G_OBJECT(dap_), "signal-handoffs", FALSE, NULL);
         } else {
-            InitPPElementWithSystemValue("dap");
+            //InitPPElementWithSystemValue("dap");
         }
     } else {
         g_print("DAP is present\n");
@@ -3650,224 +3658,855 @@ char *MediaPlayerPrivate::StreamTypeToString(gst_stream_type_t stream_type, gst_
 }
 
 MediaPlayerPrivate::PPTable MediaPlayerPrivate::GetPPPropMatchTable(std::string elem_name) {
-    //TBD Finding PP property from the table
+    if (pp_prop_match.find(elem_name) != pp_prop_match.end()) {
+        return pp_prop_match[elem_name];
+    }
+    return {};
 }
+
+GstElement *MediaPlayerPrivate::IsPPElementPresent(std::string name) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s - %s\n", app_name_.c_str(), __func__, name.c_str());
+    GstElement *elem = NULL;
+    auto iter = PluginNameToElement.find(name);
+    if (iter != PluginNameToElement.end()) {
+        elem = iter->second;
+        if (!elem) {
+            ADK_LOG_INFO("%s, " LOGTAG " %s element is null\n", app_name_.c_str(),
+                __func__, name.c_str());
+            return elem;
+        }
+    } else {
+        ADK_LOG_INFO("%s, " LOGTAG " %s - could not find - %s in PluginNameToElement map\n",
+            app_name_.c_str(), __func__, name.c_str());
+        return elem;
+    }
+
+    // commenting below logic as not sure if element name and factory name are same for all cases
+    /*gchar *st;
+    g_object_get(G_OBJECT(elem), "name", &st, NULL);
+    if (std::string(st) != name) {
+        elem = NULL;
+        ADK_LOG_ERROR("%s, " LOGTAG " %s - %s is not present, \n", app_name_.c_str(),
+            __func__, name.c_str());
+    }
+    g_free(st);*/
+
+    if (name == adk::mediaplayerlib::kDap) {
+        //elem = dap_;
+        gchar *st;
+        g_object_get(G_OBJECT(elem), "name", &st, NULL);
+        if (std::string(st) != adk::mediaplayerlib::kDap)
+            elem = NULL;
+        g_free(st);
+    } else if (name == adk::mediaplayerlib::kMcdyn) {
+        //elem = mcdyn_;
+        gchar *st;
+        g_object_get(G_OBJECT(elem), "name", &st, NULL);
+        //if (std::string(st) != adk::mediaplayerlib::kMcdynamics)
+        if (std::string(st) != adk::mediaplayerlib::kMcdyn)
+            elem = NULL;
+        ADK_LOG_INFO("%s, " LOGTAG " %s , name value is - %s\n",
+            app_name_.c_str(), __func__, st);
+        g_free(st);
+    } else if (name == adk::mediaplayerlib::kSoundx) {
+        //elem = soundx_;
+        gchar *st;
+        g_object_get(G_OBJECT(elem), "name", &st, NULL);
+        if (std::string(st) != adk::mediaplayerlib::kSoundx)
+            elem = NULL;
+        ADK_LOG_INFO("%s, " LOGTAG " %s , name value is - %s\n",
+            app_name_.c_str(), __func__, st);
+        g_free(st);
+    } /*else if (name == adk::mediaplayerlib::kOar) {
+        //elem = oar_;
+        gchar *st;
+        g_object_get(G_OBJECT(oar_), "name", &st, NULL);
+        if (std::string(st) == adk::mediaplayerlib::kOar)
+            elem = oar_;
+        ADK_LOG_INFO("%s, " LOGTAG " %s , name value is - %s\n", app_name_.c_str(), __func__, st);
+        g_free(st);
+    }*/
+    return elem;
+}
+
 void MediaPlayerPrivate::UpdateGstElemPropertyChar(std::string elem_name, std::string dbus_prop_name, char *value) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s, %s, dbus property name : %s\n", app_name_.c_str(), __func__,
+        elem_name.c_str(), dbus_prop_name.c_str());
+
+    GstElement *elem = IsPPElementPresent(elem_name);
+    if (!elem) {
+        ADK_LOG_INFO("%s, " LOGTAG " %s, element is null, returning\n",
+            app_name_.c_str(), __func__);
+        return;
+    }
+
+    PPTable pp_table = GetPPPropMatchTable(elem_name);
+    if (pp_table.empty()) {
+        ADK_LOG_INFO("%s, " LOGTAG " %s, PPTable is empty, returning\n",
+            app_name_.c_str(), __func__);
+        return;
+    }
+
+    if (pp_table.find(dbus_prop_name) != pp_table.end()) {
+        auto val = pp_table[dbus_prop_name];
+        if (std::get<3>(val) == nullptr) {
+            std::string prop_name = std::get<1>(val);
+            g_object_set(G_OBJECT(elem), prop_name.c_str(), value, NULL);
+        } else {
+            std::get<3>(val)(value);
+        }
+        /*switch (std::get<0>(val)) {
+            case GstElemPropType::kDirect:
+                if (std::get<3>(val) != nullptr) {
+                    std::get<3>(val)(&value);
+                }
+                SetElemPropertyInt(elem, std::get<1>(val), std::get<2>(val), value);
+                break;
+            case GstElemPropType::kPointer:
+                std::get<3>(val)(&value);
+                break;
+        }*/
+    } else {
+        ADK_LOG_INFO("%s, " LOGTAG " %s, No entry for - %s in the PPTable of - %s \n",
+            app_name_.c_str(), __func__, dbus_prop_name.c_str(), elem_name.c_str());
+    }
 }
 
 void MediaPlayerPrivate::UpdateGstElemPropertyStr(std::string elem_name, std::string dbus_prop_name, std::string value) {
 }
 
 void MediaPlayerPrivate::VirtualizerFrontSpeakerAngle(void *value) {
-    //     virtualizer_t *virtualizer = NULL;
-    //     g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
-    //     auto val = *(uint8_t *)value;
-    //     virtualizer->virtualizer_front_speaker_angle = static_cast<uint32_t>(val);
-    //     g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    virtualizer_t virtualizer = {0};
+    uint8_t val = *static_cast<uint8_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    virtualizer.virtualizer_front_speaker_angle = static_cast<uint32_t>(val);
+    virtualizer.is_valid_virtualizer_front_speaker_angle = 1;
+    g_object_set(G_OBJECT(dap_), "virtualizer", &virtualizer, NULL);
 }
 
 void MediaPlayerPrivate::VirtualizerSurroundSpeakerAngle(void *value) {
-    //     virtualizer_t *virtualizer = NULL;
-    //     g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
-    //     auto val = *(uint8_t *)value;
-    //     virtualizer->virtualizer_surround_speaker_angle = static_cast<uint32_t>(val);
-    //     g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    virtualizer_t virtualizer = {0};
+    uint8_t val = *static_cast<uint8_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    virtualizer.virtualizer_surround_speaker_angle = static_cast<uint32_t>(val);
+    virtualizer.is_valid_virtualizer_surround_speaker_angle = 1;
+    g_object_set(G_OBJECT(dap_), "virtualizer", &virtualizer, NULL);
 }
 
 void MediaPlayerPrivate::VirtualizerRearSurroundSpeakerAngle(void *value) {
-    //     virtualizer_t *virtualizer = NULL;
-    //     g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
-    //     auto val = *(uint8_t *)value;
-    //     virtualizer->virtualizer_rear_surround_speaker_angle = static_cast<uint32_t>(val);
-    //     g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    virtualizer_t virtualizer = {0};
+    uint8_t val = *static_cast<uint8_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    virtualizer.virtualizer_rear_surround_speaker_angle = static_cast<uint32_t>(val);
+    virtualizer.is_valid_virtualizer_rear_surround_speaker_angle = 1;
+    g_object_set(G_OBJECT(dap_), "virtualizer", &virtualizer, NULL);
 }
 
 void MediaPlayerPrivate::VirtualizerHeightSpeakerAngle(void *value) {
-    //     virtualizer_t *virtualizer = NULL;
-    //     g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
-    //     auto val = *(uint8_t *)value;
-    //     virtualizer->virtualizer_height_speaker_angle = static_cast<uint32_t>(val);
-    //     g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    virtualizer_t virtualizer = {0};
+    uint8_t val = *static_cast<uint8_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    virtualizer.virtualizer_height_speaker_angle = static_cast<uint32_t>(val);
+    virtualizer.is_valid_virtualizer_height_speaker_angle = 1;
+    g_object_set(G_OBJECT(dap_), "virtualizer", &virtualizer, NULL);
 }
 
 void MediaPlayerPrivate::VirtualizerRearHeightSpeakerAngle(void *value) {
-    //     virtualizer_t *virtualizer = NULL;
-    //     g_object_get(G_OBJECT(dap), "virtualizer", &virtualizer, NULL);
-    //     auto val = *(uint8_t *)value;
-    //     virtualizer->virtualizer_rear_height_speaker_angle = static_cast<uint32_t>(val);
-    //     g_object_set(G_OBJECT(dap), "virtualizer", virtualizer, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    virtualizer_t virtualizer = {0};
+    uint8_t val = *static_cast<uint8_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    virtualizer.virtualizer_rear_height_speaker_angle = static_cast<uint32_t>(val);
+    virtualizer.is_valid_virtualizer_rear_height_speaker_angle = 1;
+    g_object_set(G_OBJECT(dap_), "virtualizer", &virtualizer, NULL);
 }
 
 void MediaPlayerPrivate::IntelligentEqEnable(void *value) {
-    //     intelligent_equalizer_t *ieq = NULL;
-    //     g_object_get(G_OBJECT(dap), "intelligent-equalizer", &ieq, NULL);
-    //     auto val = *(uint32_t *)value;
-    //     ieq->ieq_en = static_cast<int32_t>(val);
-    //     g_object_set(G_OBJECT(dap), "intelligent-equalizer", ieq, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    intelligent_equalizer_t ieq = {0};
+    int32_t val = *static_cast<int32_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    ieq.ieq_en = val;
+    ieq.is_valid_ieq_en = 1;
+    g_object_set(G_OBJECT(dap_), "intelligent-equilizer", &ieq, NULL);
+
+    //checking the value set
+    intelligent_equalizer_t *ineq = NULL;
+    g_object_get(G_OBJECT(dap_), "intelligent-equilizer", &ineq, NULL);
+    if (!ineq)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, ineq->ieq_en);
 }
 
 void MediaPlayerPrivate::IntelligentEqAmount(void *value) {
-    //     intelligent_equalizer_t *ieq = NULL;
-    //     g_object_get(G_OBJECT(dap), "intelligent-equalizer", &ieq, NULL);
-    //     auto val = *(uint8_t *)value;
-    //     ieq->ieq_set = static_cast<int32_t>(val);
-    //     g_object_set(G_OBJECT(dap), "intelligent-equalizer", ieq, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    intelligent_equalizer_t ieq = {0};
+    uint8_t val = *static_cast<uint8_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    ieq.ieq_set = static_cast<int32_t>(val);
+    ieq.is_valid_ieq_set = 1;
+    g_object_set(G_OBJECT(dap_), "intelligent-equilizer", &ieq, NULL);
+
+    //checking the value set
+    intelligent_equalizer_t *ineq = NULL;
+    g_object_get(G_OBJECT(dap_), "intelligent-equilizer", &ineq, NULL);
+    if (!ineq)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, ineq->ieq_set);
 }
 
 void MediaPlayerPrivate::VolumeLevelerAmount(void *value) {
-    volume_leveler_t *vol_leveler = NULL;
-    GstElement *element;
-    element = gst_bin_get_by_name(GST_BIN(pipeline_), "dap");
-    if (!element)
-        element = dap_;
-    g_object_get(G_OBJECT(element), "volume-leveler", &vol_leveler, NULL);
-    auto val = *(uint8_t *)value;
-    vol_leveler->volume_leveler_amount = static_cast<int32_t>(val);
-    g_object_set(G_OBJECT(element), "volume-leveler", vol_leveler, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    volume_leveler_t vol_leveler = {0};
+    uint8_t val = *static_cast<uint8_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    vol_leveler.volume_leveler_amount = static_cast<int32_t>(val);
+    vol_leveler.is_valid_vol_lev_amt = 1;
+    g_object_set(G_OBJECT(dap_), "volume-leveler", &vol_leveler, NULL);
+
+    //checking the value set
+    volume_leveler_t *vol = NULL;
+    g_object_get(G_OBJECT(dap_), "volume-leveler", &vol, NULL);
+    if (!vol)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, vol->volume_leveler_amount);
 }
 
 void MediaPlayerPrivate::VolumeLevelerInTarget(void *value) {
-    volume_leveler_t *vol_leveler = NULL;
-    GstElement *element;
-    element = gst_bin_get_by_name(GST_BIN(pipeline_), "dap");
-    if (!element)
-        element = dap_;
-    g_object_get(G_OBJECT(element), "volume-leveler", &vol_leveler, NULL);
-    auto val = *(int32_t *)value;
-    vol_leveler->volume_leveler_in_target = val;
-    g_object_set(G_OBJECT(element), "volume-leveler", vol_leveler, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    volume_leveler_t vol_leveler = {0};
+    int32_t val = *static_cast<int32_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    vol_leveler.volume_leveler_in_target = val;
+    vol_leveler.is_valid_vol_lev_in_target = 1;
+    g_object_set(G_OBJECT(dap_), "volume-leveler", &vol_leveler, NULL);
+
+    //checking the value set
+    volume_leveler_t *vol = NULL;
+    g_object_get(G_OBJECT(dap_), "volume-leveler", &vol, NULL);
+    if (!vol)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, vol->volume_leveler_in_target);
 }
 
 void MediaPlayerPrivate::VolumeLevelerOutTarget(void *value) {
-    volume_leveler_t *vol_leveler = NULL;
-    GstElement *element;
-    element = gst_bin_get_by_name(GST_BIN(pipeline_), "dap");
-    if (!element)
-        element = dap_;
-    g_object_get(G_OBJECT(element), "volume-leveler", &vol_leveler, NULL);
-    auto val = *(int32_t *)value;
-    vol_leveler->volume_leveler_out_target = val;
-    g_object_set(G_OBJECT(element), "volume-leveler", vol_leveler, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    volume_leveler_t vol_leveler = {0};
+    int32_t val = *static_cast<int32_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    vol_leveler.volume_leveler_out_target = val;
+    vol_leveler.is_valid_vol_lev_out_target = 1;
+    g_object_set(G_OBJECT(dap_), "volume-leveler", &vol_leveler, NULL);
+
+    //checking the value set
+    volume_leveler_t *vol = NULL;
+    g_object_get(G_OBJECT(dap_), "volume-leveler", &vol, NULL);
+    if (!vol)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, vol->volume_leveler_out_target);
+}
+
+void MediaPlayerPrivate::VolumeLevelerVlampEn(void *value) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    volume_leveler_t vol_leveler = {0};
+    int32_t val = *static_cast<int32_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    vol_leveler.volume_leveler_enable = val;
+    vol_leveler.is_valid_vol_lev_en = 1;
+    g_object_set(G_OBJECT(dap_), "volume-leveler", &vol_leveler, NULL);
+
+    //checking the value set
+    volume_leveler_t *vol = NULL;
+    g_object_get(G_OBJECT(dap_), "volume-leveler", &vol, NULL);
+    if (!vol)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, vol->volume_leveler_enable);
 }
 
 void MediaPlayerPrivate::DialogEnhancerEnable(void *value) {
-    //     dialog_enhancer_t *dialog_enhancer = NULL;
-    //     g_object_get(G_OBJECT(dap), "dialog-enhancer", &dialog_enhancer, NULL);
-    //     auto val = *(uint32_t *)value;
-    //     dialog_enhancer->dialog_enhancer_enable = static_cast<bool>(val);
-    //     g_object_set(G_OBJECT(dap), "dialog-enhancer", dialog_enhancer, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    dialog_enhancer_t de_var = {0};
+    int32_t val = *static_cast<int32_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    de_var.dialog_enhancer_enable = val;
+    de_var.is_valid_de_en = 1;
+    g_object_set(G_OBJECT(dap_), "dialog-enhancer", &de_var, NULL);
+
+    //checking the value set
+    dialog_enhancer_t *dia = NULL;
+    g_object_get(G_OBJECT(dap_), "dialog-enhancer", &dia, NULL);
+    if (!dia)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, dia->dialog_enhancer_enable);
 }
 
 void MediaPlayerPrivate::DialogEnhancerAmount(void *value) {
-    //     dialog_enhancer_t *dialog_enhancer = NULL;
-    //     g_object_get(G_OBJECT(dap), "dialog-enhancer", &dialog_enhancer, NULL);
-    //     auto val = *(uint8_t *)value;
-    //     dialog_enhancer->dialog_enhance_amt = static_cast<int32_t>(val);
-    //     g_object_set(G_OBJECT(dap), "dialog-enhancer", dialog_enhancer, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    dialog_enhancer_t de_var = {0};
+    uint8_t val = *static_cast<uint8_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    de_var.dialog_enhance_amt = static_cast<int32_t>(val);
+    de_var.is_valid_de_amt = 1;
+    g_object_set(G_OBJECT(dap_), "dialog-enhancer", &de_var, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value set is : %d", app_name_.c_str(), __func__,
+        de_var.dialog_enhance_amt);
+
+    //checking the value set
+    dialog_enhancer_t *dia = NULL;
+    g_object_get(G_OBJECT(dap_), "dialog-enhancer", &dia, NULL);
+    if (!dia)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, dia->dialog_enhance_amt);
 }
 
 void MediaPlayerPrivate::DialogEnhancerDuckingAmt(void *value) {
-    //     dialog_enhancer_t *dialog_enhancer = NULL;
-    //     g_object_get(G_OBJECT(dap), "dialog-enhancer", &dialog_enhancer, NULL);
-    //     auto val = *(uint8_t *)value;
-    //     dialog_enhancer->dialog_enhance_ducking_amt = static_cast<int32_t>(val);
-    //     g_object_set(G_OBJECT(dap), "dialog-enhancer", dialog_enhancer, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    dialog_enhancer_t de_var = {0};
+    uint8_t val = *static_cast<uint8_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    de_var.dialog_enhance_ducking_amt = static_cast<int32_t>(val);
+    de_var.is_valid_de_ducking = 1;
+    g_object_set(G_OBJECT(dap_), "dialog-enhancer", &de_var, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value set is : %d", app_name_.c_str(), __func__,
+        de_var.dialog_enhance_ducking_amt);
+
+    //checking the value set
+    dialog_enhancer_t *dia = NULL;
+    g_object_get(G_OBJECT(dap_), "dialog-enhancer", &dia, NULL);
+    if (!dia)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, dia->dialog_enhance_ducking_amt);
 }
 
 void MediaPlayerPrivate::MiDialogEnhancerEn(void *value) {
-    //     media_intelligence_t *mi = NULL;
-    //     g_object_get(G_OBJECT(dap), "media-intelligence", &mi, NULL);
-    //     auto val = *(uint32_t *)value;
-    //     mi->mi_dialog_enhancer_en = static_cast<bool>(val);
-    //     g_object_set(G_OBJECT(dap), "media-intelligence", mi, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    media_intelligence_t mi = {0};
+    int32_t val = *static_cast<int32_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    mi.mi_dialog_enhancer_en = val;
+    mi.is_valid_mi_dialog_enhancer = 1;
+    g_object_set(G_OBJECT(dap_), "media-intelligence", &mi, NULL);
+
+    //checking the value set
+    media_intelligence_t *media = NULL;
+    g_object_get(G_OBJECT(dap_), "media-intelligence", &media, NULL);
+    if (!media)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, media->mi_dialog_enhancer_en);
 }
 
 void MediaPlayerPrivate::MiVolLevelerEn(void *value) {
-    //     media_intelligence_t *mi = NULL;
-    //     g_object_get(G_OBJECT(dap), "media-intelligence", &mi, NULL);
-    //     auto val = *(uint32_t *)value;
-    //     mi->mi_vol_leveler_en = static_cast<bool>(val);
-    //     g_object_set(G_OBJECT(dap), "media-intelligence", mi, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    media_intelligence_t mi = {0};
+    int32_t val = *static_cast<int32_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    mi.mi_vol_leveler_en = val;
+    mi.is_valid_mi_vol_leveler = 1;
+    g_object_set(G_OBJECT(dap_), "media-intelligence", &mi, NULL);
+
+    //checking the value set
+    media_intelligence_t *media = NULL;
+    g_object_get(G_OBJECT(dap_), "media-intelligence", &media, NULL);
+    if (!media)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, media->mi_vol_leveler_en);
 }
 
 void MediaPlayerPrivate::MiIeqEn(void *value) {
-    //     media_intelligence_t *mi = NULL;
-    //     g_object_get(G_OBJECT(dap), "media-intelligence", &mi, NULL);
-    //     auto val = *(uint32_t *)value;
-    //     mi->mi_ieq_en = static_cast<bool>(val);
-    //     g_object_set(G_OBJECT(dap), "media-intelligence", mi, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    media_intelligence_t mi = {0};
+    int32_t val = *static_cast<int32_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    mi.mi_ieq_en = val;
+    mi.is_valid_mi_ieq = 1;
+    g_object_set(G_OBJECT(dap_), "media-intelligence", &mi, NULL);
+
+    //checking the value set
+    media_intelligence_t *media = NULL;
+    g_object_get(G_OBJECT(dap_), "media-intelligence", &media, NULL);
+    if (!media)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, media->mi_ieq_en);
 }
 
 void MediaPlayerPrivate::MiSurroundBoostEn(void *value) {
-    //     media_intelligence_t *mi = NULL;
-    //     g_object_get(G_OBJECT(dap), "media-intelligence", &mi, NULL);
-    //     auto val = *(uint32_t *)value;
-    //     mi->mi_surround_boost_en = static_cast<bool>(val);
-    //     g_object_set(G_OBJECT(dap), "media-intelligence", mi, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    media_intelligence_t mi = {0};
+    int32_t val = *static_cast<int32_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    mi.mi_surround_boost_en = val;
+    mi.is_valid_mi_surround_boost = 1;
+    g_object_set(G_OBJECT(dap_), "media-intelligence", &mi, NULL);
+
+    //checking the value set
+    media_intelligence_t *media = NULL;
+    g_object_get(G_OBJECT(dap_), "media-intelligence", &media, NULL);
+    if (!media)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, media->mi_surround_boost_en);
 }
 
 void MediaPlayerPrivate::BassEnhancerEnable(void *value) {
-    //     bass_enhancer_t *bass_enhancer = NULL;
-    //     g_object_get(G_OBJECT(dap), "bass-enhancer", &bass_enhancer, NULL);
-    //     auto val = *(uint32_t *)value;
-    //     bass_enhancer->bass_enhancer_enable = static_cast<bool>(val);
-    //     g_object_set(G_OBJECT(dap), "bass-enhancer", bass_enhancer, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    bass_enhancer_t bass_enhancer = {0};
+    int32_t val = *static_cast<int32_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    bass_enhancer.bass_enhancer_enable = val;
+    bass_enhancer.is_valid_bass_enhancer_enable = 1;
+    g_object_set(G_OBJECT(dap_), "bass-enhancer", &bass_enhancer, NULL);
+
+    //checking the value set
+    bass_enhancer_t *bass = NULL;
+    g_object_get(G_OBJECT(dap_), "bass-enhancer", &bass, NULL);
+    if (!bass)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, bass->bass_enhancer_enable);
 }
 
 void MediaPlayerPrivate::BassEnhancerWidthSet(void *value) {
-    //     bass_enhancer_t *bass_enhancer = NULL;
-    //     g_object_get(G_OBJECT(dap), "bass-enhancer", &bass_enhancer, NULL);
-    //     auto val = *(int32_t *)value;
-    //     bass_enhancer->bass_enhancer_width_set = val;
-    //     g_object_set(G_OBJECT(dap), "bass-enhancer", bass_enhancer, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    bass_enhancer_t bass_enhancer = {0};
+    int32_t val = *static_cast<int32_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    bass_enhancer.bass_enhancer_width_set = val;
+    bass_enhancer.is_valid_bass_enhancer_width_set = 1;
+    g_object_set(G_OBJECT(dap_), "bass-enhancer", &bass_enhancer, NULL);
+
+    //checking the value set
+    bass_enhancer_t *bass = NULL;
+    g_object_get(G_OBJECT(dap_), "bass-enhancer", &bass, NULL);
+    if (!bass)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, bass->bass_enhancer_width_set);
 }
 
 void MediaPlayerPrivate::BassEnhancerCutoffFreq(void *value) {
-    //     bass_enhancer_t *bass_enhancer = NULL;
-    //     g_object_get(G_OBJECT(dap), "bass-enhancer", &bass_enhancer, NULL);
-    //     auto val = *(int32_t *)value;
-    //     bass_enhancer->bass_enhancer_cutoff_freq = static_cast<uint32_t>(val);
-    //     g_object_set(G_OBJECT(dap), "bass-enhancer", bass_enhancer, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    bass_enhancer_t bass_enhancer = {0};
+    int32_t val = *static_cast<int32_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    bass_enhancer.bass_enhancer_cutoff_freq = val;
+    bass_enhancer.is_valid_bass_enhancer_cutoff_freq = 1;
+    g_object_set(G_OBJECT(dap_), "bass-enhancer", &bass_enhancer, NULL);
+
+    //checking the value set
+    bass_enhancer_t *bass = NULL;
+    g_object_get(G_OBJECT(dap_), "bass-enhancer", &bass, NULL);
+    if (!bass)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, bass->bass_enhancer_cutoff_freq);
 }
 
 void MediaPlayerPrivate::BassEnhancerBoostSet(void *value) {
-    //     bass_enhancer_t *bass_enhancer = NULL;
-    //     g_object_get(G_OBJECT(dap), "bass-enhancer", &bass_enhancer, NULL);
-    //     auto val = *(int32_t *)value;
-    //     bass_enhancer->bass_enhancer_boost_set = val;
-    //     g_object_set(G_OBJECT(dap), "bass-enhancer", bass_enhancer, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    bass_enhancer_t bass_enhancer = {0};
+    int32_t val = *static_cast<int32_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    bass_enhancer.bass_enhancer_boost_set = val;
+    bass_enhancer.is_valid_bass_enhancer_boost_set = 1;
+    g_object_set(G_OBJECT(dap_), "bass-enhancer", &bass_enhancer, NULL);
+
+    //checking the value set
+    bass_enhancer_t *bass = NULL;
+    g_object_get(G_OBJECT(dap_), "bass-enhancer", &bass, NULL);
+    if (!bass)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, bass->bass_enhancer_boost_set);
 }
 
 void MediaPlayerPrivate::RegulatorEnable(void *value) {
-    //     audio_regulator_t *audio_reg = NULL;
-    //     g_object_get(G_OBJECT(dap), "audio-regulator", &audio_reg, NULL);
-    //     auto val = *(uint32_t *)value;
-    //     audio_reg->regulator_enable = static_cast<int32_t>(val);
-    //     g_object_set(G_OBJECT(dap), "audio-regulator", audio_reg, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    audio_regulator_t audio_reg = {0};
+    int32_t val = *static_cast<int32_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    audio_reg.regulator_enable = val;
+    audio_reg.is_valid_regulator_enable = 1;
+    g_object_set(G_OBJECT(dap_), "audio-regulator", &audio_reg, NULL);
+
+    //checking the value set
+    audio_regulator_t *reg = NULL;
+    g_object_get(G_OBJECT(dap_), "audio-regulator", &reg, NULL);
+    if (!reg)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, reg->regulator_enable);
 }
 
 void MediaPlayerPrivate::RegulatorSpeakerDistEnable(void *value) {
-    //     audio_regulator_t *audio_reg = NULL;
-    //     g_object_get(G_OBJECT(dap), "audio-regulator", &audio_reg, NULL);
-    //     auto val = *(uint32_t *)value;
-    //     audio_reg->regulator_speaker_dist_enable = static_cast<int32_t>(val);
-    //     g_object_set(G_OBJECT(dap), "audio-regulator", audio_reg, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    audio_regulator_t audio_reg = {0};
+    int32_t val = *static_cast<int32_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    audio_reg.regulator_speaker_dist_enable = val;
+    audio_reg.is_valid_regulator_speaker_dist_enable = 1;
+    g_object_set(G_OBJECT(dap_), "audio-regulator", &audio_reg, NULL);
+
+    //checking the value set
+    audio_regulator_t *reg = NULL;
+    g_object_get(G_OBJECT(dap_), "audio-regulator", &reg, NULL);
+    if (!reg)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, reg->regulator_speaker_dist_enable);
 }
 
 void MediaPlayerPrivate::RegulatorRelaxationAmount(void *value) {
-    //     audio_regulator_t *audio_reg = NULL;
-    //     g_object_get(G_OBJECT(dap), "audio-regulator", &audio_reg, NULL);
-    //     auto val = *(uint8_t *)value;
-    //     audio_reg->regulator_relaxation_amount = static_cast<int32_t>(val);
-    //     g_object_set(G_OBJECT(dap), "audio-regulator", audio_reg, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    audio_regulator_t audio_reg = {0};
+    uint8_t val = *static_cast<uint8_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    audio_reg.regulator_relaxation_amount = static_cast<int32_t>(val);
+    audio_reg.is_valid_regulator_relaxation_amount = 1;
+    g_object_set(G_OBJECT(dap_), "audio-regulator", &audio_reg, NULL);
+
+    //checking the value set
+    audio_regulator_t *reg = NULL;
+    g_object_get(G_OBJECT(dap_), "audio-regulator", &reg, NULL);
+    if (!reg)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, reg->regulator_relaxation_amount);
 }
 
 void MediaPlayerPrivate::RegulatorTimbrePreservation(void *value) {
-    //     audio_regulator_t *audio_reg = NULL;
-    //     g_object_get(G_OBJECT(dap), "audio-regulator", &audio_reg, NULL);
-    //     auto val = *(uint8_t *)value;
-    //     audio_reg->regulator_timbre_preservation = static_cast<int32_t>(val);
-    //     g_object_set(G_OBJECT(dap), "audio-regulator", audio_reg, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    audio_regulator_t audio_reg = {0};
+    uint8_t val = *static_cast<uint8_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    audio_reg.regulator_timbre_preservation = static_cast<int32_t>(val);
+    audio_reg.is_valid_regulator_timbre_preservation = 1;
+    g_object_set(G_OBJECT(dap_), "audio-regulator", &audio_reg, NULL);
+
+    //checking the value set
+    audio_regulator_t *reg = NULL;
+    g_object_get(G_OBJECT(dap_), "audio-regulator", &reg, NULL);
+    if (!reg)
+        ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
+    else
+        ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, reg->regulator_timbre_preservation);
+}
+
+void MediaPlayerPrivate::HeightFilterEn(void *value) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    int32_t val = *static_cast<int32_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
+    int32_t height_filter_mode;
+    ADK_LOG_INFO("%s, " LOGTAG " %s dap_props.static_params.speakers is : %d, AR_SPEAKER_HEIGHTS_MASK is : %d, dap_props.static_params.virt_mode is : %d", app_name_.c_str(), __func__, dap_props.static_params.speakers, AR_SPEAKER_HEIGHTS_MASK, dap_props.static_params.virt_mode);
+
+    if (val) {
+        if (dap_props.static_params.speakers & AR_SPEAKER_HEIGHTS_MASK)
+            height_filter_mode = QAP_DAP_CPDP_HEIGHT_FILTER_UP_FIRING;
+        else if (dap_props.static_params.virt_mode)
+            height_filter_mode = QAP_DAP_CPDP_HEIGHT_FILTER_FRONT_FIRING;
+    } else {
+        height_filter_mode = QAP_DAP_CPDP_HEIGHT_FILTER_DISABLED;
+    }
+    g_object_set(G_OBJECT(dap_), "height-filter", height_filter_mode, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s height-filter of dap is set to : %d", app_name_.c_str(),
+        __func__, height_filter_mode);
+}
+
+void MediaPlayerPrivate::VolumeModelerCalibrationVmCal(void *value) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    double val = *static_cast<double *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s, value provided is : %f", app_name_.c_str(), __func__, val);
+    val = val * (1 << QAP_DAP_CPDP_VOLUME_MODELER_CALIBRATION_FRAC_BITS);
+    int32_t volume_modeler_calibration = static_cast<int32_t>(val);
+    g_object_set(G_OBJECT(dap_), "volume-modeler-calibration", volume_modeler_calibration, NULL);
+    int val_get;
+    g_object_get(G_OBJECT(dap_), "volume-modeler-calibration", &val_get, NULL);
+    ADK_LOG_INFO("%s, " LOGTAG " %s, value being set : %d, value extracted after set : %d",
+        app_name_.c_str(), __func__, volume_modeler_calibration, val_get);
+}
+
+void MediaPlayerPrivate::SetDapMode(void* value) {
+    uint8_t val = *static_cast<uint8_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s, mode value is : %d", app_name_.c_str(), __func__, val);
+    int32_t mode = static_cast<int32_t>(val);
+    if (mode > DATMOS_DAP_CUSTOM_D) {
+        ADK_LOG_ERROR("%s, " LOGTAG " %s, incorrect mode setting", app_name_.c_str(), __func__);
+    } else if (mode > DATMOS_DAP_OFF && !dap_props.static_params.xml_file_success) {
+        ADK_LOG_ERROR("%s, " LOGTAG " %s, This mode requires xml file", app_name_.c_str(), __func__);
+    } else {
+        GstElement *dap = IsPPElementPresent(adk::mediaplayerlib::kDap);
+        if(!dap) {
+            ADK_LOG_ERROR("%s, " LOGTAG " %s, dap is not present", app_name_.c_str(), __func__);
+            return;
+        }
+        dap_props.dynamic_params.mode = mode;
+        g_object_set(G_OBJECT(dap), "dap-profile", mode, NULL);
+
+        if(!dap_props.static_params.xml_file_success) {
+            volume_leveler_t volume = {0};
+            int volume_modeler_calibration ;
+            intelligent_equalizer_t ieq = {0};
+            dialog_enhancer_t de_var = {0};
+            media_intelligence_t mi = {0};
+            audio_regulator_t reg = {0};
+
+            switch (mode) {
+                case DATMOS_DAP_MOVIE:
+                    ADK_LOG_INFO("%s, " LOGTAG " %s, DAP params set to MOVIE mode", app_name_.c_str(), __func__);
+                    dap_props.dynamic_params.surround_boost = 48;
+                    dap_props.dynamic_params.volume_leveler_en = 1;
+                    volume.volume_leveler_enable = 1;
+                    volume.is_valid_vol_lev_en = 1;
+                    dap_props.dynamic_params.volume_leveler_amount = 3;
+                    volume.volume_leveler_amount = 3;
+                    volume.is_valid_vol_lev_amt = 1;
+                    dap_props.dynamic_params.b_volume_modeler = 1;
+                    dap_props.dynamic_params.vmcal = 0.0;
+                    dap_props.dynamic_params.intelligent_equalizer_en = 0;
+                    dap_props.dynamic_params.intelligent_equalizer_amount = 0;
+                    ieq.ieq_en = 0;
+                    ieq.is_valid_ieq_en = 1;
+                    dap_props.dynamic_params.b_dialog_enhancer = 1;
+                    dap_props.dynamic_params.dialog_enhancer_amount = 3;
+                    dap_props.dynamic_params.dialog_enhancer_ducking = 0;
+                    de_var.dialog_enhancer_enable = 1;
+                    de_var.is_valid_de_en = 1;
+                    de_var.dialog_enhance_amt = 3;
+                    de_var.is_valid_de_amt = 1;
+                    de_var.dialog_enhance_ducking_amt = 0;
+                    de_var.is_valid_de_ducking = 1;
+                    dap_props.dynamic_params.vol_max_boost = QAP_DAP_CPDP_VOLMAX_BOOST_MIN;
+                break;
+
+                case DATMOS_DAP_MUSIC:
+                    ADK_LOG_INFO("%s, " LOGTAG " %s, DAP params set to MUSIC mode", app_name_.c_str(), __func__);
+                    dap_props.dynamic_params.surround_boost = 0;
+                    dap_props.dynamic_params.volume_leveler_en = 1;
+                    volume.volume_leveler_enable = 1;
+                    volume.is_valid_vol_lev_en = 1;
+                    dap_props.dynamic_params.volume_leveler_amount = 0;
+                    volume.volume_leveler_amount = 0;
+                    volume.is_valid_vol_lev_amt = 1;
+                    dap_props.dynamic_params.b_volume_modeler = 1;
+                    dap_props.dynamic_params.vmcal = 0.0;
+                    dap_props.dynamic_params.intelligent_equalizer_en = 1;
+                    dap_props.dynamic_params.intelligent_equalizer_amount = 6;
+                    ieq.ieq_en = 1;
+                    ieq.is_valid_ieq_en = 1;
+                    ieq.ieq_set = 6;
+                    ieq.is_valid_ieq_set = 1;
+                    dap_props.dynamic_params.b_dialog_enhancer = 0;
+                    dap_props.dynamic_params.dialog_enhancer_amount = 0;
+                    dap_props.dynamic_params.dialog_enhancer_ducking = 0;
+                    de_var.dialog_enhancer_enable = 0;
+                    de_var.is_valid_de_en = 1;
+                    de_var.dialog_enhance_amt = 0;
+                    de_var.is_valid_de_amt = 1;
+                    de_var.dialog_enhance_ducking_amt = 0;
+                    de_var.is_valid_de_ducking = 1;
+                    dap_props.dynamic_params.vol_max_boost = QAP_DAP_CPDP_VOLMAX_BOOST_MIN;
+                break;
+
+                case DATMOS_DAP_NIGHT:
+                    ADK_LOG_INFO("%s, " LOGTAG " %s, DAP params set to NIGHT mode", app_name_.c_str(), __func__);
+                    dap_props.dynamic_params.surround_boost = 0;
+                    dap_props.dynamic_params.volume_leveler_en = 1;
+                    volume.volume_leveler_enable = 1;
+                    volume.is_valid_vol_lev_en = 1;
+                    dap_props.dynamic_params.volume_leveler_amount = 7;
+                    volume.volume_leveler_amount = 7;
+                    volume.is_valid_vol_lev_amt = 1;
+                    dap_props.dynamic_params.b_volume_modeler = 1;
+                    dap_props.dynamic_params.vmcal = 0.0;
+                    dap_props.dynamic_params.intelligent_equalizer_en = 0;
+                    dap_props.dynamic_params.intelligent_equalizer_amount = 0;
+                    ieq.ieq_en = 0;
+                    ieq.is_valid_ieq_en = 1;
+                    dap_props.dynamic_params.b_dialog_enhancer = 1;
+                    dap_props.dynamic_params.dialog_enhancer_amount = 7;
+                    dap_props.dynamic_params.dialog_enhancer_ducking = 0;
+                    de_var.dialog_enhancer_enable = 1;
+                    de_var.is_valid_de_en = 1;
+                    de_var.dialog_enhance_amt = 7;
+                    de_var.is_valid_de_amt = 1;
+                    de_var.dialog_enhance_ducking_amt = 0;
+                    de_var.is_valid_de_ducking = 1;
+                    dap_props.dynamic_params.vol_max_boost = QAP_DAP_CPDP_VOLMAX_BOOST_MIN;
+                break;
+
+                case DATMOS_DAP_OFF:
+                    ADK_LOG_INFO("%s, " LOGTAG " %s, DAP params set to OFF mode", app_name_.c_str(), __func__);
+                default:
+                    dap_props.dynamic_params.surround_boost = 0;
+                    dap_props.dynamic_params.volume_leveler_en = 0;
+                    volume.volume_leveler_enable = 0;
+                    volume.is_valid_vol_lev_en = 1;
+                    dap_props.dynamic_params.volume_leveler_amount = 0;
+                    volume.volume_leveler_amount = 0;
+                    volume.is_valid_vol_lev_amt = 1;
+                    dap_props.dynamic_params.b_volume_modeler = 0;
+                    dap_props.dynamic_params.vmcal = 0.0;
+                    dap_props.dynamic_params.intelligent_equalizer_en = 0;
+                    dap_props.dynamic_params.intelligent_equalizer_amount = 0;
+                    ieq.ieq_en = 0;
+                    ieq.is_valid_ieq_en = 1;
+                    dap_props.dynamic_params.b_dialog_enhancer = 0;
+                    dap_props.dynamic_params.dialog_enhancer_amount = 0;
+                    dap_props.dynamic_params.dialog_enhancer_ducking = 0;
+                    de_var.dialog_enhancer_enable = 0;
+                    de_var.is_valid_de_en = 1;
+                    de_var.dialog_enhance_amt = 0;
+                    de_var.is_valid_de_amt = 1;
+                    de_var.dialog_enhance_ducking_amt = 0;
+                    de_var.is_valid_de_ducking = 1;
+                    dap_props.dynamic_params.vol_max_boost = QAP_DAP_CPDP_VOLMAX_BOOST_DEFAULT;
+                break;
+            }
+
+            g_object_set(G_OBJECT(dap), "surround-boost", dap_props.dynamic_params.surround_boost, NULL );
+            g_object_set(G_OBJECT(dap), "volume-modeler-enable", dap_props.dynamic_params.b_volume_modeler, NULL );
+            volume_modeler_calibration = (int) (dap_props.dynamic_params.vmcal
+                                                         * (1 << QAP_DAP_CPDP_VOLUME_MODELER_CALIBRATION_FRAC_BITS));
+            g_object_set(G_OBJECT(dap), "volume-modeler-calibration", volume_modeler_calibration, NULL);
+            g_object_set(G_OBJECT(dap), "intelligent-equilizer", &ieq, NULL );
+            g_object_set(G_OBJECT(dap), "dialog-enhancer", &de_var, NULL );
+            g_object_set(G_OBJECT(dap), "volume-boost", dap_props.dynamic_params.vol_max_boost, NULL );
+
+            /* The following properties have the same values for all modes, but are reset every time a mode is changed*/
+            dap_props.dynamic_params.volume_leveler_in_target = QAP_DAP_LEVELER_IN_TARGET_DOLBY;
+            volume.volume_leveler_in_target = QAP_DAP_LEVELER_IN_TARGET_DOLBY;
+            volume.is_valid_vol_lev_in_target = 1;
+            volume.volume_leveler_out_target =
+                        dap_props.dynamic_params.b_vlamp ? QAP_DAP_CPDP_VOLUME_LEVELER_OUT_TARGET_DEFAULT:
+                                                    QAP_DAP_LEVELER_OUT_TARGET_DOLBY_NO_AMP;
+            dap_props.dynamic_params.volume_leveler_out_target = volume.volume_leveler_out_target;
+            volume.is_valid_vol_lev_out_target = 1;
+            g_object_set(G_OBJECT(dap), "volume-leveler", &volume, NULL );
+
+            dap_props.dynamic_params.b_surroundmode = true;
+            g_object_set(G_OBJECT(dap), "surround-decoder-enable", dap_props.dynamic_params.b_surroundmode, NULL );
+            dap_props.dynamic_params.b_surroundcenterspread = false;
+            g_object_set(G_OBJECT(dap), "surround-decoder-center-spreading-enable", dap_props.dynamic_params.b_surroundcenterspread, NULL );
+
+            dap_props.dynamic_params.pregain = QAP_DAP_CPDP_PREGAIN_DEFAULT;
+            g_object_set(G_OBJECT(dap), "pregain", dap_props.dynamic_params.pregain, NULL );
+            dap_props.dynamic_params.post_gain = QAP_DAP_CPDP_POSTGAIN_DEFAULT;
+            g_object_set(G_OBJECT(dap), "post-gain", dap_props.dynamic_params.post_gain, NULL );
+            dap_props.dynamic_params.system_gain = QAP_DAP_CPDP_SYSTEM_GAIN_DEFAULT;
+            g_object_set(G_OBJECT(dap), "system-gain", dap_props.dynamic_params.system_gain, NULL );
+
+            dap_props.dynamic_params.volume_cal_boost = QAP_DAP_CPDP_CALIBRATION_BOOST_DEFAULT;
+            g_object_set(G_OBJECT(dap), "calibration-boost", dap_props.dynamic_params.volume_cal_boost, NULL );
+
+            mi.mi_surround_boost_en = 1;
+            mi.is_valid_mi_surround_boost = 1;
+            g_object_set(G_OBJECT(dap), "media-intelligence", &mi, NULL );
+
+            dap_props.dynamic_params.audio_regulator_en = 0;
+            dap_props.dynamic_params.audio_regulator_relaxation_amount = QAP_DAP_CPDP_REGULATOR_RELAXATION_AMOUNT_DEFAULT;
+            dap_props.dynamic_params.audio_regulator_speaker_dist_en = 0;
+            dap_props.dynamic_params.audio_regulator_timbre_preservation = QAP_DAP_CPDP_REGULATOR_TP_AMOUNT_DEFAULT;
+            reg.regulator_relaxation_amount = QAP_DAP_CPDP_REGULATOR_RELAXATION_AMOUNT_DEFAULT;
+            reg.is_valid_regulator_relaxation_amount = 1;
+            reg.regulator_timbre_preservation = QAP_DAP_CPDP_REGULATOR_TP_AMOUNT_DEFAULT;
+            reg.is_valid_regulator_timbre_preservation = 1;
+            g_object_set(G_OBJECT(dap), "audio-regulator", &reg, NULL );
+        }
+    }
+    return;
+}
+
+void MediaPlayerPrivate::DapStaticPropUpdate(std::string key, void *value) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s, property name is - %s", app_name_.c_str(),
+        __func__, key.c_str());
+    bool updated = true;
+
+    if (key == "BassCutoffFreq") {
+        dap_props.static_params.bass_cutoff = *(static_cast<int32_t *>(value));
+        ADK_LOG_INFO("%s, " LOGTAG " %s, value is - %d", app_name_.c_str(),
+            __func__, dap_props.static_params.bass_cutoff);
+    } else if (key == "BassExtractionEnable") {
+        dap_props.static_params.b_bass_extraction_enable = *(static_cast<int32_t *>(value));
+        ADK_LOG_INFO("%s, " LOGTAG " %s, value is - %d", app_name_.c_str(),
+            __func__, dap_props.static_params.b_bass_extraction_enable);
+    } else if (key == "BassLfeGain") {
+        dap_props.static_params.bass_lfe_gain = *(static_cast<int32_t *>(value));
+        ADK_LOG_INFO("%s, " LOGTAG " %s, value is - %d", app_name_.c_str(),
+            __func__, dap_props.static_params.bass_lfe_gain);
+    } else if (key == "FrontSpeakerAngle") {
+        dap_props.static_params.front_angle = *(static_cast<uint8_t *>(value));
+        ADK_LOG_INFO("%s, " LOGTAG " %s, value is - %d", app_name_.c_str(),
+            __func__, dap_props.static_params.front_angle);
+    } else if (key == "HeightSpeakerAngle") {
+        dap_props.static_params.height_angle = *(static_cast<uint8_t *>(value));
+        ADK_LOG_INFO("%s, " LOGTAG " %s, value is - %d", app_name_.c_str(),
+            __func__, dap_props.static_params.height_angle);
+    } else if (key == "RearHeightSpeakerAngle") {
+        dap_props.static_params.rear_height_angle = *(static_cast<uint8_t *>(value));
+        ADK_LOG_INFO("%s, " LOGTAG " %s, value is - %d", app_name_.c_str(),
+            __func__, dap_props.static_params.rear_height_angle);
+    } else if (key == "RearSurroundSpeaker") {
+        dap_props.static_params.rear_surr_angle = *(static_cast<uint8_t *>(value));
+        ADK_LOG_INFO("%s, " LOGTAG " %s, value is - %d", app_name_.c_str(),
+            __func__, dap_props.static_params.rear_surr_angle);
+    } else if (key == "SpeakerPresenceMask") {
+        dap_props.static_params.updated_speakers = *(static_cast<uint64_t *>(value));
+        dap_props.static_params.is_speakers_updated = true;
+        ADK_LOG_INFO("%s, " LOGTAG " %s, value is - %d", app_name_.c_str(),
+            __func__, dap_props.static_params.updated_speakers);
+    } else if (key == "SurroundSpeakerAngle") {
+        dap_props.static_params.surr_angle = *(static_cast<uint8_t *>(value));
+        ADK_LOG_INFO("%s, " LOGTAG " %s, value is - %d", app_name_.c_str(),
+            __func__, dap_props.static_params.surr_angle);
+    } else if (key == "VirtualizationMode") {
+        dap_props.static_params.virt_mode = *(static_cast<uint8_t *>(value));
+        ADK_LOG_INFO("%s, " LOGTAG " %s, value is - %d", app_name_.c_str(),
+            __func__, dap_props.static_params.virt_mode);
+    } else if (key == "XmlFile") {
+        dap_props.static_params.xml_file_name = static_cast<char *>(value);
+        //strlcpy(dap_props.static_params.xml_file_name, value, MAX_XML_FILE_NAME_LENGTH);
+        dap_props.static_params.xml_file_set = true;
+        ADK_LOG_INFO("%s, " LOGTAG " %s, value is - %s", app_name_.c_str(),
+            __func__, dap_props.static_params.xml_file_name);
+    } else {
+        ADK_LOG_INFO("%s, " LOGTAG " %s, property not being handled", app_name_.c_str(),
+            __func__, key.c_str());
+        updated = false;
+    }
+
+    if (updated) {
+        dap_props.static_params.is_static_params_updated = true;
+    }
+}
+
+void MediaPlayerPrivate::SoundxInMode(void *value) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s, Input mode is set based on caps negotiation when pipeline"
+        " is formed", app_name_.c_str(), __func__);
+}
+
+void MediaPlayerPrivate::SoundxOutMode(void *value) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s, Output mode is set during Init time when pipeline is formed",
+        app_name_.c_str(), __func__);
+}
+
+void MediaPlayerPrivate::McdMbhlIoMode(void *value) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s, MCD-IO-mode depends on SoundX output mode"
+        "SoundX src caps sets the mcd-io-mode", app_name_.c_str(), __func__);
 }
 
 uint64_t MediaPlayerPrivate::GetGSTPipelineDelay() {

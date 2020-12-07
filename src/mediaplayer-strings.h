@@ -102,6 +102,8 @@ const char kDbusPropIface[] = "org.freedesktop.DBus.Properties";
 const char kAMEffectsControllerObjPath[] = "/com/qualcomm/qti/adk/audiomanager/effects";
 const char kAMEffectsControllerIface[] = "com.qualcomm.qti.adk.audiomanager.effects";
 const char kAMMelodIface[] = "com.qualcomm.qti.adk.audiomanager.melod";
+//TODO : Need to add the interface of oar once available
+const char kAMOarIface[] = "";
 
 #ifdef PP_CONFIG_ENABLED
 const char kAMPPConfigurationObjPath[] = "/com/qualcomm/qti/adk/audiomanager/ppconfiguration";
@@ -112,6 +114,8 @@ const char kDapUuid[] = "109ddea4d91c4969a2346fbe2ad0ef3a";
 const char kSoundxUuid[] = "ba53503374c641d0b2b02545f17a3a3c";
 const char kMcdynamicsUuid[] = "a380398a4f4e448d8a412b8f204a5605";
 const char kMelodUuid[] = "3bb071bf73994f2ebc5e4037ee75a5ff";
+//TODO : Need to add the uuid of oar once available
+const char kOarUuid[] = "";
 
 }  // namespace mediaplayerlib
 }  // namespace adk
