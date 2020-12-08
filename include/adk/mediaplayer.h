@@ -61,6 +61,12 @@
 
 namespace adk {
 
+/** \cond */
+class MediaPlayerPrivate;
+/** \endccond */
+
+#if 1
+
 /* structure representing information about each PP plugin */
 struct PPPlugins {
     std::string plugin_name;
@@ -80,9 +86,7 @@ struct CodecBasedPPTopology {
     std::vector<CodecPlugin> CodecPluginVector;
 };
 
-/** \cond */
-class MediaPlayerPrivate;
-/** \endccond */
+#endif
 
 class MediaPlayer {
  public:
@@ -419,6 +423,11 @@ class MediaPlayer {
      * sink latency changes
      */
     void SetOnPipelineDelayChangeCb(std::function<void(uint64_t)> onPipelineDelayChangeCb);
+
+    /** Application should call this api to configure src delay. For example HDMI Player
+     *has to call this fuction with total delay of dsp hdmi packet capture to it reaches  gstreamer
+    */
+    void SetSrcDelay(uint64_t delay);
 
  private:
     MediaPlayer();

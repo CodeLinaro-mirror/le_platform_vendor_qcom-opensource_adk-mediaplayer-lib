@@ -33,7 +33,6 @@
 #include <glib-unix.h>
 #include <gst/app/gstappsrc.h>
 #include <gst/audio/audio-channels.h>
-#include <gst/gst.h>
 #include <stdint.h>
 
 #ifdef BASEMACHINE_qcs40x
@@ -215,15 +214,15 @@ struct PPTopology {
 
 #define AROUND_PAR_EFFECT_STRENGTH_SPATIAL_RECOMMENDED 50
 
-#define QAP_DAP_CPDP_HEIGHT_FILTER_DISABLED      (0)
-#define QAP_DAP_CPDP_HEIGHT_FILTER_FRONT_FIRING  (1)
-#define QAP_DAP_CPDP_HEIGHT_FILTER_UP_FIRING     (2)
-#define QAP_DAP_CPDP_REGULATOR_RELAXATION_AMOUNT_DEFAULT   (96)
-#define QAP_DAP_CPDP_REGULATOR_TP_AMOUNT_DEFAULT   (16)
-#define QAP_DAP_CPDP_PREGAIN_DEFAULT   (0)
-#define QAP_DAP_CPDP_PREGAIN_DEFAULT   (0)
-#define QAP_DAP_CPDP_SYSTEM_GAIN_DEFAULT   (0)
-#define QAP_DAP_CPDP_POSTGAIN_DEFAULT   (0)
+#define QAP_DAP_CPDP_HEIGHT_FILTER_DISABLED (0)
+#define QAP_DAP_CPDP_HEIGHT_FILTER_FRONT_FIRING (1)
+#define QAP_DAP_CPDP_HEIGHT_FILTER_UP_FIRING (2)
+#define QAP_DAP_CPDP_REGULATOR_RELAXATION_AMOUNT_DEFAULT (96)
+#define QAP_DAP_CPDP_REGULATOR_TP_AMOUNT_DEFAULT (16)
+#define QAP_DAP_CPDP_PREGAIN_DEFAULT (0)
+#define QAP_DAP_CPDP_PREGAIN_DEFAULT (0)
+#define QAP_DAP_CPDP_SYSTEM_GAIN_DEFAULT (0)
+#define QAP_DAP_CPDP_POSTGAIN_DEFAULT (0)
 #define QAP_DAP_CPDP_CALIBRATION_BOOST_DEFAULT (0)
 #define QAP_DAP_CPDP_VOLUME_MODELER_CALIBRATION_FRAC_BITS (4u)
 #define QAP_DAP_CPDP_VOLMAX_BOOST_MIN (0)
@@ -241,18 +240,17 @@ struct PPTopology {
  * These specify the index of each allowed set of speakers in the bitmask.
  * @{
  */
-#define AR_SPEAKER_LFH_RFH_INDEX   (8)  /**< Lfh/Rfh   (2 speakers) */
-#define AR_SPEAKER_LTF_RTF_INDEX   (9)  /**< Ltf/Rtf   (2 speakers) */
-#define AR_SPEAKER_LTM_RTM_INDEX   (10) /**< Ltm/Rtm   (2 speakers) */
-#define AR_SPEAKER_LTR_RTR_INDEX   (11) /**< Ltr/Rtr   (2 speakers) */
-#define AR_SPEAKER_LRH_RRH_INDEX   (12) /**< Lrh/Rrh   (2 speakers) */
+#define AR_SPEAKER_LFH_RFH_INDEX (8)  /**< Lfh/Rfh   (2 speakers) */
+#define AR_SPEAKER_LTF_RTF_INDEX (9)  /**< Ltf/Rtf   (2 speakers) */
+#define AR_SPEAKER_LTM_RTM_INDEX (10) /**< Ltm/Rtm   (2 speakers) */
+#define AR_SPEAKER_LTR_RTR_INDEX (11) /**< Ltr/Rtr   (2 speakers) */
+#define AR_SPEAKER_LRH_RRH_INDEX (12) /**< Lrh/Rrh   (2 speakers) */
 
-#define AR_SPEAKER_SH_INDEX        (19) /**< Sh        (1 speaker)  */
+#define AR_SPEAKER_SH_INDEX (19) /**< Sh        (1 speaker)  */
 /** @} */
 
-
 /** @brief Creates a speaker mask for the given speaker (pair) index */
-#define AR_SPEAKER_MASK(X)             ((unsigned long)1 << AR_SPEAKER_##X##_INDEX)
+#define AR_SPEAKER_MASK(X) ((unsigned long)1 << AR_SPEAKER_##X##_INDEX)
 
 /**
  * @anchor speaker_masks
@@ -264,25 +262,24 @@ struct PPTopology {
  * @{
  */
 
-#define AR_SPEAKER_LFH_RFH_MASK   AR_SPEAKER_MASK(LFH_RFH)   /**< Lfh/Rfh   (2 speakers) */
-#define AR_SPEAKER_LTF_RTF_MASK   AR_SPEAKER_MASK(LTF_RTF)   /**< Ltf/Rtf   (2 speakers) */
-#define AR_SPEAKER_LTM_RTM_MASK   AR_SPEAKER_MASK(LTM_RTM)   /**< Ltm/Rtm   (2 speakers) */
-#define AR_SPEAKER_LTR_RTR_MASK   AR_SPEAKER_MASK(LTR_RTR)   /**< Ltr/Rtr   (2 speakers) */
-#define AR_SPEAKER_LRH_RRH_MASK   AR_SPEAKER_MASK(LRH_RRH)   /**< Lrh/Rrh   (2 speakers) */
+#define AR_SPEAKER_LFH_RFH_MASK AR_SPEAKER_MASK(LFH_RFH) /**< Lfh/Rfh   (2 speakers) */
+#define AR_SPEAKER_LTF_RTF_MASK AR_SPEAKER_MASK(LTF_RTF) /**< Ltf/Rtf   (2 speakers) */
+#define AR_SPEAKER_LTM_RTM_MASK AR_SPEAKER_MASK(LTM_RTM) /**< Ltm/Rtm   (2 speakers) */
+#define AR_SPEAKER_LTR_RTR_MASK AR_SPEAKER_MASK(LTR_RTR) /**< Ltr/Rtr   (2 speakers) */
+#define AR_SPEAKER_LRH_RRH_MASK AR_SPEAKER_MASK(LRH_RRH) /**< Lrh/Rrh   (2 speakers) */
 
-#define AR_SPEAKER_SH_MASK        AR_SPEAKER_MASK(SH)        /**< SH        (1 speaker)  */
+#define AR_SPEAKER_SH_MASK AR_SPEAKER_MASK(SH) /**< SH        (1 speaker)  */
 
 /** @} */
 
 /** @brief Combined mask for all height speakers. */
-#define AR_SPEAKER_HEIGHTS_MASK                 \
-  ( AR_SPEAKER_LFH_RFH_MASK                     \
-    | AR_SPEAKER_LTF_RTF_MASK                   \
-    | AR_SPEAKER_LTM_RTM_MASK                   \
-    | AR_SPEAKER_LTR_RTR_MASK                   \
-    | AR_SPEAKER_LRH_RRH_MASK                   \
-    | AR_SPEAKER_SH_MASK                        \
-    )
+#define AR_SPEAKER_HEIGHTS_MASK   \
+    (AR_SPEAKER_LFH_RFH_MASK      \
+        | AR_SPEAKER_LTF_RTF_MASK \
+        | AR_SPEAKER_LTM_RTM_MASK \
+        | AR_SPEAKER_LTR_RTR_MASK \
+        | AR_SPEAKER_LRH_RRH_MASK \
+        | AR_SPEAKER_SH_MASK)
 
 namespace adk {
 
@@ -527,15 +524,15 @@ class MediaPlayerPrivate {
     };
 
     struct DelayFields {
-        uint64_t src_delay = 10;
-        uint64_t gst_pipeline_delay = src_delay;
+        uint64_t src_delay = 10000;
+        uint64_t gst_pipeline_delay = 0;
         uint64_t pp_bin_delay = 0;
         uint64_t decode_bin_delay = 0;
-        uint64_t sink_delay = 10;
+        uint64_t sink_delay = 10000;
         uint64_t pa_delay = 0;
         // TODO: Add different defaults for different types of elements
-        const uint64_t kDecDelayDefault = 20;
-        const uint64_t kPluginDelayDefault = 5;
+        const uint64_t kDecDelayDefault = 90000;
+        const uint64_t kPluginDelayDefault = 90000;
     };
 
     // map {DbusPropName: Property_type(Basic or Structure), ElementPropertyName, ElementPropertyType, FunctionPointer(in case of struct prop)}
@@ -558,6 +555,7 @@ class MediaPlayerPrivate {
     GstElement *pulsedirectsrc_ = NULL;
     GstElement *pulsedirectsink_ = NULL;
     GstElement *pulsesrc_ = NULL;
+    GstElement *ttpoffsetadder_ = NULL;
 
     // Dummy ppbin
     GstElement *postprocbin_ = NULL;
@@ -769,6 +767,7 @@ class MediaPlayerPrivate {
     char *StreamTypeToString(gst_stream_type_t stream_type, gst_codec_type_t codec_type);
     guint64 GetChannelMaskFromChannelMap(guint8 channels, std::vector<std::string> channel_map);
     gint GetChannelPositionFromString(gchar *str);
+    uint64_t ReadTotalDelayFromAm(uint64_t mpldelay);
 
  public:
     MediaPlayerPrivate();
@@ -935,13 +934,17 @@ class MediaPlayerPrivate {
     void UpdatePPElementStatus(std::string elem_name, bool status) {
         g_print("PP Element update: %s %d\n", elem_name.c_str(), (status ? 1 : 0));
     }
+
     GstElement *IsPPElementPresent(std::string name);
     void InitPPsWithSystemValue();
 
+    void SetSrcDelay(uint64_t delay) {
+        delay_fields.src_delay = delay;
+    }
 
     template <typename T>
     void UpdateGstElemPropertyInt(std::string elem_name, std::string dbus_prop_name, T value) {
-        ADK_LOG_INFO("%s, " LOGTAG " %s, %s, dbus property name : %s\n",app_name_.c_str(), __func__,
+        ADK_LOG_INFO("%s, " LOGTAG " %s, %s, dbus property name : %s\n", app_name_.c_str(), __func__,
             elem_name.c_str(), dbus_prop_name.c_str());
         //GstElement *elem = gst_bin_get_by_name(GST_BIN(pipeline_), elem_name.c_str());
         GstElement *elem = IsPPElementPresent(elem_name);
@@ -952,7 +955,7 @@ class MediaPlayerPrivate {
         }
 
         PPTable pp_table = GetPPPropMatchTable(elem_name);
-        if (pp_table.empty()){
+        if (pp_table.empty()) {
             ADK_LOG_INFO("%s, " LOGTAG " %s, PPTable is empty, returning\n",
                 app_name_.c_str(), __func__);
             return;
@@ -1067,7 +1070,7 @@ class MediaPlayerPrivate {
     void RegulatorTimbrePreservation(void *value);
     void HeightFilterEn(void *value);
     void VolumeModelerCalibrationVmCal(void *value);
-    void SetDapMode(void* value);
+    void SetDapMode(void *value);
     void DapStaticPropUpdate(std::string key, void *value_p);
     void SoundxInMode(void *value);
     void SoundxOutMode(void *value);

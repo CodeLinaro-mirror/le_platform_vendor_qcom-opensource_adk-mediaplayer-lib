@@ -2259,6 +2259,37 @@ double MediaPlayerPrivate::GetVolume() {
     return volume_;
 }
 
+uint64_t MediaPlayerPrivate::ReadTotalDelayFromAm(uint64_t mpldelay) {
+    sd_bus_message *m = NULL;
+    int r;
+    uint64_t totaldelay;
+    do {
+        std::lock_guard<std::mutex> bus_lock(dbus_mutex_);
+        if (d_bus) {
+            r = sd_bus_call_method(d_bus, adk::mediaplayerlib::kAMServiceName,
+            adk::mediaplayerlib::kAMDeviceControllerObjPath, adk::mediaplayerlib::kAMDeviceControllerIface,
+            "ComputeTTPOffset", NULL, &m, "t", mpldelay);
+            if (r < 0) {
+               totaldelay = mpldelay;
+               break;
+            }
+
+            r = sd_bus_message_read(m, "t", &totaldelay);
+            if (r < 0) {
+               totaldelay = mpldelay;
+               break;
+            }
+        }
+        else {
+            totaldelay = mpldelay;
+        }
+   } while(0);
+
+   //sd_bus_message_unref(m);
+   return totaldelay;
+
+}
+
 bool MediaPlayerPrivate::SetVolume(double value) {
     /** Checks if value is within boundaries i.e. (0-1). */
     value = (value < 0.0) ? 0.0 : (value > 1.0) ? 1.0 : value;
