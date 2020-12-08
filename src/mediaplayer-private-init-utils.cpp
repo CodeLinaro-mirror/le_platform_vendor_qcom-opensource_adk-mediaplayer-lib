@@ -189,8 +189,7 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"MbhlHighCompThresh", std::make_tuple(GstElemPropType::kDirect, "mcd-mbhl-highcompthresh", Types::kDouble, nullptr)},
         {"MbhlCompMakeUpGain", std::make_tuple(GstElemPropType::kDirect, "mcd-mbhl-compmakeupgain", Types::kDouble, nullptr)},
         {"SoundXAppFrtMcdynLowCross", std::make_tuple(GstElemPropType::kDirect, "soundx-app-frt-mcdyn-lowcross", Types::kDouble, nullptr)},
-        {"SoundXAppFrtMcdynMidCross", std::make_tuple(GstElemPropType::kDirect, "soundx-app-frt-mcdyn-midcross", Types::kDouble, nullptr)}
-    };
+        {"SoundXAppFrtMcdynMidCross", std::make_tuple(GstElemPropType::kDirect, "soundx-app-frt-mcdyn-midcross", Types::kDouble, nullptr)}};
 #ifdef BASEMACHINE_qcs40x
     PPTable melod_prop_match = {
         {"BassManagementEnable", std::make_tuple(GstElemPropType::kPointer, "enable", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "enable", _1))},
@@ -213,7 +212,7 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"AroundProMode", std::make_tuple(GstElemPropType::kPointer, "mode", Types::kVoidptr, std::bind(&MediaPlayerPrivate::AroundHelper, this, "mode", _1))}
 
     };
-        PPTable oar_prop_match = {
+    PPTable oar_prop_match = {
         {"MaxBlockSize", std::make_tuple(GstElemPropType::kDirect, "max-block-size", Types::kUint32, nullptr)},
         {"ProcessingBlockSize", std::make_tuple(GstElemPropType::kDirect, "processing-block-size", Types::kUint32, nullptr)},
         {"SpeakerBitfield", std::make_tuple(GstElemPropType::kDirect, "speaker-bitfield", Types::kUint32, nullptr)},
@@ -229,8 +228,7 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"OamdEncodeEnable", std::make_tuple(GstElemPropType::kDirect, "oamd-encode-enable", Types::kBool, nullptr)},
         {"Upmixenable", std::make_tuple(GstElemPropType::kDirect, "upmixenable", Types::kBool, nullptr)},
         {"HeightLrOnWallEnable", std::make_tuple(GstElemPropType::kDirect, "height-lr-on-wall-enable", Types::kBool, nullptr)},
-        {"EnableLatencySync", std::make_tuple(GstElemPropType::kDirect, "enable-latency-sync", Types::kBool, nullptr)}
-    };
+        {"EnableLatencySync", std::make_tuple(GstElemPropType::kDirect, "enable-latency-sync", Types::kBool, nullptr)}};
 #endif
     pp_prop_match = {
 #ifdef BASEMACHINE_qcs40x
@@ -239,35 +237,28 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {std::string(adk::mediaplayerlib::kDap), dap_prop_match},
         {std::string(adk::mediaplayerlib::kSoundx), soundx_prop_match},
         {std::string(adk::mediaplayerlib::kMcdyn), mcdyn_prop_match},
-        {std::string(adk::mediaplayerlib::kOar), oar_prop_match}
-    };
+        {std::string(adk::mediaplayerlib::kOar), oar_prop_match}};
 }
 
 void MediaPlayerPrivate::InitDelayTables() {
     DecoderDelayTable ddp_delay_table = {
-        {{48000, 8, ""}, 20}
-    };
+        {{48000, 8, ""}, 100000},
+        {{48000, 2, ""}, 100000}};
     DecoderDelayTable dsd_delay_table = {
-        {{48000, 8, ""}, 60}
-    };
+        {{48000, 8, ""}, 60000}};
     DecoderDelayTable mat_delay_table = {
-        {{48000, 8, ""}, 10}
-    };
+        {{48000, 8, ""}, 50000}};
     DecoderDelayTable thd_delay_table = {
-        {{126000, 12, ""}, 20}
-    };
+        {{126000, 12, ""}, 50000}};
     DecoderDelayTable dtsx_delay_table = {
-        {{48000, 8, ""}, 40}
-    };
+        {{48000, 8, ""}, 100000}};
     DecoderDelayTable aac_delay_table = {
-        {{48000, 2, ""}, 5},
-        {{44100, 2, ""}, 5},
-        {{24000, 2, ""}, 5}
-    };
+        {{48000, 2, ""}, 5000},
+        {{44100, 2, ""}, 5000},
+        {{24000, 2, ""}, 5000}};
     DecoderDelayTable mp3_delay_table = {
-        {{48000, 2, ""}, 5},
-        {{44100, 2, ""}, 5}
-    };
+        {{48000, 2, ""}, 5000},
+        {{44100, 2, ""}, 5000}};
     decode_bin_delay_map_ = {
         {std::string(adk::mediaplayerlib::kDsd), dsd_delay_table},
         {std::string(adk::mediaplayerlib::kDdp), ddp_delay_table},
@@ -275,25 +266,19 @@ void MediaPlayerPrivate::InitDelayTables() {
         {std::string(adk::mediaplayerlib::kTrueHd), thd_delay_table},
         {std::string(adk::mediaplayerlib::kDts), dtsx_delay_table},
         {std::string(adk::mediaplayerlib::kAac), aac_delay_table},
-        {std::string(adk::mediaplayerlib::kMp3), mp3_delay_table}
-    };
+        {std::string(adk::mediaplayerlib::kMp3), mp3_delay_table}};
 #ifdef BASEMACHINE_qcs40x
     PPDelayTable melod_delay_table = {
-        {{48000, 8}, 6}
-    };
+        {{48000, 8}, 6}};
 #endif
     PPDelayTable dap_delay_table = {
-        {{48000, 8}, 6}
-    };
+        {{48000, 8}, 6}};
     PPDelayTable soundx_delay_table = {
-        {{48000, 8}, 6}
-    };
+        {{48000, 8}, 6}};
     PPDelayTable mcdynamics_delay_table = {
-        {{48000, 8}, 6}
-    };
+        {{48000, 8}, 6}};
     PPDelayTable oar_delay_table = {
-        {{48000, 8}, 6}
-    };
+        {{48000, 8}, 6}};
     pp_bin_delay_map_ = {
 #ifdef BASEMACHINE_qcs40x
         {std::string(adk::mediaplayerlib::kMelodBin), melod_delay_table},
@@ -301,12 +286,10 @@ void MediaPlayerPrivate::InitDelayTables() {
         {std::string(adk::mediaplayerlib::kDap), dap_delay_table},
         {std::string(adk::mediaplayerlib::kOar), oar_delay_table},
         {std::string(adk::mediaplayerlib::kSoundx), soundx_delay_table},
-        {std::string(adk::mediaplayerlib::kMcdynamics), mcdynamics_delay_table}
-    };
+        {std::string(adk::mediaplayerlib::kMcdynamics), mcdynamics_delay_table}};
 }
 
-void MediaPlayerPrivate::DapPropInitialize () {
-
+void MediaPlayerPrivate::DapPropInitialize() {
     /* set default values*/
 
     dap_props.dynamic_params.b_vlamp = false;

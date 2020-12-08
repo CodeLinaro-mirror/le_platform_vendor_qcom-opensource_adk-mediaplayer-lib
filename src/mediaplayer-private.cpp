@@ -43,6 +43,7 @@
 /* WakeLock macros*/
 #define MAX_WAKE_LOCK_COMMAND_STRING 100
 #define WAKELOCK_NO_TIMEOUT 0
+#define AMDELAY_FOR_PCM 50000
 #define WAKELOCK_RELEASE_AFTER_3_SEC 3000000000
 
 GST_DEBUG_CATEGORY(mediaplayerlib_debug);
@@ -1170,7 +1171,11 @@ int MediaPlayerPrivate::CreateSourceBin(setup_info_t info) {
             is_stream_pcm_ = true;
         else if (gst_structure_has_name(s, "audio/x-dsd"))
             is_stream_dsd_ = true;
-        // else the stream type will be encoded
+        else {
+            // else the stream type will be encoded
+            is_stream_pcm_ = false;
+            is_stream_dsd_ = false;
+        }
     }
 
     ADK_LOG_INFO(LOGTAG "Current device name:%s", cur_device_name_);
@@ -1208,7 +1213,7 @@ int MediaPlayerPrivate::CreateSourceBin(setup_info_t info) {
 
         GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT,
             livesrc_parsers_.capsfilter);
-        ADK_LOG_INFO(LOGTAG, "adding capsfilter to pipeline");
+        ADK_LOG_INFO(LOGTAG, " adding capsfilter to pipeline");
         if (!gst_bin_add(GST_BIN(pipeline_), livesrc_parsers_.capsfilter)) {
             GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add capsfilter to pipeline\n");
             ADK_LOG_ERROR(LOGTAG "couldn't add capsfilter to pipeline\n");
@@ -2221,10 +2226,16 @@ int MediaPlayerPrivate::CreateVirtualxPPBin(GstElement *element) {
 
     ADK_LOG_INFO(LOGTAG " linking..melodDrc -> sink\n");
     GST_DEBUG_OBJECT(pipeline_, "linking.. melodDrc -> sink\n");
-    if (!gst_element_link(melod_drc_dev_, sink)) {
-        GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link melodDrc to sink\n");
+    // if (!gst_element_link(melod_drc_dev_, sink)) {
+    //     GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link melodDrc to sink\n");
+    //     ADK_LOG_ERROR(LOGTAG " Could not link melodDrc to sink\n");
+    //     return -1;
+    // } else {
+    //     ADK_LOG_INFO(LOGTAG "linked melodDrc to sink\n");
+    // }
+    if (!gst_element_link_many(melod_drc_dev_, ttpoffsetadder_, sink, NULL)) {
         ADK_LOG_ERROR(LOGTAG " Could not link melodDrc to sink\n");
-        return -1;
+        return GST_PAD_PROBE_DROP;
     } else {
         ADK_LOG_INFO(LOGTAG "linked melodDrc to sink\n");
     }
@@ -2325,13 +2336,20 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
 
         ADK_LOG_INFO(LOGTAG " linking..%s->sink\n", name1);
         GST_DEBUG_OBJECT(pipeline_, "linking..%s->sink", name1);
-        if (!gst_element_link(plugin_vector_.back(), sink)) {
+        if (!gst_element_link_many(plugin_vector_.back(), ttpoffsetadder_, sink, NULL)) {
             g_printerr("Could not link %s to sink\n", name1);
             ADK_LOG_ERROR(LOGTAG " Could not link %s to sink\n", name1);
-            return -1;
+            return GST_PAD_PROBE_DROP;
         } else {
             ADK_LOG_INFO(LOGTAG "linked %s to sink\n", name1);
         }
+        // if (!gst_element_link(plugin_vector_.back(), sink)) {
+        //     g_printerr("Could not link %s to sink\n", name1);
+        //     ADK_LOG_ERROR(LOGTAG " Could not link %s to sink\n", name1);
+        //     return -1;
+        // } else {
+        //     ADK_LOG_INFO(LOGTAG "linked %s to sink\n", name1);
+        // }
 
     } else if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR) {
         /* Extended dolby graph */
@@ -2407,10 +2425,17 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
 
         ADK_LOG_INFO(LOGTAG " linking..melodDrc->sink\n");
         GST_DEBUG_OBJECT(pipeline_, "linking..melodDrc->sink");
-        if (!gst_element_link(melod_drc_dev_, sink)) {
-            GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link melodDrc to sink\n");
+        // if (!gst_element_link(melod_drc_dev_, sink)) {
+        //     GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link melodDrc to sink\n");
+        //     ADK_LOG_ERROR(LOGTAG " Could not link melodDrc to sink\n");
+        //     return -1;
+        // } else {
+        //     ADK_LOG_INFO(LOGTAG "linked melodDrc to sink\n");
+        // }
+        if (!gst_element_link_many(melod_drc_dev_, ttpoffsetadder_, sink, NULL)) {
+            g_printerr("Could not link melodDrc to sink\n");
             ADK_LOG_ERROR(LOGTAG " Could not link melodDrc to sink\n");
-            return -1;
+            return GST_PAD_PROBE_DROP;
         } else {
             ADK_LOG_INFO(LOGTAG "linked melodDrc to sink\n");
         }
@@ -2469,6 +2494,12 @@ int MediaPlayerPrivate::InitElements() {
     g_object_set(G_OBJECT(pulsedirectsrc_), "encoding-format", "dsd", NULL);
     /* Set tlength property for pulsedirectsink to DSD out buffer size */
     g_object_set(G_OBJECT(pulsedirectsink_), "tlength", 32768, NULL);
+
+    ttpoffsetadder_ = gst_element_factory_make("ttpoffsetadder", "mpl-ttpoffsetadder");
+    if (!ttpoffsetadder_) {
+        ADK_LOG_ERROR(LOGTAG "Couldn't create ttpoffsetadder plugin\n");
+        return -1;
+    }
 
     if (is_ttp_enabled_) {
         sink_props_ = gst_structure_from_string("sink_props,media.role=music", NULL);
@@ -2689,6 +2720,8 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     const gchar *pp_name;
     const gchar *decoder_name;
     GstStateChangeReturn state;
+    std::vector<std::string> decode_bin_formats;
+    decode_bin_formats.push_back(std::string(adk::mediaplayerlib::kLiveSourceBin));
 
 
     if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_DATA(info))
@@ -2795,6 +2828,7 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         decoder = priv->livesrc_decoders_.ddpdec;
         priv->current_codec_ = "x-ac3";
         ADK_LOG_INFO(LOGTAG "iec61937parser got new caps - %s\n", priv->current_codec_.c_str());
+        decode_bin_formats.push_back(std::string(adk::mediaplayerlib::kDdp));
 
     } else if (strcmp(name, "audio/x-eac3") == 0) {
         ADK_LOG_INFO(LOGTAG "DDP content is detected");
@@ -2803,6 +2837,7 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         decoder = priv->livesrc_decoders_.ddpdec;
         priv->current_codec_ = "x-eac3";
         ADK_LOG_INFO(LOGTAG "iec61937parser got new caps - %s\n", priv->current_codec_.c_str());
+        decode_bin_formats.push_back(std::string(adk::mediaplayerlib::kDdp));
 
     } else if (strcmp(name, "audio/x-mat") == 0) {
         ADK_LOG_INFO(LOGTAG "MAT content is detected");
@@ -2811,6 +2846,8 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         decoder = priv->livesrc_decoders_.matdec;
         priv->current_codec_ = "x-mat";
         ADK_LOG_INFO(LOGTAG "iec61937parser got new caps - %s\n", priv->current_codec_.c_str());
+        decode_bin_formats.push_back(std::string(adk::mediaplayerlib::kMat));
+        decode_bin_formats.push_back(std::string(adk::mediaplayerlib::kTrueHd));
 
     } else if (strcmp(name, "audio/x-dts") == 0) {
         ADK_LOG_INFO(LOGTAG "DTS content is detected");
@@ -2819,6 +2856,7 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         decoder = priv->livesrc_decoders_.dtsxdec;
         priv->current_codec_ = "x-dts";
         ADK_LOG_INFO(LOGTAG "iec61937parser got new caps - %s\n", priv->current_codec_.c_str());
+        decode_bin_formats.push_back(std::string(adk::mediaplayerlib::kDts));
 
     } else if (strcmp(name, "audio/mpeg") == 0) {
         int version = 0;
@@ -2827,10 +2865,12 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
             priv->cur_codec_type_ = GST_CODEC_TYPE_MP3;
             ADK_LOG_INFO(LOGTAG "MP3 content is detected");
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "MP3 content is detected");
+            decode_bin_formats.push_back(std::string(adk::mediaplayerlib::kMp3));
         } else {
             ADK_LOG_INFO(LOGTAG "AAC content is detected");
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "AAC content is detected");
             priv->cur_codec_type_ = GST_CODEC_TYPE_AAC;
+            decode_bin_formats.push_back(std::string(adk::mediaplayerlib::kAac));
         }
         decoder = priv->livesrc_decoders_.decbin;
 
@@ -2865,6 +2905,17 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         priv->bin_ele_stacks_.pipeline_stack.push(decoder);
         ADK_LOG_INFO(LOGTAG "added %s to pipeline\n", decoder_name);
     }
+    priv->UpdateDelayOnDecoderBinChange(decode_bin_formats, priv->params_);
+    ADK_LOG_INFO(LOGTAG " Delay reported by Pipeline:%lu", priv->GetTotalDelay());
+    uint64_t amdelay = priv->ReadTotalDelayFromAm(priv->GetTotalDelay());
+    //uint64_t amdelay = priv->GetTotalDelay();
+    ADK_LOG_INFO(LOGTAG " Delay reported by AM:%lu", amdelay);
+    g_object_set(G_OBJECT(priv->ttpoffsetadder_), "ts-offset", amdelay, NULL);
+    if (!gst_bin_add(GST_BIN(priv->pipeline_), priv->ttpoffsetadder_)) {
+        ADK_LOG_ERROR(LOGTAG "ttpoffsetadder is not added\n");
+        return GST_PAD_PROBE_DROP;
+    }
+    priv->bin_ele_stacks_.pipeline_stack.push(priv->ttpoffsetadder_);
 
     GST_DEBUG_OBJECT(priv->pipeline_, "linking.. streamparser->%s", decoder_name);
     ADK_LOG_INFO(LOGTAG "linking.. streamparser->%s\n", decoder_name);
@@ -2924,6 +2975,31 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
             ADK_LOG_INFO(LOGTAG "Added and Linked DRC plugins to pipeline\n");
         }
     }
+
+    // GST_DEBUG_OBJECT(priv->pipeline_, "adding %" GST_PTR_FORMAT, priv->pulsedirectsink_);
+    // ADK_LOG_INFO(LOGTAG "adding pulsedirectsink\n");
+    // if (!gst_bin_add(GST_BIN(priv->pipeline_), priv->pulsedirectsink_)) {
+    //     GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add sink to pipeline\n");
+    //     ADK_LOG_ERROR(LOGTAG "couldn't add sink to pipeline\n");
+    //     return GST_PAD_PROBE_DROP;
+    // } else {
+    //     ADK_LOG_INFO(LOGTAG " added pulsedirectsink to pipeline\n");
+    //     priv->bin_ele_stacks_.pipeline_stack.push(priv->pulsedirectsink_);
+    //     ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
+    //         priv->bin_ele_stacks_.pipeline_stack.size());
+    // }
+
+    // g_object_get(G_OBJECT(priv->plugin_vector_.back()), "name", &pp_name, NULL);
+    // ADK_LOG_INFO(LOGTAG " linking..%s->sink\n", pp_name);
+    // GST_DEBUG_OBJECT(priv->pipeline_, "linking..%s->sink", pp_name);
+    // if (!gst_element_link_many(priv->plugin_vector_.back(), priv->ttpoffsetadder_, priv->pulsedirectsink_, NULL)) {
+    //     g_printerr("Could not link %s to sink\n", pp_name);
+    //     ADK_LOG_ERROR(LOGTAG " Could not link %s to sink\n", pp_name);
+    //     return GST_PAD_PROBE_DROP;
+    // } else {
+    //     ADK_LOG_INFO(LOGTAG "linked %s to sink\n", pp_name);
+    // }
+
     GST_CAT_DEBUG(GST_CAT_DEFAULT,
         "The number of elements in pipeline are %d\n",
         GST_BIN_NUMCHILDREN(GST_BIN(priv->pipeline_)));
@@ -3179,6 +3255,7 @@ int MediaPlayerPrivate::LinkDrc(GstElement *element) {
         ADK_LOG_INFO(LOGTAG "Sink used is pulsesink");
         sink = pulsesink_;
     }
+
     GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, melod_drc_dev_);
     ADK_LOG_INFO(LOGTAG " adding melodDrc to pipeline\n");
     if (!gst_bin_add(GST_BIN(pipeline_), melod_drc_dev_)) {
@@ -3238,8 +3315,8 @@ int MediaPlayerPrivate::LinkDrc(GstElement *element) {
 
     ADK_LOG_INFO(LOGTAG " linking..melodDrc->sink\n");
     GST_DEBUG_OBJECT(pipeline_, "linking..melodDrc->sink");
-    if (!gst_element_link(melod_drc_dev_, sink)) {
-        GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link melodDrc to sink\n");
+    if (!gst_element_link_many(melod_drc_dev_, ttpoffsetadder_, sink, NULL)) {
+        g_printerr("Could not link melodDrc to sink\n");
         ADK_LOG_ERROR(LOGTAG " Could not link melodDrc to sink\n");
         return -1;
     } else {
@@ -3257,6 +3334,16 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
 
     current_codec_ = "x-raw";
 
+    //TBD
+    g_print("The AM delay for PCM is %d\n", AMDELAY_FOR_PCM);
+    uint64_t amdelay = ReadTotalDelayFromAm(AMDELAY_FOR_PCM);
+    g_object_set(G_OBJECT(ttpoffsetadder_), "ts-offset", amdelay, NULL);
+    if (!gst_bin_add(GST_BIN(pipeline_), ttpoffsetadder_)) {
+        ADK_LOG_ERROR(LOGTAG "ttpoffsetadder is not added\n");
+        return GST_PAD_PROBE_DROP;
+    }
+    bin_ele_stacks_.pipeline_stack.push(ttpoffsetadder_);
+
     if (CreateDolbyPPBin(element) < 0) {
         ADK_LOG_WARNING(LOGTAG "couldn't create pp elements\n");
         ADK_LOG_INFO(LOGTAG " %s will be linked to sink\n", name);
@@ -3266,83 +3353,7 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
         }
         ADK_LOG_INFO(LOGTAG "Added and Linked DRC plugins to pipeline\n");
     } else {
-        ADK_LOG_INFO(LOGTAG "TTP enbled:%d", is_ttp_enabled_);
-        if (is_ttp_enabled_) {
-            ADK_LOG_INFO(LOGTAG "Sink used is pulsedirectsink");
-            sink = pulsedirectsink_;
-        } else {
-            ADK_LOG_INFO(LOGTAG "Sink used is pulsesink");
-            sink = pulsesink_;
-        }
-        g_object_get(G_OBJECT(plugin_vector_.back()), "name", &pp_name, NULL);
-        /* Regular dolby graph */
-        if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP) {
-            ADK_LOG_INFO(LOGTAG " linking..%s->sink\n", pp_name);
-            GST_DEBUG_OBJECT(pipeline_, "linking..%s->sink", pp_name);
-            if (!gst_element_link(plugin_vector_.back(), sink)) {
-                g_printerr("Could not link %s to sink\n", pp_name);
-                ADK_LOG_ERROR(LOGTAG " Could not link %s to sink\n", pp_name);
-                return GST_PAD_PROBE_DROP;
-            } else {
-                ADK_LOG_INFO(LOGTAG "linked %s to sink\n", pp_name);
-            }
-        }
-
-        /* Extended dolby graph */
-        if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR) {
-            ADK_LOG_INFO(LOGTAG " linking..%s->oar\n", pp_name);
-            GST_DEBUG_OBJECT(pipeline_, "linking..%s->oar", pp_name);
-            if (!gst_element_link(plugin_vector_.back(), oar_)) {
-                g_printerr("Could not link %s to oar\n", pp_name);
-                ADK_LOG_ERROR(LOGTAG " Could not link %s to oar\n", pp_name);
-                return GST_PAD_PROBE_DROP;
-            } else {
-                ADK_LOG_INFO(LOGTAG "linked %s to oar\n", pp_name);
-            }
-
-            GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, melod_drc_dev_);
-            ADK_LOG_INFO(LOGTAG " adding melodDrc to pipeline\n");
-            if (!gst_bin_add(GST_BIN(pipeline_), melod_drc_dev_)) {
-                GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add melodDrc to pipeline\n");
-                ADK_LOG_ERROR(LOGTAG "couldn't add melodDrc to pipeline\n");
-                return GST_PAD_PROBE_DROP;
-            } else {
-                ADK_LOG_INFO(LOGTAG " added melodDrc to pipeline\n");
-                bin_ele_stacks_.pipeline_stack.push(melod_drc_dev_);
-                ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
-                    bin_ele_stacks_.pipeline_stack.size());
-            }
-
-            ADK_LOG_INFO(LOGTAG " linking..oar->melodDrc\n");
-            GST_DEBUG_OBJECT(pipeline_, "linking..oar->melodDrc");
-            if (!gst_element_link(oar_, melod_drc_dev_)) {
-                GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link oar to melodDrc\n");
-                ADK_LOG_ERROR(LOGTAG " Could not link oar to melodDrc\n");
-                return GST_PAD_PROBE_DROP;
-            } else {
-                ADK_LOG_INFO(LOGTAG "linked oar to melodDrc\n");
-            }
-
-            ADK_LOG_INFO(LOGTAG " linking..melodDrc->sink\n");
-            GST_DEBUG_OBJECT(pipeline_, "linking..melodDrc->sink");
-            if (!gst_element_link(melod_drc_dev_, sink)) {
-                GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link melodDrc to sink\n");
-                ADK_LOG_ERROR(LOGTAG " Could not link melodDrc to sink\n");
-                return GST_PAD_PROBE_DROP;
-            } else {
-                ADK_LOG_INFO(LOGTAG "linked melodDrc to sink\n");
-            }
-        }
-
-        ADK_LOG_INFO(LOGTAG " linking..%s->sink\n", pp_name);
-        GST_DEBUG_OBJECT(pipeline_, "linking..%s->sink", pp_name);
-        if (!gst_element_link(plugin_vector_.back(), sink)) {
-            g_printerr("Could not link %s to sink\n", pp_name);
-            ADK_LOG_ERROR(LOGTAG " Could not link %s to sink\n", pp_name);
-            return GST_PAD_PROBE_DROP;
-        } else {
-            ADK_LOG_INFO(LOGTAG "linked %s to sink\n", pp_name);
-        }
+        ADK_LOG_INFO(LOGTAG "DAP pp elements created successfully\n");
     }
     ADK_LOG_INFO(LOGTAG
         "The number of elements in pipeline are %d\n",
@@ -4240,7 +4251,7 @@ void MediaPlayerPrivate::VolumeModelerCalibrationVmCal(void *value) {
         app_name_.c_str(), __func__, volume_modeler_calibration, val_get);
 }
 
-void MediaPlayerPrivate::SetDapMode(void* value) {
+void MediaPlayerPrivate::SetDapMode(void *value) {
     uint8_t val = *static_cast<uint8_t *>(value);
     ADK_LOG_INFO("%s, " LOGTAG " %s, mode value is : %d", app_name_.c_str(), __func__, val);
     int32_t mode = static_cast<int32_t>(val);
@@ -4250,16 +4261,16 @@ void MediaPlayerPrivate::SetDapMode(void* value) {
         ADK_LOG_ERROR("%s, " LOGTAG " %s, This mode requires xml file", app_name_.c_str(), __func__);
     } else {
         GstElement *dap = IsPPElementPresent(adk::mediaplayerlib::kDap);
-        if(!dap) {
+        if (!dap) {
             ADK_LOG_ERROR("%s, " LOGTAG " %s, dap is not present", app_name_.c_str(), __func__);
             return;
         }
         dap_props.dynamic_params.mode = mode;
         g_object_set(G_OBJECT(dap), "dap-profile", mode, NULL);
 
-        if(!dap_props.static_params.xml_file_success) {
+        if (!dap_props.static_params.xml_file_success) {
             volume_leveler_t volume = {0};
-            int volume_modeler_calibration ;
+            int volume_modeler_calibration;
             intelligent_equalizer_t ieq = {0};
             dialog_enhancer_t de_var = {0};
             media_intelligence_t mi = {0};
@@ -4291,7 +4302,7 @@ void MediaPlayerPrivate::SetDapMode(void* value) {
                     de_var.dialog_enhance_ducking_amt = 0;
                     de_var.is_valid_de_ducking = 1;
                     dap_props.dynamic_params.vol_max_boost = QAP_DAP_CPDP_VOLMAX_BOOST_MIN;
-                break;
+                    break;
 
                 case DATMOS_DAP_MUSIC:
                     ADK_LOG_INFO("%s, " LOGTAG " %s, DAP params set to MUSIC mode", app_name_.c_str(), __func__);
@@ -4320,7 +4331,7 @@ void MediaPlayerPrivate::SetDapMode(void* value) {
                     de_var.dialog_enhance_ducking_amt = 0;
                     de_var.is_valid_de_ducking = 1;
                     dap_props.dynamic_params.vol_max_boost = QAP_DAP_CPDP_VOLMAX_BOOST_MIN;
-                break;
+                    break;
 
                 case DATMOS_DAP_NIGHT:
                     ADK_LOG_INFO("%s, " LOGTAG " %s, DAP params set to NIGHT mode", app_name_.c_str(), __func__);
@@ -4347,7 +4358,7 @@ void MediaPlayerPrivate::SetDapMode(void* value) {
                     de_var.dialog_enhance_ducking_amt = 0;
                     de_var.is_valid_de_ducking = 1;
                     dap_props.dynamic_params.vol_max_boost = QAP_DAP_CPDP_VOLMAX_BOOST_MIN;
-                break;
+                    break;
 
                 case DATMOS_DAP_OFF:
                     ADK_LOG_INFO("%s, " LOGTAG " %s, DAP params set to OFF mode", app_name_.c_str(), __func__);
@@ -4375,47 +4386,46 @@ void MediaPlayerPrivate::SetDapMode(void* value) {
                     de_var.dialog_enhance_ducking_amt = 0;
                     de_var.is_valid_de_ducking = 1;
                     dap_props.dynamic_params.vol_max_boost = QAP_DAP_CPDP_VOLMAX_BOOST_DEFAULT;
-                break;
+                    break;
             }
 
-            g_object_set(G_OBJECT(dap), "surround-boost", dap_props.dynamic_params.surround_boost, NULL );
-            g_object_set(G_OBJECT(dap), "volume-modeler-enable", dap_props.dynamic_params.b_volume_modeler, NULL );
-            volume_modeler_calibration = (int) (dap_props.dynamic_params.vmcal
-                                                         * (1 << QAP_DAP_CPDP_VOLUME_MODELER_CALIBRATION_FRAC_BITS));
+            g_object_set(G_OBJECT(dap), "surround-boost", dap_props.dynamic_params.surround_boost, NULL);
+            g_object_set(G_OBJECT(dap), "volume-modeler-enable", dap_props.dynamic_params.b_volume_modeler, NULL);
+            volume_modeler_calibration = (int)(dap_props.dynamic_params.vmcal
+                * (1 << QAP_DAP_CPDP_VOLUME_MODELER_CALIBRATION_FRAC_BITS));
             g_object_set(G_OBJECT(dap), "volume-modeler-calibration", volume_modeler_calibration, NULL);
-            g_object_set(G_OBJECT(dap), "intelligent-equilizer", &ieq, NULL );
-            g_object_set(G_OBJECT(dap), "dialog-enhancer", &de_var, NULL );
-            g_object_set(G_OBJECT(dap), "volume-boost", dap_props.dynamic_params.vol_max_boost, NULL );
+            g_object_set(G_OBJECT(dap), "intelligent-equilizer", &ieq, NULL);
+            g_object_set(G_OBJECT(dap), "dialog-enhancer", &de_var, NULL);
+            g_object_set(G_OBJECT(dap), "volume-boost", dap_props.dynamic_params.vol_max_boost, NULL);
 
             /* The following properties have the same values for all modes, but are reset every time a mode is changed*/
             dap_props.dynamic_params.volume_leveler_in_target = QAP_DAP_LEVELER_IN_TARGET_DOLBY;
             volume.volume_leveler_in_target = QAP_DAP_LEVELER_IN_TARGET_DOLBY;
             volume.is_valid_vol_lev_in_target = 1;
             volume.volume_leveler_out_target =
-                        dap_props.dynamic_params.b_vlamp ? QAP_DAP_CPDP_VOLUME_LEVELER_OUT_TARGET_DEFAULT:
-                                                    QAP_DAP_LEVELER_OUT_TARGET_DOLBY_NO_AMP;
+                dap_props.dynamic_params.b_vlamp ? QAP_DAP_CPDP_VOLUME_LEVELER_OUT_TARGET_DEFAULT : QAP_DAP_LEVELER_OUT_TARGET_DOLBY_NO_AMP;
             dap_props.dynamic_params.volume_leveler_out_target = volume.volume_leveler_out_target;
             volume.is_valid_vol_lev_out_target = 1;
-            g_object_set(G_OBJECT(dap), "volume-leveler", &volume, NULL );
+            g_object_set(G_OBJECT(dap), "volume-leveler", &volume, NULL);
 
             dap_props.dynamic_params.b_surroundmode = true;
-            g_object_set(G_OBJECT(dap), "surround-decoder-enable", dap_props.dynamic_params.b_surroundmode, NULL );
+            g_object_set(G_OBJECT(dap), "surround-decoder-enable", dap_props.dynamic_params.b_surroundmode, NULL);
             dap_props.dynamic_params.b_surroundcenterspread = false;
-            g_object_set(G_OBJECT(dap), "surround-decoder-center-spreading-enable", dap_props.dynamic_params.b_surroundcenterspread, NULL );
+            g_object_set(G_OBJECT(dap), "surround-decoder-center-spreading-enable", dap_props.dynamic_params.b_surroundcenterspread, NULL);
 
             dap_props.dynamic_params.pregain = QAP_DAP_CPDP_PREGAIN_DEFAULT;
-            g_object_set(G_OBJECT(dap), "pregain", dap_props.dynamic_params.pregain, NULL );
+            g_object_set(G_OBJECT(dap), "pregain", dap_props.dynamic_params.pregain, NULL);
             dap_props.dynamic_params.post_gain = QAP_DAP_CPDP_POSTGAIN_DEFAULT;
-            g_object_set(G_OBJECT(dap), "post-gain", dap_props.dynamic_params.post_gain, NULL );
+            g_object_set(G_OBJECT(dap), "post-gain", dap_props.dynamic_params.post_gain, NULL);
             dap_props.dynamic_params.system_gain = QAP_DAP_CPDP_SYSTEM_GAIN_DEFAULT;
-            g_object_set(G_OBJECT(dap), "system-gain", dap_props.dynamic_params.system_gain, NULL );
+            g_object_set(G_OBJECT(dap), "system-gain", dap_props.dynamic_params.system_gain, NULL);
 
             dap_props.dynamic_params.volume_cal_boost = QAP_DAP_CPDP_CALIBRATION_BOOST_DEFAULT;
-            g_object_set(G_OBJECT(dap), "calibration-boost", dap_props.dynamic_params.volume_cal_boost, NULL );
+            g_object_set(G_OBJECT(dap), "calibration-boost", dap_props.dynamic_params.volume_cal_boost, NULL);
 
             mi.mi_surround_boost_en = 1;
             mi.is_valid_mi_surround_boost = 1;
-            g_object_set(G_OBJECT(dap), "media-intelligence", &mi, NULL );
+            g_object_set(G_OBJECT(dap), "media-intelligence", &mi, NULL);
 
             dap_props.dynamic_params.audio_regulator_en = 0;
             dap_props.dynamic_params.audio_regulator_relaxation_amount = QAP_DAP_CPDP_REGULATOR_RELAXATION_AMOUNT_DEFAULT;
@@ -4425,7 +4435,7 @@ void MediaPlayerPrivate::SetDapMode(void* value) {
             reg.is_valid_regulator_relaxation_amount = 1;
             reg.regulator_timbre_preservation = QAP_DAP_CPDP_REGULATOR_TP_AMOUNT_DEFAULT;
             reg.is_valid_regulator_timbre_preservation = 1;
-            g_object_set(G_OBJECT(dap), "audio-regulator", &reg, NULL );
+            g_object_set(G_OBJECT(dap), "audio-regulator", &reg, NULL);
         }
     }
     return;
@@ -4514,7 +4524,7 @@ uint64_t MediaPlayerPrivate::GetGSTPipelineDelay() {
 }
 
 uint64_t MediaPlayerPrivate::GetTotalDelay() {
-    return delay_fields.gst_pipeline_delay + delay_fields.pa_delay;
+    return delay_fields.gst_pipeline_delay + delay_fields.src_delay;
 }
 
 void MediaPlayerPrivate::UpdateDelayOnDecoderBinChange(std::vector<std::string> decode_bin_formats, DecodeBinDelayParams params) {
@@ -4553,9 +4563,9 @@ void MediaPlayerPrivate::UpdateDelayOnDecoderBinChange(std::vector<std::string> 
 #if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
         EmitPropertyChangeSignal("GSTPipelineDelay");
 #endif
-        if (onTotalPipelineDelayChange) {
-            onTotalPipelineDelayChange(GetTotalDelay());
-        }
+        // if (onTotalPipelineDelayChange) {
+        //     onTotalPipelineDelayChange(GetTotalDelay());
+        // }
     }
 }
 

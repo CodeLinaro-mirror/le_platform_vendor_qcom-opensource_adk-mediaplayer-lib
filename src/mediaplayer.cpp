@@ -293,4 +293,7 @@ void MediaPlayer::SetOnRateChangeRequestCallback(std::function<void(double)> onR
 void MediaPlayer::SetOnPipelineDelayChangeCb(std::function<void(uint64_t)> onPipelineDelayChangeCb) {
     priv_->SetOnTotalPipelineDelayChangeCb(onPipelineDelayChangeCb);
 }
+void MediaPlayer::SetSrcDelay(uint64_t delay) {
+    priv_->SetSrcDelay(delay);
+}
 }  // namespace adk
