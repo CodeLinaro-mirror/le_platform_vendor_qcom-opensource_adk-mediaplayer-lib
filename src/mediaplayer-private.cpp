@@ -71,8 +71,9 @@ MediaPlayerPrivate::~MediaPlayerPrivate() {
     if (thread_main_context)
         g_main_context_unref(thread_main_context);
 
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     DBusDeinit();
-
+#endif
     if (source) {
         g_source_destroy(source);
         g_source_unref(source);
@@ -154,7 +155,9 @@ void MediaPlayerPrivate::MetadataChanged() {
         onMetadataChanged();
     }
 
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     EmitPropertyChangeSignal("Metadata");
+#endif
 }
 
 void MediaPlayerPrivate::StateChanged(MediaPlayer::State state) {
@@ -162,13 +165,17 @@ void MediaPlayerPrivate::StateChanged(MediaPlayer::State state) {
         onStateChanged(state);
     }
 
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     EmitPropertyChangeSignal("PlaybackStatus");
+#endif
 }
 
 void MediaPlayerPrivate::PlaybackStatusChanged(MediaPlayer::State state) {
     control_only_mediaplayer_state = state;
 
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     EmitPropertyChangeSignal("PlaybackStatus");
+#endif
 }
 
 void MediaPlayerPrivate::ControlOnlyStateChanged(MediaPlayer::State state) {
@@ -615,12 +622,13 @@ void MediaPlayerPrivate::ClearMetadata() {
 }
 
 void MediaPlayerPrivate::InitGlobalSetting() {
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     /// Gets the initial value of Mute status.
     InitialiseMuteStatus();
 
     /// Gets the initial value of Volume.
     InitialiseVolumeStatus();
-
+#endif
     return;
 }
 
@@ -1000,9 +1008,10 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
     // Wait until the thread is actually created
     cond.wait(lock, [this] { return thread_running; });
 
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     if (DBusInit() < 0)
         return false;
-
+#endif
     InitGlobalSetting();
 
     if (stream_type == MediaPlayer::StreamType::ControlOnly) {
@@ -2098,7 +2107,9 @@ void MediaPlayerPrivate::SetLoopMode(MediaPlayer::LoopMode mode) {
 
         onLoopModeChange(mode);
 
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
         EmitPropertyChangeSignal("LoopStatus");
+#endif
     }
 }
 
@@ -2112,7 +2123,9 @@ void MediaPlayerPrivate::SetShuffleStatus(bool status) {
 
         onShuffleStatusChange(status);
 
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
         EmitPropertyChangeSignal("Shuffle");
+#endif
     }
 }
 
@@ -2166,8 +2179,10 @@ void MediaPlayerPrivate::SetSupportedRateRange(double min, double max) {
     min_rate_ = ((min == 0) || (min >= 1.0)) ? 1.0 : min;
     max_rate_ = (std::abs(max - 1.0) > 0.001) ? max : 1.0;
 
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     EmitPropertyChangeSignal("MinimumRate");
     EmitPropertyChangeSignal("MaximumRate");
+#endif
 }
 
 double MediaPlayerPrivate::GetPlaybackRate() {
@@ -2192,7 +2207,9 @@ bool MediaPlayerPrivate::SetRate(double rate) {
         rate_ = rate;
     }
 
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     EmitPropertyChangeSignal("Rate");
+#endif
     return true;
 }
 
@@ -2261,8 +2278,9 @@ MediaPlayer::Result MediaPlayerPrivate::Seek(
         GST_ELEMENT(pipeline), &current_state, NULL, GST_CLOCK_TIME_NONE);
     if (current_state == GST_STATE_READY || current_state == GST_STATE_NULL) {
         seek_offset = position;
-
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
         EmitSeekedSignal(position.count() / 1000);
+#endif
         return MediaPlayer::Result::Success;
     }
 
@@ -2271,7 +2289,9 @@ MediaPlayer::Result MediaPlayerPrivate::Seek(
         if (gst_element_seek(GST_ELEMENT(pipeline), 1.0, GST_FORMAT_TIME,
                 GST_SEEK_FLAG_FLUSH, GST_SEEK_TYPE_SET, start,
                 GST_SEEK_TYPE_NONE, GST_CLOCK_TIME_NONE)) {
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
             EmitSeekedSignal(position.count() / 1000);
+#endif
             return MediaPlayer::Result::Success;
         }
     }
@@ -2512,7 +2532,9 @@ void MediaPlayerPrivate::CreateVirtualxPostprocBin() {
     soundx = gst_element_factory_make("soundx", "soundx");
     if (soundx) {
         g_object_set(G_OBJECT(soundx), "soundx-out-mode", 4, NULL);
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
         InitPPElementWithSystemValue("soundx");
+#endif
     } else {
         GST_CAT_WARNING(GST_CAT_DEFAULT,
             "DTS Soundx not found! Soundx post processing is disabled");
@@ -2522,7 +2544,9 @@ void MediaPlayerPrivate::CreateVirtualxPostprocBin() {
     mcdyn = gst_element_factory_make("mcdyn", "mcdynamics");
     if (mcdyn) {
         g_object_set(G_OBJECT(mcdyn), "mcd-mbhl-mvol-step", 100, NULL);
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
         InitPPElementWithSystemValue("mcdynamics");
+#endif
     } else {
         GST_CAT_WARNING(GST_CAT_DEFAULT,
             "DTS mcdynamics not found! mcdynamics post processing is disabled");
@@ -2561,7 +2585,9 @@ void MediaPlayerPrivate::CreateDolbyPostprocBin() {
         dap = gst_element_factory_make("identity", "dap_passthrough");
         g_object_set(G_OBJECT(dap), "signal-handoffs", FALSE, NULL);
     } else {
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
         InitPPElementWithSystemValue("dap");
+#endif
     }
     datdownmix = gst_element_factory_make("datdownmix", "datdownmix");
     if (datdownmix == NULL) {
@@ -4272,7 +4298,10 @@ void MediaPlayerPrivate::UpdateDelayOnDecoderBinChange(std::vector<std::string> 
         delay_fields.gst_pipeline_delay -= delay_fields.decode_bin_delay;
         delay_fields.decode_bin_delay = decode_bin_delay;
         delay_fields.gst_pipeline_delay += delay_fields.decode_bin_delay;
+
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
         EmitPropertyChangeSignal("GSTPipelineDelay");
+#endif
         if (onTotalPipelineDelayChange) {
             onTotalPipelineDelayChange(GetTotalDelay());
         }
@@ -4297,7 +4326,10 @@ void MediaPlayerPrivate::UpdateDelayOnPPBinChange(std::vector<std::string> pp_bi
         delay_fields.gst_pipeline_delay -= delay_fields.pp_bin_delay;
         delay_fields.pp_bin_delay = pp_bin_delay;
         delay_fields.gst_pipeline_delay += delay_fields.pp_bin_delay;
+
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
         EmitPropertyChangeSignal("GSTPipelineDelay");
+#endif
         if (onTotalPipelineDelayChange) {
             onTotalPipelineDelayChange(GetTotalDelay());
         }

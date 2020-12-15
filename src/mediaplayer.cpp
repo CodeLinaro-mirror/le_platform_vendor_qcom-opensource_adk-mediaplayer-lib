@@ -192,19 +192,35 @@ void MediaPlayer::SetMetadata(std::map<Tag, std::string> m) {
 }
 
 bool MediaPlayer::GetMute() {
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     return priv_->GetMute();
+#else
+    return false;
+#endif
 }
 
 bool MediaPlayer::SetMute(bool value) {
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     return priv_->SetMute(value);
+#else
+    return false;
+#endif
 }
 
 double MediaPlayer::GetVolume() {
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     return priv_->GetVolume();
+#else
+    return false;
+#endif
 }
 
 bool MediaPlayer::SetVolume(double value) {
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     return priv_->SetVolume(value);
+#else
+    return false;
+#endif
 }
 
 uint64_t MediaPlayer::GetPipelineDelay() {
