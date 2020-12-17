@@ -1499,6 +1499,15 @@ void MediaPlayerPrivate::MelodInit() {
 
     if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodmultibanddrc")) {
         g_print("initializing melod_drc\n");
+
+        mbdrc_config_t *payload_ptr = NULL;
+        g_object_get(G_OBJECT(melod_drc), "mbdrc-config", &payload_ptr, NULL);
+        if (payload_ptr != NULL) {
+            payload_ptr->channel_count = (uint16_t)channel_count_;
+            g_object_set(G_OBJECT(melod_drc), "mbdrc-config", payload_ptr, NULL);
+        }
+        g_free(payload_ptr);
+
         int value;
         std::string value_str;
         audiomanager_config_->Read(&value, "audio.manager.md_drcenable");
