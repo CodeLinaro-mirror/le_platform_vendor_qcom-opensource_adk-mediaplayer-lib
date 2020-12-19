@@ -87,6 +87,7 @@ const char kSoundx[] = "soundx";
 const char kMcdynamics[] = "mcdynamics";
 const char kMcdyn[] = "mcdyn";
 const char kMelod[] = "melod";
+const char kMelodDrc[] = "melodmultibanddrc";
 const char kMelodBin[] = "melod_postproc_bin";
 
 // AudioManager Dbus strings
