@@ -598,7 +598,6 @@ class MediaPlayerPrivate {
     GstElement *melod_matrix_ = NULL;
     GstElement *melod_around_ = NULL;
     GstElement *melod_drc_ = NULL;
-    GstElement *melod_drc_dev_ = NULL;
     GstElement *melod_audioconvert_drc_ = NULL;
     GstElement *melod_audioconvert_u32le_ = NULL;
     GstElement *melod_audioconvert_s32le_ = NULL;
@@ -621,7 +620,7 @@ class MediaPlayerPrivate {
     std::string current_codec_;
     gchar *sink_name_ = "splitter_music";
 
-    gint64 spkr_mask_ = 2569;
+    gint64 spkr_mask_ = 3081;
 
     bool reg_graph_ = false;
     bool ext_graph_ = false;
@@ -1107,6 +1106,7 @@ class MediaPlayerPrivate {
     void EmptyMelodBin();
     void MelodInit();
     void MelodLink();
+    void MelodDrcInit();
     uint16_t StrToCHID(std::string channel_str);
     uint16_t StrToCHIDAround(std::string channel_str);
     uint16_t StrToCHIDMatrix(std::string channel_str);
