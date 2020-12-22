@@ -792,12 +792,12 @@ void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
     }
     GstPad *sinkpad = NULL;
 
-    //#ifdef BASEMACHINE_qcs40x
-    //     if (priv->melod_postproc_bin_) {
-    //         priv->MelodLink();
-    //         sinkpad = gst_element_get_static_pad(priv->melod_postproc_bin_, "sink");
-    //     }
-    // #endif
+#ifdef BASEMACHINE_qcs40x
+    if (priv->melod_postproc_bin_) {
+        priv->MelodLink();
+        sinkpad = gst_element_get_static_pad(priv->melod_postproc_bin_, "sink");
+    }
+#endif
 
     if (!sinkpad) {
         sinkpad = gst_element_get_static_pad(priv->pulsesink_, "sink");
@@ -878,7 +878,7 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
             /* Create melod post proc bin
             (audioconvert->drc->audioconvert->matrix->
                 around->audioconvert->bassmanagement)*/
-            //CreateMelodPostprocBin();
+            CreateMelodPostprocBin();
         }
 #endif
         if (flags & MediaPlayer::Flags::EnableLiveSource) {
@@ -895,8 +895,8 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                 ADK_LOG_INFO(LOGTAG "%s:Decoder elments creation failed", __func__);
                 return false;
             } else {
-				InitDecPropMatchTables();
-			}
+                InitDecPropMatchTables();
+            }
 
             /* Register callbacks for PCM and Dolby stream detect parser */
             SetCallbacks();
@@ -929,6 +929,9 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                 // Creating pipeline with uridecodebin
                 uridecodebin_ = gst_element_factory_make("uridecodebin", "player");
 
+                //Volume plugin to handle device volume feature
+                volume_plugin_ = gst_element_factory_make("volume", "volume");
+
                 if (flags & MediaPlayer::Flags::EnableBuffering) {
                     // Set GST_PLAY_FLAG_BUFFERING
                     g_object_set(uridecodebin_, "use-buffering", 1 << 8, NULL);
@@ -936,15 +939,42 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
 
                 g_signal_connect(uridecodebin_, "source-setup",
                     G_CALLBACK(MediaPlayerPrivate::SourceSetup), this);
-                gst_bin_add_many(GST_BIN(pipeline_), uridecodebin_, pulsesink_, NULL);
+
+                if (!gst_bin_add(GST_BIN(pipeline_), uridecodebin_)) {
+                    ADK_LOG_ERROR(LOGTAG " Uridecodebin is not added to pipeline\n");
+                    return false;
+                } else {
+                    ADK_LOG_ERROR(LOGTAG " Uridecodebin is added to pipeline\n");
+                }
+
+                if (!gst_bin_add(GST_BIN(pipeline_), volume_plugin_)) {
+                    ADK_LOG_ERROR(LOGTAG " volume plugin is not added to pipeline\n");
+                    return false;
+                } else {
+                    ADK_LOG_ERROR(LOGTAG " volume plugin is added to pipeline\n");
+                }
+
+                if (!gst_bin_add(GST_BIN(pipeline_), pulsesink_)) {
+                    ADK_LOG_ERROR(LOGTAG " pulsesink is not added to pipeline\n");
+                    return false;
+                } else {
+                    ADK_LOG_ERROR(LOGTAG " pulsesink is added to pipeline\n");
+                }
 #ifdef BASEMACHINE_qcs40x
                 if (melod_postproc_bin_) {
-                    gst_bin_add(GST_BIN(pipeline_), melod_postproc_bin_);
-                    if (!gst_element_link(melod_postproc_bin_, pulsesink_)) {
-                        g_printerr("linking melod_postproc_bin to pulsesink failed\n");
+                    if (!gst_bin_add(GST_BIN(pipeline_), melod_postproc_bin_)) {
+                        ADK_LOG_ERROR(LOGTAG " melod_postproc_bin is not added to pipeline\n");
+                        return false;
+                    } else {
+                        ADK_LOG_ERROR(LOGTAG " melod_postproc_bin is added to pipeline\n");
+                    }
+                    if (!gst_element_link_many(melod_postproc_bin_, volume_plugin_, pulsesink_, NULL)) {
+                        ADK_LOG_ERROR(LOGTAG " linking melod_postproc_bin to pulsesink failed\n");
                         gst_bin_remove(GST_BIN(pipeline_), melod_postproc_bin_);
                         g_object_unref(melod_postproc_bin_);
                         melod_postproc_bin_ = NULL;
+                    } else {
+                        ADK_LOG_ERROR(LOGTAG " linked melod_postproc_bin to pulsesink\n");
                     }
                 }
 #endif
@@ -968,7 +998,7 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
     cond_.wait(lock_, [this] { return thread_running_; });
 
 #if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
-    if (DBusInit() < 0){
+    if (DBusInit() < 0) {
         ADK_LOG_ERROR(LOGTAG "DBusInit failed\n");
         return false;
 #endif
@@ -2713,7 +2743,6 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     std::vector<std::string> decode_bin_formats;
     decode_bin_formats.push_back(std::string(adk::mediaplayerlib::kLiveSourceBin));
 
-
     if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_DATA(info))
         == GST_EVENT_CUSTOM_DOWNSTREAM) {
         event = gst_pad_probe_info_get_event(info);
@@ -2737,11 +2766,10 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "UNKNOWN --> PCM");
             ADK_LOG_INFO(LOGTAG "UNKNOWN --> PCM");
 
-
             /* Caps to handle unknown stream, which will be treated as pcm */
             GstCaps *pcmcaps = gst_caps_new_simple("audio/x-raw", "format",
-               G_TYPE_STRING, "S16LE", "layout", G_TYPE_STRING, "interleaved", "rate",
-               G_TYPE_INT, 44100, "channels", G_TYPE_INT, 2, NULL);
+                G_TYPE_STRING, "S16LE", "layout", G_TYPE_STRING, "interleaved", "rate",
+                G_TYPE_INT, 44100, "channels", G_TYPE_INT, 2, NULL);
 
             /* Check if the stream parser is present before removing it */
             if (gst_bin_get_by_name(
@@ -2753,7 +2781,7 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
                 gst_element_set_state(priv->livesrc_parsers_.stream_detect, GST_STATE_NULL);
                 gst_bin_remove(GST_BIN(priv->pipeline_),
                     priv->livesrc_parsers_.stream_detect);
-            priv->bin_ele_stacks_.pipeline_stack.pop();
+                priv->bin_ele_stacks_.pipeline_stack.pop();
             } else {
                 ADK_LOG_WARNING(LOGTAG "Stream parser is not found in the  pipeline");
                 GST_CAT_DEBUG(GST_CAT_DEFAULT,
@@ -4576,30 +4604,30 @@ void MediaPlayerPrivate::UpdateDelayOnDecoderBinChange(std::vector<std::string> 
 }
 
 void MediaPlayerPrivate::UpdateDelayOnPPBinChange(std::vector<std::string> pp_bin_elements, PPBinDelayParams params) {
-//     uint64_t pp_bin_delay = 0;
-//     for (auto &elem_name : pp_bin_elements) {
-//         if (pp_bin_delay_map_.find(elem_name) != pp_bin_delay_map_.end()) {
-//             PPDelayTable delay_table = pp_bin_delay_map_[elem_name];
-//             if (delay_table.find(params) != delay_table.end()) {
-//                 pp_bin_delay += delay_table[params];
-//             } else {
-//                 pp_bin_delay += delay_fields.kPluginDelayDefault;
-//             }
-//         } else {
-//             pp_bin_delay += delay_fields.kPluginDelayDefault;
-//         }
-//     }
-//     if (pp_bin_delay != delay_fields.pp_bin_delay) {
-//         delay_fields.gst_pipeline_delay -= delay_fields.pp_bin_delay;
-//         delay_fields.pp_bin_delay = pp_bin_delay;
-//         delay_fields.gst_pipeline_delay += delay_fields.pp_bin_delay;
-//#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
-//         EmitPropertyChangeSignal("GSTPipelineDelay");
-//#endif
-//         if (onTotalPipelineDelayChange) {
-//             onTotalPipelineDelayChange(GetTotalDelay());
-//         }
-//     }
+    //     uint64_t pp_bin_delay = 0;
+    //     for (auto &elem_name : pp_bin_elements) {
+    //         if (pp_bin_delay_map_.find(elem_name) != pp_bin_delay_map_.end()) {
+    //             PPDelayTable delay_table = pp_bin_delay_map_[elem_name];
+    //             if (delay_table.find(params) != delay_table.end()) {
+    //                 pp_bin_delay += delay_table[params];
+    //             } else {
+    //                 pp_bin_delay += delay_fields.kPluginDelayDefault;
+    //             }
+    //         } else {
+    //             pp_bin_delay += delay_fields.kPluginDelayDefault;
+    //         }
+    //     }
+    //     if (pp_bin_delay != delay_fields.pp_bin_delay) {
+    //         delay_fields.gst_pipeline_delay -= delay_fields.pp_bin_delay;
+    //         delay_fields.pp_bin_delay = pp_bin_delay;
+    //         delay_fields.gst_pipeline_delay += delay_fields.pp_bin_delay;
+    //#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
+    //         EmitPropertyChangeSignal("GSTPipelineDelay");
+    //#endif
+    //         if (onTotalPipelineDelayChange) {
+    //             onTotalPipelineDelayChange(GetTotalDelay());
+    //         }
+    //     }
 }
 
 MediaPlayerPrivate::DTable MediaPlayerPrivate::GetDecPropMatchTable(decoder_t decoder) {
@@ -4615,7 +4643,7 @@ MediaPlayerPrivate::DTable MediaPlayerPrivate::GetDecPropMatchTable(decoder_t de
 GstElement *MediaPlayerPrivate::IsDecoderAvailable(decoder_t decoder) {
     GstElement *elem = NULL;
     gchar *st = NULL;
-    switch(decoder) {
+    switch (decoder) {
         case DDP: {
             g_object_get(G_OBJECT(livesrc_decoders_.ddpdec), "name", &st, NULL);
             if (std::string(st) == "ddp_decoder")
@@ -4641,10 +4669,13 @@ GstElement *MediaPlayerPrivate::IsDecoderAvailable(decoder_t decoder) {
             if (std::string(st) == "avdec_dsd")
                 elem = livesrc_decoders_.avdec_dsd;
         } break;
-        case IDEC: break;
+        case IDEC:
+            break;
         default:
-            g_printerr("Requested decoder is : %d, it is not there in the list of"
-                "valid decoders\n", decoder);
+            g_printerr(
+                "Requested decoder is : %d, it is not there in the list of"
+                "valid decoders\n",
+                decoder);
     }
     g_free(st);
     return elem;
@@ -4653,7 +4684,7 @@ GstElement *MediaPlayerPrivate::IsDecoderAvailable(decoder_t decoder) {
 int MediaPlayerPrivate::HandleDecoderSetProp(decoder_t decoder,
     std::string prop_name, void *value, Types type) {
     ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
-    GstElement* elem = IsDecoderAvailable(decoder);
+    GstElement *elem = IsDecoderAvailable(decoder);
     int r = -1;
 
     if ((decoder != IDEC) && (!elem)) {
@@ -4677,7 +4708,7 @@ int MediaPlayerPrivate::HandleDecoderSetProp(decoder_t decoder,
 int MediaPlayerPrivate::HandleDecoderGetProp(decoder_t decoder,
     std::string prop_name, void *value, Types type) {
     ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
-    GstElement* elem = IsDecoderAvailable(decoder);
+    GstElement *elem = IsDecoderAvailable(decoder);
     int r = -1;
 
     if ((decoder != IDEC) && (!elem)) {
@@ -4698,31 +4729,31 @@ int MediaPlayerPrivate::HandleDecoderGetProp(decoder_t decoder,
     return r;
 }
 
-void MediaPlayerPrivate::SetElemProperty(GstElement* elem, std::string prop_name,
+void MediaPlayerPrivate::SetElemProperty(GstElement *elem, std::string prop_name,
     Types type, void *value) {
     ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
-    switch(type) {
+    switch (type) {
         case Types::kInt32: {
             gint32 value_gint32 = *(static_cast<int32_t *>(value));
             g_object_set(G_OBJECT(elem), prop_name.c_str(), value_gint32, NULL);
-        }   break;
+        } break;
         case Types::kUint32: {
             guint32 value_guint32 = *(static_cast<uint32_t *>(value));
             g_object_set(G_OBJECT(elem), prop_name.c_str(), value_guint32, NULL);
-        }   break;
+        } break;
         case Types::kBool: {
             gboolean value_gboolean = *(static_cast<bool *>(value));
             g_object_set(G_OBJECT(elem), prop_name.c_str(), value_gboolean, NULL);
-        }   break;
+        } break;
         case Types::kDouble: {
             gdouble value_gdouble = *(static_cast<double *>(value));
             g_object_set(G_OBJECT(elem), prop_name.c_str(), value_gdouble, NULL);
-        }   break;
+        } break;
         case Types::kStr: {
             gchar *st = *(static_cast<char **>(value));
             g_object_set(G_OBJECT(elem), prop_name.c_str(), st, NULL);
             g_free(st);
-        }   break;
+        } break;
         default:
             ADK_LOG_ERROR("%s, " LOGTAG " %s property of type - %d are not currently handled",
                 app_name_.c_str(), __func__);
@@ -4730,39 +4761,39 @@ void MediaPlayerPrivate::SetElemProperty(GstElement* elem, std::string prop_name
     }
 }
 
-void MediaPlayerPrivate::GetElemProperty(GstElement* elem, std::string prop_name,
+void MediaPlayerPrivate::GetElemProperty(GstElement *elem, std::string prop_name,
     Types type, void *value) {
     ADK_LOG_INFO("%s, " LOGTAG " %s : property - %s", app_name_.c_str(), __func__, prop_name.c_str());
-    switch(type) {
+    switch (type) {
         case Types::kInt32: {
             gint32 value_gint32;
             g_object_get(G_OBJECT(elem), prop_name.c_str(), &value_gint32, NULL);
             *(static_cast<int32_t *>(value)) = value_gint32;
-        }   break;
+        } break;
         case Types::kUint32: {
             guint32 value_guint32;
             g_object_get(G_OBJECT(elem), prop_name.c_str(), &value_guint32, NULL);
             *(static_cast<uint32_t *>(value)) = value_guint32;
-        }   break;
+        } break;
         case Types::kBool: {
             gboolean value_gboolean;
             g_object_get(G_OBJECT(elem), prop_name.c_str(), &value_gboolean, NULL);
             *(static_cast<bool *>(value)) = value_gboolean;
-        }   break;
+        } break;
         case Types::kDouble: {
             gdouble value_gdouble;
             g_object_get(G_OBJECT(elem), prop_name.c_str(), &value_gdouble, NULL);
             *(static_cast<double *>(value)) = value_gdouble;
-        }   break;
+        } break;
         case Types::kStr: {
             gchar *st;
             g_object_get(G_OBJECT(elem), prop_name.c_str(), &st, NULL);
-            if(st) {
-              std::string s(st);
-              *static_cast<std::string *>(value) = s;
+            if (st) {
+                std::string s(st);
+                *static_cast<std::string *>(value) = s;
             }
-            g_free (st);
-        }   break;
+            g_free(st);
+        } break;
         default:
             ADK_LOG_ERROR("%s, " LOGTAG " %s property of type - %d are not currently handled",
                 app_name_.c_str(), __func__);
@@ -4770,7 +4801,7 @@ void MediaPlayerPrivate::GetElemProperty(GstElement* elem, std::string prop_name
     }
 }
 
-void MediaPlayerPrivate::GetIDECSamplingRate(void* value, int* r) {
+void MediaPlayerPrivate::GetIDECSamplingRate(void *value, int *r) {
     ADK_LOG_INFO("%s, " LOGTAG " %s is currently supported for only DSD",
         app_name_.c_str(), __func__);
     if (cur_stream_type_ == GST_STREAM_TYPE_DSD) {
@@ -4782,7 +4813,7 @@ void MediaPlayerPrivate::GetIDECSamplingRate(void* value, int* r) {
     return;
 }
 
-void MediaPlayerPrivate::GetIDECChConfig(void* value, int* r) {
+void MediaPlayerPrivate::GetIDECChConfig(void *value, int *r) {
     ADK_LOG_INFO("%s, " LOGTAG " %s is currently supported for only DSD",
         app_name_.c_str(), __func__);
     if (cur_stream_type_ == GST_STREAM_TYPE_DSD) {
@@ -4794,7 +4825,7 @@ void MediaPlayerPrivate::GetIDECChConfig(void* value, int* r) {
     return;
 }
 
-void MediaPlayerPrivate::GetIDECDsdType(void* value, int* r) {
+void MediaPlayerPrivate::GetIDECDsdType(void *value, int *r) {
     ADK_LOG_INFO("%s, " LOGTAG " %s is currently supported for only DSD",
         app_name_.c_str(), __func__);
     if (cur_stream_type_ == GST_STREAM_TYPE_DSD) {
@@ -4806,14 +4837,14 @@ void MediaPlayerPrivate::GetIDECDsdType(void* value, int* r) {
     return;
 }
 
-void MediaPlayerPrivate::GetIDECDecSamplFreq(void* value, int* r) {
+void MediaPlayerPrivate::GetIDECDecSamplFreq(void *value, int *r) {
     ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
     const char *prop_str = "sample-rate";
 
     //handling in case of DSD
     if (cur_stream_type_ == GST_STREAM_TYPE_DSD) {
         if (dsd_path_ == DSD_PATH_NON_NATIVE) {
-            *(static_cast<uint32_t *>(value)) = ((dsd_props_.sample_rate)*(dsd_props_.dsd_type))/8;
+            *(static_cast<uint32_t *>(value)) = ((dsd_props_.sample_rate) * (dsd_props_.dsd_type)) / 8;
             ADK_LOG_INFO("%s, " LOGTAG "property DecSamplFreq value in DSD is : %d\n",
                 app_name_.c_str(), *(static_cast<uint32_t *>(value)));
         } else {
@@ -4835,7 +4866,7 @@ void MediaPlayerPrivate::GetIDECDecSamplFreq(void* value, int* r) {
                 app_name_.c_str());
         } else if ((cur_codec_type_ == GST_CODEC_TYPE_MAT)
             || (cur_codec_type_ == GST_CODEC_TYPE_THD)) {
-            int32_t mat_val=0, thd_val=0;
+            int32_t mat_val = 0, thd_val = 0;
             g_object_get(G_OBJECT(livesrc_decoders_.thdec), "stream-type", &thd_val, NULL);
             g_object_get(G_OBJECT(livesrc_decoders_.matdec), "stream-type", &mat_val, NULL);
             if ((mat_val == 2) || (mat_val == 3)) {
@@ -4901,7 +4932,7 @@ void MediaPlayerPrivate::GetIDECDecSamplFreq(void* value, int* r) {
     }
 }*/
 
-void MediaPlayerPrivate::GetIDECDecChConfig(void* value, int* r) {
+void MediaPlayerPrivate::GetIDECDecChConfig(void *value, int *r) {
     ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
     const char *prop_str = "channel-config";
 
@@ -4909,8 +4940,10 @@ void MediaPlayerPrivate::GetIDECDecChConfig(void* value, int* r) {
     if (cur_stream_type_ == GST_STREAM_TYPE_DSD) {
         if (dsd_path_ == DSD_PATH_NON_NATIVE) {
             *(static_cast<int32_t *>(value)) = dsd_props_.channels;
-            ADK_LOG_INFO("%s, " LOGTAG "Note : in case of DSD, property DecChConfig gives"
-             " the number of channels\n", app_name_.c_str());
+            ADK_LOG_INFO("%s, " LOGTAG
+                         "Note : in case of DSD, property DecChConfig gives"
+                         " the number of channels\n",
+                app_name_.c_str());
             ADK_LOG_INFO("%s, " LOGTAG "property DecChConfig value in DSD is : %d\n",
                 app_name_.c_str(), *(static_cast<int32_t *>(value)));
         } else {
@@ -4928,11 +4961,11 @@ void MediaPlayerPrivate::GetIDECDecChConfig(void* value, int* r) {
         //check what is the active decoder(current codec type) in the pipeline
         //generally "channel-config" of the decoder is returned.
         if ((cur_codec_type_ == GST_CODEC_TYPE_DDP) || (cur_codec_type_ == GST_CODEC_TYPE_DD)) {
-            g_object_get(G_OBJECT(livesrc_decoders_.ddpdec), prop_str, &value_gint, NULL );
+            g_object_get(G_OBJECT(livesrc_decoders_.ddpdec), prop_str, &value_gint, NULL);
             ADK_LOG_INFO("%s, " LOGTAG "DD/DDP decoder is : ", app_name_.c_str());
         } else if ((cur_codec_type_ == GST_CODEC_TYPE_MAT)
             || (cur_codec_type_ == GST_CODEC_TYPE_THD)) {
-            int32_t mat_val=0, thd_val=0;
+            int32_t mat_val = 0, thd_val = 0;
             g_object_get(G_OBJECT(livesrc_decoders_.thdec), "stream-type", &thd_val, NULL);
             g_object_get(G_OBJECT(livesrc_decoders_.matdec), "stream-type", &mat_val, NULL);
             if ((mat_val == 2) || (mat_val == 3)) {
@@ -4944,9 +4977,9 @@ void MediaPlayerPrivate::GetIDECDecChConfig(void* value, int* r) {
                     ADK_LOG_INFO("%s, " LOGTAG "THD decoder is : ", app_name_.c_str());
                 }
             }
-        } else if (cur_codec_type_== GST_CODEC_TYPE_DTSX
-            || cur_codec_type_== GST_CODEC_TYPE_DTS_CD) {
-            g_object_get(G_OBJECT(livesrc_decoders_.dtsxdec), "spkrout", &value_gint, NULL );
+        } else if (cur_codec_type_ == GST_CODEC_TYPE_DTSX
+            || cur_codec_type_ == GST_CODEC_TYPE_DTS_CD) {
+            g_object_get(G_OBJECT(livesrc_decoders_.dtsxdec), "spkrout", &value_gint, NULL);
             ADK_LOG_INFO("%s, " LOGTAG "DTSX decoder is : ", app_name_.c_str());
         } else if (cur_codec_type_ == GST_CODEC_TYPE_AAC || cur_codec_type_ == GST_CODEC_TYPE_MP3
             || cur_codec_type_ == GST_CODEC_TYPE_WMA || cur_codec_type_ == GST_CODEC_TYPE_ALS) {
@@ -4961,15 +4994,17 @@ void MediaPlayerPrivate::GetIDECDecChConfig(void* value, int* r) {
     }
 }
 
-void MediaPlayerPrivate::SetIDECDecChConfig(void* value, int* r) {
+void MediaPlayerPrivate::SetIDECDecChConfig(void *value, int *r) {
     ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
     const char *prop_str = "channel-config";
 
     //handling in case of DSD
     if (cur_stream_type_ == GST_STREAM_TYPE_DSD) {
         *r = -1;
-        ADK_LOG_ERROR("%s, " LOGTAG "setting of DecChConfig is not supported for DSD"
-            " type streams\n", app_name_.c_str());
+        ADK_LOG_ERROR("%s, " LOGTAG
+                      "setting of DecChConfig is not supported for DSD"
+                      " type streams\n",
+            app_name_.c_str());
         return;
     }
 
@@ -4983,7 +5018,7 @@ void MediaPlayerPrivate::SetIDECDecChConfig(void* value, int* r) {
         //is "channel-config", and "spkrout" in case of DTSX), if any other decoder is present,
         //operarion is not permitted
         if ((cur_codec_type_ == GST_CODEC_TYPE_DDP) || (cur_codec_type_ == GST_CODEC_TYPE_DD)) {
-            g_object_set(G_OBJECT(livesrc_decoders_.ddpdec), prop_str, *(static_cast<int32_t *>(value)), NULL );
+            g_object_set(G_OBJECT(livesrc_decoders_.ddpdec), prop_str, *(static_cast<int32_t *>(value)), NULL);
             ADK_LOG_INFO("%s, " LOGTAG "DD/DDP decoder\n", app_name_.c_str());
         } else if ((cur_codec_type_ == GST_CODEC_TYPE_MAT)
             || (cur_codec_type_ == GST_CODEC_TYPE_THD)) {
@@ -4995,18 +5030,20 @@ void MediaPlayerPrivate::SetIDECDecChConfig(void* value, int* r) {
                 ADK_LOG_INFO("%s, " LOGTAG "MAT decoder\n", app_name_.c_str());
             } else if (mat_val == 1) {
                 if ((thd_val == 0) || (thd_val == 1)) {
-                    g_object_set(G_OBJECT(livesrc_decoders_.thdec), prop_str,*(static_cast<int32_t *>(value)), NULL);
+                    g_object_set(G_OBJECT(livesrc_decoders_.thdec), prop_str, *(static_cast<int32_t *>(value)), NULL);
                     ADK_LOG_INFO("%s, " LOGTAG "THD decoder\n", app_name_.c_str());
                 }
             }
         } else if (cur_codec_type_ == GST_CODEC_TYPE_DTSX
             || cur_codec_type_ == GST_CODEC_TYPE_DTS_CD) {
-            g_object_set(G_OBJECT(livesrc_decoders_.dtsxdec), "spkrout", *(static_cast<int32_t *>(value)), NULL );
+            g_object_set(G_OBJECT(livesrc_decoders_.dtsxdec), "spkrout", *(static_cast<int32_t *>(value)), NULL);
             ADK_LOG_INFO("%s, " LOGTAG "DTSX decoder\n", app_name_.c_str());
         } else {
             *r = -1;
-            ADK_LOG_ERROR("%s, " LOGTAG " current decoder does not support setting of"
-            " DecChConfig\n", app_name_.c_str());
+            ADK_LOG_ERROR("%s, " LOGTAG
+                          " current decoder does not support setting of"
+                          " DecChConfig\n",
+                app_name_.c_str());
             return;
         }
     } else {

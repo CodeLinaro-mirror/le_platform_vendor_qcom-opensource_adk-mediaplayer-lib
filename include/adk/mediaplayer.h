@@ -30,8 +30,6 @@
 #ifndef _MEDIAPLAYERLIB__H
 #define _MEDIAPLAYERLIB__H
 
-#include <gst/gst.h>
-
 #include <chrono>
 #include <functional>
 #include <list>
@@ -64,29 +62,6 @@ namespace adk {
 /** \cond */
 class MediaPlayerPrivate;
 /** \endccond */
-
-#if 1
-
-/* structure representing information about each PP plugin */
-struct PPPlugins {
-    std::string plugin_name;
-    uint32_t topologyId = -1;
-    uint32_t app_type = -1;
-    GstElement *element;
-};
-
-/* structure representing codec based PP plugins */
-struct CodecPlugin {
-    std::string codec_name;  // For example, codec name can be x-ac3, x-eac3, x-mat, x-dts, x-others(for  non-dolby/non-dts)
-    std::vector<PPPlugins> PPPluginVector;
-};
-
-/* structure representing codec based topology */
-struct CodecBasedPPTopology {
-    std::vector<CodecPlugin> CodecPluginVector;
-};
-
-#endif
 
 class MediaPlayer {
  public:
