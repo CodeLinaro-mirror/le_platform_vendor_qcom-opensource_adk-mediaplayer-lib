@@ -33,6 +33,7 @@
 #include <glib-unix.h>
 #include <gst/app/gstappsrc.h>
 #include <gst/audio/audio-channels.h>
+#include <gst/gst.h>
 #include <stdint.h>
 
 #ifdef BASEMACHINE_qcs40x
@@ -467,6 +468,25 @@ struct dsd_props {
     uint32_t dsd_type;
 };
 
+/* structure representing information about each PP plugin */
+struct PPPlugins {
+    std::string plugin_name;
+    uint32_t topologyId = -1;
+    uint32_t app_type = -1;
+    GstElement *element;
+};
+
+/* structure representing codec based PP plugins */
+struct CodecPlugin {
+    std::string codec_name;  // For example, codec name can be x-ac3, x-eac3, x-mat, x-dts, x-others(for  non-dolby/non-dts)
+    std::vector<PPPlugins> PPPluginVector;
+};
+
+/* structure representing codec based topology */
+struct CodecBasedPPTopology {
+    std::vector<CodecPlugin> CodecPluginVector;
+};
+
 class MediaPlayerPrivate {
  private:
     /* Live and non-live source common elements */
@@ -546,8 +566,7 @@ class MediaPlayerPrivate {
     //    are not the properties exposed by the gstreamer element
     //map {PropertyName: PropertyName, PropertyType,
     //    GetFunctionPointer, SetFunctionPointer}
-    typedef std::unordered_map<std::string, std::tuple<std::string, Types,
-        std::function<void(void*, int*)>, std::function<void(void*, int*)>>> DTable;
+    typedef std::unordered_map<std::string, std::tuple<std::string, Types, std::function<void(void *, int *)>, std::function<void(void *, int *)>>> DTable;
     std::unordered_map<decoder_t, DTable> dec_prop_match;
 
     GstPipeline *pipeline_ = NULL;
@@ -590,6 +609,7 @@ class MediaPlayerPrivate {
     GstElement *virtualx_postproc_bin_ = NULL;
     GstElement *soundx_ = NULL;
     GstElement *mcdyn_ = NULL;
+    GstElement *volume_plugin_ = NULL;
 
 #ifdef BASEMACHINE_qcs40x
     GstPad *melod_bin_src_pad_ = NULL;
@@ -1093,15 +1113,15 @@ class MediaPlayerPrivate {
     GstElement *IsDecoderAvailable(decoder_t decoder);
     int HandleDecoderSetProp(decoder_t decoder, std::string prop_name, void *value, Types type);
     int HandleDecoderGetProp(decoder_t decoder, std::string prop_name, void *value, Types type);
-    void SetElemProperty(GstElement* elem, std::string prop_name, Types prop_type, void *value);
-    void GetElemProperty(GstElement* elem, std::string prop_name, Types prop_type, void *value);
-    void GetIDECSamplingRate(void* value, int* r);
-    void GetIDECChConfig(void* value, int* r);
-    void GetIDECDsdType(void* value, int* r);
-    void GetIDECDecSamplFreq(void* value, int* r);
-    void GetIDECOutputSamplingFrequency(void* value, int* r);
-    void GetIDECDecChConfig(void* value, int* r);
-    void SetIDECDecChConfig(void* value, int* r);
+    void SetElemProperty(GstElement *elem, std::string prop_name, Types prop_type, void *value);
+    void GetElemProperty(GstElement *elem, std::string prop_name, Types prop_type, void *value);
+    void GetIDECSamplingRate(void *value, int *r);
+    void GetIDECChConfig(void *value, int *r);
+    void GetIDECDsdType(void *value, int *r);
+    void GetIDECDecSamplFreq(void *value, int *r);
+    void GetIDECOutputSamplingFrequency(void *value, int *r);
+    void GetIDECDecChConfig(void *value, int *r);
+    void SetIDECDecChConfig(void *value, int *r);
     dsd_props dsd_props_;
 
     // SD Bus method handlers.
