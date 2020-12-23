@@ -2291,10 +2291,14 @@ int MediaPlayerPrivate::MethodHandlerCb(sd_bus_message *m, void *userdata, sd_bu
 
 void MediaPlayerPrivate::EmptyMelodBin() {
     GST_CAT_DEBUG(GST_CAT_DEFAULT,"%s :: Line %d, started function\n", __func__, __LINE__);
-    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodaudioconvertdrc")) {
-        gst_object_ref(melod_audioconvert_drc);
-        if (!gst_bin_remove(GST_BIN(melod_postproc_bin), melod_audioconvert_drc))
-            g_printerr("failed to remove melod_audioconvert_drc");
+    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodaudioconvertu32le")) {
+        if (!gst_bin_remove(GST_BIN(melod_postproc_bin), melod_audioconvert_u32le))
+            g_printerr("failed to remove melod_audioconvert_u32le");
+    }
+    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodaudioconverts32le")) {
+        gst_object_ref(melod_audioconvert_s32le);
+        if (!gst_bin_remove(GST_BIN(melod_postproc_bin), melod_audioconvert_s32le))
+            g_printerr("failed to remove melod_audioconvert_s32le");
     }
     if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin), "melodmultibanddrc")) {
         gst_object_ref(melod_drc);
@@ -2340,7 +2344,7 @@ void MediaPlayerPrivate::MelodLink() {
         return;
     }
     GstPad *pad = NULL;
-    GstCaps *i_caps_matrix, *i_caps_around, *i_caps_bm;
+    GstCaps *i_caps_format, *i_caps_matrix, *i_caps_around, *i_caps_bm;
     int input_height_channels = 0;
     // empty the bin
     EmptyMelodBin();
@@ -2363,9 +2367,24 @@ void MediaPlayerPrivate::MelodLink() {
         }
     }
 
-    // purpuse of melod_audioconvert_drc is to negociate format to "S32LE"
-    gst_bin_add(GST_BIN(melod_postproc_bin), melod_audioconvert_drc);
-    elements_order.push_back(melod_audioconvert_drc);
+    // if incoming format is "F32LE" and gstreamer 64 bit in use
+    // converting F32LE->S32LE introduce noise in output to mitigate that
+    // we convert F32LE->U32LE->S32LE
+    // due to lack of check for 64 bit we are using "!is_live_src_" check
+    // since at the time of writing this all except live source service uses
+    // 64 bit gstreamer
+    if ((g_strcmp0(format_,"F32LE") == 0) && !is_live_src_) {
+        melod_audioconvert_u32le = gst_element_factory_make("audioconvert", "melodaudioconvertu32le");
+        i_caps_format = gst_caps_new_simple("audio/x-raw",
+            "format", G_TYPE_STRING, "U32LE",
+            NULL);
+        gst_bin_add(GST_BIN(melod_postproc_bin), melod_audioconvert_u32le);
+        elements_order.push_back(melod_audioconvert_u32le);
+    }
+
+    // purpuse of melod_audioconvert_s32le is to negotiate format to "S32LE"
+    gst_bin_add(GST_BIN(melod_postproc_bin), melod_audioconvert_s32le);
+    elements_order.push_back(melod_audioconvert_s32le);
 
     if (melod_drc) {
         gst_bin_add(GST_BIN(melod_postproc_bin), melod_drc);
@@ -2495,7 +2514,15 @@ void MediaPlayerPrivate::MelodLink() {
         }
         GST_CAT_DEBUG(GST_CAT_DEFAULT,"%s-->%s linking\n",
             gst_element_get_name(melod_current), gst_element_get_name(elements_order[i]));
-        if (elements_order[i] == melod_matrix) {
+        if ((elements_order[i] == melod_audioconvert_s32le) && melod_audioconvert_u32le != NULL) {
+            if (!gst_element_link_pads_filtered(melod_current, "src", melod_audioconvert_s32le, "sink", i_caps_format)) {
+                g_printerr("%s failed in linking\n", gst_element_get_name(elements_order[i]));
+                return;
+            }
+
+            melod_current = elements_order[i];
+            gst_caps_unref(i_caps_format);
+        } else if (elements_order[i] == melod_matrix) {
             if (!gst_element_link_pads_filtered(melod_current, "src", melod_matrix, "sink", i_caps_matrix)) {
                 g_printerr("%s failed in linking\n", gst_element_get_name(elements_order[i]));
                 return;
@@ -2554,12 +2581,17 @@ void MediaPlayerPrivate::CreateMelodPostprocBin() {
     melod_around = gst_element_factory_make("melodaround", "melodaround");
     melod_bassmanagement = gst_element_factory_make("melodbassmanagement", "melodbassmanagement");
 
-    melod_audioconvert_drc = gst_element_factory_make("audioconvert", "melodaudioconvertdrc");
+    melod_audioconvert_s32le = gst_element_factory_make("audioconvert", "melodaudioconverts32le");
     melod_audioconvert_matrix = gst_element_factory_make("audioconvert", "melodaudioconvertmatrix");
     melod_audioconvert_around = gst_element_factory_make("audioconvert", "melodaudioconvertaround");
     melod_audioconvert_bm = gst_element_factory_make("audioconvert", "melodaudioconvertbm");
 
-    if ((melod_drc && melod_audioconvert_drc) || (melod_matrix && melod_audioconvert_matrix) || (melod_around && melod_audioconvert_around) || (melod_bassmanagement && melod_audioconvert_bm)) {
+    if ( melod_audioconvert_s32le && (melod_drc ||
+         (melod_matrix && melod_audioconvert_matrix) ||
+         (melod_around && melod_audioconvert_around) ||
+         (melod_bassmanagement && melod_audioconvert_bm))
+        ) {
+
         melod_bin_sink_pad = gst_ghost_pad_new_no_target("sink", GST_PAD_SINK);
         if (!gst_element_add_pad(melod_postproc_bin, melod_bin_sink_pad))
             g_printerr("adding melod_bin_sink_pad failed\n");

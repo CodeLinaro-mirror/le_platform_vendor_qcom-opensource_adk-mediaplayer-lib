@@ -311,7 +311,8 @@ class MediaPlayerPrivate {
     GstElement *melod_matrix = NULL;
     GstElement *melod_around = NULL;
     GstElement *melod_drc = NULL;
-    GstElement *melod_audioconvert_drc = NULL;
+    GstElement *melod_audioconvert_u32le = NULL;
+    GstElement *melod_audioconvert_s32le = NULL;
     GstElement *melod_audioconvert_matrix = NULL;
     GstElement *melod_audioconvert_around = NULL;
     GstElement *melod_audioconvert_bm = NULL;
@@ -405,6 +406,7 @@ class MediaPlayerPrivate {
     double min_rate_ = 1.0;
     double max_rate_ = 1.0;
     int sample_rate_ = 0;
+    const gchar *format_;
     int channel_count_ = 1;
     guint64 channel_mask_ = 0;
 
