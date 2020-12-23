@@ -799,12 +799,27 @@ void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
     }
 #endif
 
+    if (!gst_bin_add(GST_BIN(priv->pipeline_), priv->volume_plugin_)) {
+        ADK_LOG_ERROR(LOGTAG " volume plugin is not added to pipeline\n");
+    } else {
+        ADK_LOG_ERROR(LOGTAG " volume plugin is added to pipeline\n");
+    }
+
     if (!sinkpad) {
-        sinkpad = gst_element_get_static_pad(priv->pulsesink_, "sink");
+        sinkpad = gst_element_get_static_pad(priv->volume_plugin_, "sink");
     }
 
     if (gst_pad_link(pad, sinkpad) != GST_PAD_LINK_OK) {
-        g_printerr("%s :: Line %d, gst_pad_link failed", __func__, __LINE__);
+        ADK_LOG_ERROR(LOGTAG "%s :: Line %d, gst_pad_link failed", __func__, __LINE__);
+    } else {
+        ADK_LOG_INFO(LOGTAG " gst_pad_link successfull\n");
+    }
+
+    ADK_LOG_INFO("Linking volume with pulsesink\n");
+    if (!gst_element_link_pads(priv->volume_plugin_, "src", priv->pulsesink_, "sink")) {
+        ADK_LOG_ERROR(LOGTAG "Linking volume to sink failed\n");
+    } else {
+        ADK_LOG_INFO(LOGTAG "Linking volume to sink failed\n");
     }
 }
 
@@ -947,13 +962,6 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                     ADK_LOG_ERROR(LOGTAG " Uridecodebin is added to pipeline\n");
                 }
 
-                if (!gst_bin_add(GST_BIN(pipeline_), volume_plugin_)) {
-                    ADK_LOG_ERROR(LOGTAG " volume plugin is not added to pipeline\n");
-                    return false;
-                } else {
-                    ADK_LOG_ERROR(LOGTAG " volume plugin is added to pipeline\n");
-                }
-
                 if (!gst_bin_add(GST_BIN(pipeline_), pulsesink_)) {
                     ADK_LOG_ERROR(LOGTAG " pulsesink is not added to pipeline\n");
                     return false;
@@ -968,7 +976,7 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                     } else {
                         ADK_LOG_ERROR(LOGTAG " melod_postproc_bin is added to pipeline\n");
                     }
-                    if (!gst_element_link_many(melod_postproc_bin_, volume_plugin_, pulsesink_, NULL)) {
+                    if (!gst_element_link_many(melod_postproc_bin_, pulsesink_, NULL)) {
                         ADK_LOG_ERROR(LOGTAG " linking melod_postproc_bin to pulsesink failed\n");
                         gst_bin_remove(GST_BIN(pipeline_), melod_postproc_bin_);
                         g_object_unref(melod_postproc_bin_);

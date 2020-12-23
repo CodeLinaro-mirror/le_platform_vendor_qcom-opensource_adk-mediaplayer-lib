@@ -1811,21 +1811,20 @@ int MediaPlayerPrivate::HandleEffectsPropertyUpdate(sd_bus_message *m) {
                 ADK_LOG_ERROR(LOGTAG " Couldn't read volume\n");
                 break;
             }
-            ADK_LOG_INFO(LOGTAG " The volume coming from AM is %f\n", gst_vol);
+
+            double gst_vol1;
+            g_object_get(G_OBJECT(volume_plugin_), "volume", &gst_vol1, NULL);
+            ADK_LOG_INFO(LOGTAG " The volume before is %f\n", gst_vol1);
+
+            ADK_LOG_INFO(LOGTAG " The volume value coming from AM is %f\n", gst_vol);
             g_object_set(G_OBJECT(volume_plugin_), "volume", gst_vol, NULL);
+
+            double gst_vol2;
+            g_object_get(G_OBJECT(volume_plugin_), "volume", &gst_vol2, NULL);
+            ADK_LOG_INFO(LOGTAG " The volume after is %f\n", gst_vol2);
 
             r = sd_bus_message_exit_container(m);
         }
-        // if (std::string(key) == "GstVolume") {
-        //     double gst_vol;
-        //     r = sd_bus_message_read_basic(m, 'd', &gst_vol);
-        //     if (r < 0) {
-        //         g_print("Couldn't read volume\n");
-        //         break;
-        //     }
-        //     g_print("The volume coming from AM is %f\n", gst_vol);
-        //     g_object_set(G_OBJECT(volume_plugin_), "volume", gst_vol, NULL);
-        // }
         // exit dict container
         sd_bus_message_exit_container(m);
     }
