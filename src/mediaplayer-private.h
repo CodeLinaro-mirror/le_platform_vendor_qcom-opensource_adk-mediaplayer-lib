@@ -577,6 +577,7 @@ class MediaPlayerPrivate {
     GstElement *pulsedirectsink_ = NULL;
     GstElement *pulsesrc_ = NULL;
     GstElement *ttpoffsetadder_ = NULL;
+    GstElement *playsink_ = NULL;
 
     // Dummy ppbin
     GstElement *postprocbin_ = NULL;
@@ -609,7 +610,6 @@ class MediaPlayerPrivate {
     GstElement *virtualx_postproc_bin_ = NULL;
     GstElement *soundx_ = NULL;
     GstElement *mcdyn_ = NULL;
-    GstElement *volume_plugin_ = NULL;
 
 #ifdef BASEMACHINE_qcs40x
     GstPad *melod_bin_src_pad_ = NULL;
