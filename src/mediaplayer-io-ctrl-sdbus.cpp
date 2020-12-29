@@ -1813,14 +1813,14 @@ int MediaPlayerPrivate::HandleEffectsPropertyUpdate(sd_bus_message *m) {
             }
 
             double gst_vol1;
-            g_object_get(G_OBJECT(volume_plugin_), "volume", &gst_vol1, NULL);
+            g_object_get(G_OBJECT(playsink_), "volume", &gst_vol1, NULL);
             ADK_LOG_INFO(LOGTAG " The volume before is %f\n", gst_vol1);
 
             ADK_LOG_INFO(LOGTAG " The volume value coming from AM is %f\n", gst_vol);
-            g_object_set(G_OBJECT(volume_plugin_), "volume", gst_vol, NULL);
+            g_object_set(G_OBJECT(playsink_), "volume", gst_vol, NULL);
 
             double gst_vol2;
-            g_object_get(G_OBJECT(volume_plugin_), "volume", &gst_vol2, NULL);
+            g_object_get(G_OBJECT(playsink_), "volume", &gst_vol2, NULL);
             ADK_LOG_INFO(LOGTAG " The volume after is %f\n", gst_vol2);
 
             r = sd_bus_message_exit_container(m);
@@ -2164,8 +2164,10 @@ int MediaPlayerPrivate::DBusInit() {
                 // GetPPElementsList();
                 // GetPPElementInfo("dap");
                 // GetPPElementInfo("improper");
-                GetPPTopologyList();
-                ReadTopology();
+                if (is_live_src_) {
+                    GetPPTopologyList();
+                    ReadTopology();
+                }
                 // GetPPTopologyInfo("x-dts");
                 // GetPPTopologyInfo("improper");
             }

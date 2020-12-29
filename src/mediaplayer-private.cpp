@@ -753,6 +753,12 @@ bool MediaPlayerPrivate::StopCb() {
 void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
     auto priv = (MediaPlayerPrivate *)data;
     GstCaps *caps = NULL;
+    GstPad *sinkpad = NULL;
+    GstPadTemplate *templ;
+    GstElementClass *klass;
+
+    klass = GST_ELEMENT_GET_CLASS(priv->playsink_);
+    templ = gst_element_class_get_pad_template(klass, "audio_sink");
 
     priv->SetHigherSampleRate(false);
 
@@ -790,7 +796,6 @@ void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
         }
         gst_caps_unref(caps);
     }
-    GstPad *sinkpad = NULL;
 
 #ifdef BASEMACHINE_qcs40x
     if (priv->melod_postproc_bin_) {
@@ -799,27 +804,16 @@ void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
     }
 #endif
 
-    if (!gst_bin_add(GST_BIN(priv->pipeline_), priv->volume_plugin_)) {
-        ADK_LOG_ERROR(LOGTAG " volume plugin is not added to pipeline\n");
-    } else {
-        ADK_LOG_ERROR(LOGTAG " volume plugin is added to pipeline\n");
-    }
+    if (templ) {
+        sinkpad = gst_element_request_pad(priv->playsink_, templ, NULL, NULL);
 
-    if (!sinkpad) {
-        sinkpad = gst_element_get_static_pad(priv->volume_plugin_, "sink");
-    }
-
-    if (gst_pad_link(pad, sinkpad) != GST_PAD_LINK_OK) {
-        ADK_LOG_ERROR(LOGTAG "%s :: Line %d, gst_pad_link failed", __func__, __LINE__);
-    } else {
-        ADK_LOG_INFO(LOGTAG " gst_pad_link successfull\n");
-    }
-
-    ADK_LOG_INFO("Linking volume with pulsesink\n");
-    if (!gst_element_link_pads(priv->volume_plugin_, "src", priv->pulsesink_, "sink")) {
-        ADK_LOG_ERROR(LOGTAG "Linking volume to sink failed\n");
-    } else {
-        ADK_LOG_INFO(LOGTAG "Linking volume to sink failed\n");
+        if (!gst_pad_is_linked(sinkpad))
+            if (gst_pad_link(pad, sinkpad) != GST_PAD_LINK_OK) {
+                ADK_LOG_ERROR(LOGTAG "%s :: Line %d, gst_pad_link failed", __func__, __LINE__);
+            } else {
+                ADK_LOG_INFO(LOGTAG " gst_pad_link successfull\n");
+            }
+        gst_object_unref(sinkpad);
     }
 }
 
@@ -944,8 +938,8 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                 // Creating pipeline with uridecodebin
                 uridecodebin_ = gst_element_factory_make("uridecodebin", "player");
 
-                //Volume plugin to handle device volume feature
-                volume_plugin_ = gst_element_factory_make("volume", "volume");
+                playsink_ = gst_element_factory_make("playsink", "playsink");
+                g_object_set(playsink_, "audio-sink", pulsesink_, NULL);
 
                 if (flags & MediaPlayer::Flags::EnableBuffering) {
                     // Set GST_PLAY_FLAG_BUFFERING
@@ -962,11 +956,11 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                     ADK_LOG_ERROR(LOGTAG " Uridecodebin is added to pipeline\n");
                 }
 
-                if (!gst_bin_add(GST_BIN(pipeline_), pulsesink_)) {
-                    ADK_LOG_ERROR(LOGTAG " pulsesink is not added to pipeline\n");
+                if (!gst_bin_add(GST_BIN(pipeline_), playsink_)) {
+                    ADK_LOG_ERROR(LOGTAG " playsink is not added to pipeline\n");
                     return false;
                 } else {
-                    ADK_LOG_ERROR(LOGTAG " pulsesink is added to pipeline\n");
+                    ADK_LOG_ERROR(LOGTAG " playsink is added to pipeline\n");
                 }
 #ifdef BASEMACHINE_qcs40x
                 if (melod_postproc_bin_) {
@@ -976,13 +970,13 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                     } else {
                         ADK_LOG_ERROR(LOGTAG " melod_postproc_bin is added to pipeline\n");
                     }
-                    if (!gst_element_link_many(melod_postproc_bin_, pulsesink_, NULL)) {
-                        ADK_LOG_ERROR(LOGTAG " linking melod_postproc_bin to pulsesink failed\n");
+                    if (!gst_element_link_many(melod_postproc_bin_, playsink_, NULL)) {
+                        ADK_LOG_ERROR(LOGTAG " linking melod_postproc_bin to playsink failed\n");
                         gst_bin_remove(GST_BIN(pipeline_), melod_postproc_bin_);
                         g_object_unref(melod_postproc_bin_);
                         melod_postproc_bin_ = NULL;
                     } else {
-                        ADK_LOG_ERROR(LOGTAG " linked melod_postproc_bin to pulsesink\n");
+                        ADK_LOG_ERROR(LOGTAG " linked melod_postproc_bin to playsink\n");
                     }
                 }
 #endif
@@ -1012,11 +1006,14 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
 #endif
     } else {
         ADK_LOG_INFO(LOGTAG "DBusInit successfull\n");
-        if (!MakePPPlugins()) {
-            ADK_LOG_ERROR(LOGTAG "Couldn't create all PP plugins from topology\n");
-            return -1;
-        } else {
-            ADK_LOG_INFO(LOGTAG "Created required PP plugins from topology\n");
+
+        if (is_live_src_) {
+            if (!MakePPPlugins()) {
+                ADK_LOG_ERROR(LOGTAG "Couldn't create all PP plugins from topology\n");
+                return -1;
+            } else {
+                ADK_LOG_INFO(LOGTAG "Created required PP plugins from topology\n");
+            }
         }
     }
     InitGlobalSetting();
@@ -1024,8 +1021,10 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
     //TODO : The below call is not needed if InitPPElementWithSystemValue is called after
     //       factory making post processing elements appropriately. the below is added as by the
     //       time InitPPElementWithSystemValue is called, dbus connection was not yet established.
-    if (IsAudioManagerAvailable()) {
-        InitPPsWithSystemValue();
+    if (is_live_src_) {
+        if (IsAudioManagerAvailable()) {
+            InitPPsWithSystemValue();
+        }
     }
 
     if (stream_type_ == MediaPlayer::StreamType::ControlOnly) {
@@ -4547,8 +4546,10 @@ void MediaPlayerPrivate::DapStaticPropUpdate(std::string key, void *value) {
 }
 
 void MediaPlayerPrivate::SoundxInMode(void *value) {
-    ADK_LOG_INFO("%s, " LOGTAG " %s, Input mode is set based on caps negotiation when pipeline"
-        " is formed", app_name_.c_str(), __func__);
+    ADK_LOG_INFO("%s, " LOGTAG
+                 " %s, Input mode is set based on caps negotiation when pipeline"
+                 " is formed",
+        app_name_.c_str(), __func__);
 }
 
 void MediaPlayerPrivate::SoundxOutMode(void *value) {
@@ -4557,8 +4558,10 @@ void MediaPlayerPrivate::SoundxOutMode(void *value) {
 }
 
 void MediaPlayerPrivate::McdMbhlIoMode(void *value) {
-    ADK_LOG_INFO("%s, " LOGTAG " %s, MCD-IO-mode depends on SoundX output mode"
-        "SoundX src caps sets the mcd-io-mode", app_name_.c_str(), __func__);
+    ADK_LOG_INFO("%s, " LOGTAG
+                 " %s, MCD-IO-mode depends on SoundX output mode"
+                 "SoundX src caps sets the mcd-io-mode",
+        app_name_.c_str(), __func__);
 }
 
 uint64_t MediaPlayerPrivate::GetGSTPipelineDelay() {
