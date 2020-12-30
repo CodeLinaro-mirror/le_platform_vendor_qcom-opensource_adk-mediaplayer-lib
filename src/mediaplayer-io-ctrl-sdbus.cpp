@@ -1465,9 +1465,11 @@ uint16_t MediaPlayerPrivate::PositionToCHIDMatrix(GstAudioChannelPosition positi
             chid = MATRIX_PAR_CHMAP_ID_RIGHT_BACK;
             break;
         case GST_AUDIO_CHANNEL_POSITION_SURROUND_LEFT:
+        case GST_AUDIO_CHANNEL_POSITION_SIDE_LEFT:
             chid = MATRIX_PAR_CHMAP_ID_LEFT_SURROUND;
             break;
         case GST_AUDIO_CHANNEL_POSITION_SURROUND_RIGHT:
+        case GST_AUDIO_CHANNEL_POSITION_SIDE_RIGHT:
             chid = MATRIX_PAR_CHMAP_ID_RIGHT_SURROUND;
             break;
         case GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_LEFT:
@@ -1504,9 +1506,11 @@ uint16_t MediaPlayerPrivate::PositionToCHIDAround(GstAudioChannelPosition positi
             chid = AROUND_PAR_CHMAP_ID_RIGHT_BACK;
             break;
         case GST_AUDIO_CHANNEL_POSITION_SURROUND_LEFT:
+        case GST_AUDIO_CHANNEL_POSITION_SIDE_LEFT:
             chid = AROUND_PAR_CHMAP_ID_LEFT_SURROUND;
             break;
         case GST_AUDIO_CHANNEL_POSITION_SURROUND_RIGHT:
+        case GST_AUDIO_CHANNEL_POSITION_SIDE_RIGHT:
             chid = AROUND_PAR_CHMAP_ID_RIGHT_SURROUND;
             break;
         case GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_LEFT:
