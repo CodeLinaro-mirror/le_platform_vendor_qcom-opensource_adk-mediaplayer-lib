@@ -1062,6 +1062,16 @@ struct CodecBasedPPTopology {
     std::vector<CodecPlugin> CodecPluginVector;
 };
 
+typedef struct {
+    gint capture_frequency;
+    guint8 capture_channels;
+    gchar capture_format[16];
+    guint8 channels;
+    gint dsd_type;
+    std::vector<std::string> channel_map;
+    gchar encoding[16];
+} dsd_prop_t;
+
 class MediaPlayerPrivate {
  private:
     /* Live and non-live source common elements */
@@ -1153,6 +1163,7 @@ class MediaPlayerPrivate {
     GstElement *pulsesrc_ = NULL;
     GstElement *ttpoffsetadder_ = NULL;
     GstElement *playsink_ = NULL;
+    GstElement *accumulator_ = NULL;
 
     // Dummy ppbin
     GstElement *postprocbin_ = NULL;
@@ -1233,8 +1244,8 @@ class MediaPlayerPrivate {
     gboolean stream_type_unknown_ = FALSE;
     gchar *cur_device_name_ = NULL;
     latency_val latency_ = LATENCY_UNSET;
-    gboolean dsd_path_ = DSD_PATH_NATIVE;
-    gboolean chosen_dsd_path_ = DSD_PATH_NATIVE;
+    gboolean dsd_path_ = DSD_PATH_NON_NATIVE;
+    gboolean chosen_dsd_path_ = DSD_PATH_NON_NATIVE;
     gst_stream_type_t cur_stream_type_;
     gst_device_status_t device_status_;
 
@@ -1356,6 +1367,8 @@ class MediaPlayerPrivate {
     int CreateVirtualxPPBin(GstElement *element);
     int CreateDecoders();
     GstCaps *SetDSDNonNativeCaps(GstCaps *caps);
+    std::string get_prop_from_list(std::string prop_list, std::string key);
+    void get_dsd_props_from_proplist (std::vector<format_info_t> supported_formats_, dsd_prop_t *dsd_prop);
     GstCaps *GetGstCaps(PASourceDeviceInfo_t info);
     static void RaisePauseBurstSignal();
     static gboolean IsNonDolbyCodec(gst_codec_type_t codec_type);

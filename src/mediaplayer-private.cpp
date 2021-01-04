@@ -1086,9 +1086,67 @@ guint64 MediaPlayerPrivate::GetChannelMaskFromChannelMap(guint8 channels,
     return channel_mask;
 }
 
+std::string MediaPlayerPrivate::get_prop_from_list(std::string prop_list, std::string key) {
+    std::size_t key_start, key_end, val_start, val_end;
+    std::string val;
+    key_start = prop_list.find(key);
+    if (key_start == std::string::npos) {
+        return std::string();
+    }
+    key_end = prop_list.find_first_of(" =", key_start);
+    val_start = prop_list.find_first_not_of(" =\\\"", key_end);
+    if (val_start == std::string::npos) {
+        return std::string();
+    }
+    val_end = prop_list.find_first_of("\\\"", val_start);
+    val = prop_list.substr(val_start, val_end - val_start);
+    return val;
+}
+
+void MediaPlayerPrivate::get_dsd_props_from_proplist (std::vector<format_info_t> supported_formats_, dsd_prop_t *dsd_prop) {
+    std::vector<format_info_t>::iterator it;
+    std::string val;
+
+    for (it = supported_formats_.begin(); it < supported_formats_.end(); it++)  {
+        val = get_prop_from_list(it->format_proplist_, "format.rate");
+        if (!val.empty())
+            dsd_prop->capture_frequency = atoi(val.c_str());
+        val = get_prop_from_list(it->format_proplist_, "format.channels");
+        if (!val.empty())
+            dsd_prop->capture_channels = atoi(val.c_str());
+        val = get_prop_from_list(it->format_proplist_, "format.sample_format");
+        if (!val.empty())
+            g_snprintf(dsd_prop->capture_format, 16, "%s", val.c_str());
+        val = get_prop_from_list(it->format_proplist_, "dsd-actual-channel-count");
+        if (!val.empty())
+            dsd_prop->channels = atoi(val.c_str());
+        val = get_prop_from_list(it->format_proplist_, "dsd-type");
+        if (!val.empty())
+            dsd_prop->dsd_type = atoi(val.c_str());
+        val = get_prop_from_list(it->format_proplist_, "dsd-actual-channel-map");
+        if (!val.empty()) {
+            guint8 j = 0;
+            gchar **channels;
+            channels = g_strsplit(val.c_str(),",",-1);
+            ADK_LOG_INFO("channel positions:\n");
+            while (channels[j] != NULL) {
+                dsd_prop->channel_map.push_back(channels[j]);
+                ADK_LOG_INFO("%s\n", channels[j]);
+                j++;
+            }
+            g_strfreev(channels);
+        }
+        val = get_prop_from_list(it->format_proplist_, "actual-encoding");
+        if (!val.empty())
+            g_snprintf(dsd_prop->encoding, 16, "%s", val.c_str());
+    }
+    ADK_LOG_INFO("Properties obtained from proplist : capture-frequency=%d, capture-channels=%d,capture-format=%s\n",dsd_prop->capture_frequency,dsd_prop->capture_channels,dsd_prop->capture_format);
+    ADK_LOG_INFO("Properties obtained from proplist : dsd-actual-channel-count=%d,dsd-type=%d,actual-encoding=%s\n",dsd_prop->channels,dsd_prop->dsd_type,dsd_prop->encoding);
+}
+
 GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
     GstCaps *caps;
-    gchar *encoding_format = (gchar *)info.format_info_.encoding_formats_.at(0).c_str();
+    gchar *encoding_format = (gchar *)info.supported_formats_.at(0).encoding_format_.c_str();
     std::string format;
     const gchar *format_ucase;
     gint width;
@@ -1151,14 +1209,41 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
             "rate", G_TYPE_INT, params_.sampling_rate,
             "channels", G_TYPE_INT, params_.channels, NULL);
     } else if (!g_strcmp0(encoding_format, "dsd")) {
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, " Its DSD.... not handling for now !!!");
         //TBD dsd caps formation for ttp usecase
     } else if (!g_strcmp0(encoding_format, "pcm")) {
-        GST_CAT_DEBUG(GST_CAT_DEFAULT, " Its PCM !!!");
-        encoding_format = "audio/x-raw";
-        caps = gst_caps_new_simple(encoding_format,
-            "rate", G_TYPE_INT, params_.sampling_rate,
-            "channels", G_TYPE_INT, params_.channels,
-            "format", G_TYPE_STRING, format_ucase, NULL);
+
+        if (info.supported_formats_.size() > 1
+            && info.supported_formats_.at(1).format_proplist_.find("dsd") != std::string::npos) {
+
+            dsd_prop_t dsd_prop;
+            get_dsd_props_from_proplist(info.supported_formats_, &dsd_prop);
+            channel_mask = GetChannelMaskFromChannelMap(dsd_prop.channels, dsd_prop.channel_map);
+            ADK_LOG_INFO(LOGTAG "New channel mask for DSD 0x%x", channel_mask);
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, " Its PCM !!! enumerating as DSD !!!");
+            encoding_format = "audio/x-dsd";
+            caps = gst_caps_new_simple(encoding_format,
+                "rate", G_TYPE_INT, (dsd_prop.dsd_type * dsd_prop.capture_frequency / 8),
+                "format", G_TYPE_STRING, "U8",
+                "channels", G_TYPE_INT, dsd_prop.channels,
+                "lsbf", G_TYPE_BOOLEAN, false,
+                "planar", G_TYPE_BOOLEAN, true,
+                "dsd-type", G_TYPE_INT, dsd_prop.dsd_type,
+                "non-native", G_TYPE_BOOLEAN, true,
+                "capture-frequency", G_TYPE_INT, dsd_prop.capture_frequency,
+                "capture-channels", G_TYPE_INT, dsd_prop.capture_channels,
+                "capture-format", G_TYPE_STRING, dsd_prop.capture_format,
+                NULL);
+        } else {
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, " Its PCM !!!");
+            encoding_format = "audio/x-raw";
+            caps = gst_caps_new_simple(encoding_format,
+               "rate", G_TYPE_INT, params_.sampling_rate,
+               "channels", G_TYPE_INT, params_.channels,
+               "format", G_TYPE_STRING, format_ucase, NULL);
+        }
+
+
     } else {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, " Bad Source Format !!!");
     }
@@ -1215,10 +1300,12 @@ int MediaPlayerPrivate::CreateSourceBin(setup_info_t info) {
 
     for (i = 0; i < size; ++i) {
         GstStructure *s = gst_caps_get_structure(caps, i);
-        if (gst_structure_has_name(s, "audio/x-raw"))
+        if (gst_structure_has_name(s, "audio/x-raw")) {
             is_stream_pcm_ = true;
-        else if (gst_structure_has_name(s, "audio/x-dsd")) {
+            is_stream_dsd_ = false;
+        } else if (gst_structure_has_name(s, "audio/x-dsd")) {
             is_stream_dsd_ = true;
+            is_stream_pcm_ = false;
             gst_structure_get_uint(s, "rate", &(dsd_props_.sample_rate));
             gst_structure_get_int(s, "channels", &(dsd_props_.channels));
             gst_structure_get_uint(s, "dsd-type", &(dsd_props_.dsd_type));
@@ -1243,11 +1330,11 @@ int MediaPlayerPrivate::CreateSourceBin(setup_info_t info) {
 
     /* Set caps */
     g_object_set(G_OBJECT(livesrc_parsers_.capsfilter), "caps", caps, NULL);
-    if (dsd_path_ == DSD_PATH_NON_NATIVE) {
-        /* Get the updated caps and set it to capsfilter */
-        caps = SetDSDNonNativeCaps(caps);
-        g_object_set(G_OBJECT(livesrc_parsers_.capsfilter), "caps", caps, NULL);
-    }
+    // if (dsd_path_ == DSD_PATH_NON_NATIVE) {
+    //     /* Get the updated caps and set it to capsfilter */
+    //     caps = SetDSDNonNativeCaps(caps);
+    //     g_object_set(G_OBJECT(livesrc_parsers_.capsfilter), "caps", caps, NULL);
+    // }
 
     if (is_stream_dsd_ || is_ttp_enabled_) {
         ADK_LOG_INFO(LOGTAG "setting device name to pulsedirectsrc");
@@ -1360,62 +1447,64 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
         ADK_LOG_INFO(LOGTAG "Incoming stream type is DSD");
 
         if (dsd_path_ == DSD_PATH_NON_NATIVE) {
-            /* ghost src and sink pads for decoder_bin */
-            pad = gst_element_get_static_pad(livesrc_decoders_.avdec_dsd, "sink");
-            gst_element_add_pad(decoder_bin_, gst_ghost_pad_new("sink", pad));
-            gst_object_unref(pad);
+            uint64_t offset_us;
+            g_object_set (G_OBJECT(accumulator_), "do-accumulate", TRUE, "do-timestamp", TRUE, "out-buf-size", blocksize_, NULL);
+            if (!gst_bin_add(GST_BIN(pipeline_), accumulator_)) {
+                ADK_LOG_ERROR(LOGTAG "accumulator is not added\n");
+                return false;
+            }
+            bin_ele_stacks_.pipeline_stack.push(accumulator_);
 
-            pad = gst_element_get_static_pad(livesrc_decoders_.avdec_dsd, "src");
-            gst_element_add_pad(decoder_bin_, gst_ghost_pad_new("src", pad));
-            gst_object_unref(pad);
-
-            ADK_LOG_INFO(LOGTAG "adding avdec_dsd to decoder_bin");
-            GST_DEBUG_OBJECT(decoder_bin_, "adding %" GST_PTR_FORMAT,
-                livesrc_decoders_.avdec_dsd);
-            gst_bin_add(GST_BIN(decoder_bin_), livesrc_decoders_.avdec_dsd);
-            bin_ele_stacks_.decoder_bin_stack.push(livesrc_decoders_.avdec_dsd);
-
-            GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT,
-                decoder_bin_);
-            ADK_LOG_INFO(LOGTAG "adding decoder_bin_ to pipeline");
-            gst_bin_add(GST_BIN(pipeline_), decoder_bin_);
-            bin_ele_stacks_.pipeline_stack.push(decoder_bin_);
-
-            GST_DEBUG_OBJECT(pipeline_, "linking..capsfilter->decoder_bin_");
-            ADK_LOG_INFO(LOGTAG "linking... capsfilter->decoder_bin_");
-            if (!gst_element_link(livesrc_parsers_.capsfilter, decoder_bin_)) {
-                g_printerr("Could not link capsfilter->decoder_bin\n");
-                ADK_LOG_ERROR(LOGTAG "Could not link capsfilter->decoder_bin");
+            GST_DEBUG_OBJECT(pipeline_, "linking..capsfilter->accumulator");
+            ADK_LOG_INFO(LOGTAG "linking... capsfilter->accumulator");
+            if (!gst_element_link(livesrc_parsers_.capsfilter, accumulator_)) {
+                g_printerr("Could not link capsfilter->accumulator\n");
+                ADK_LOG_ERROR(LOGTAG "Could not link capsfilter->accumulator");
+                return false;
+            }
+            if (!gst_bin_add(GST_BIN(pipeline_), livesrc_decoders_.avdec_dsd)) {
+                ADK_LOG_ERROR(LOGTAG "accumulator is not added\n");
+                return false;
+            }
+            bin_ele_stacks_.pipeline_stack.push(livesrc_decoders_.avdec_dsd);
+            GST_DEBUG_OBJECT(pipeline_, "linking..accumulator->decoder");
+            ADK_LOG_INFO(LOGTAG "linking... accumulator->decoder");
+            if (!gst_element_link(accumulator_, livesrc_decoders_.avdec_dsd)) {
+                g_printerr("Could not link accumulator->decoder\n");
+                ADK_LOG_ERROR(LOGTAG "Could not link accumulator->decoder");
                 return false;
             }
 
-            GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT,
-                postprocbin_);
-            ADK_LOG_INFO(LOGTAG "adding postprocbin to pipeline");
-            gst_bin_add(GST_BIN(pipeline_), postprocbin_);
-            bin_ele_stacks_.pipeline_stack.push(postprocbin_);
+            /* Add TTPOffsetAdder */
+            GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, ttpoffsetadder_);
+            offset_us = 150000;
+            g_object_set (G_OBJECT(ttpoffsetadder_), "ts-offset", offset_us, NULL);
+            ADK_LOG_INFO(LOGTAG "adding ttpoffsetadder to pipeline");
+            gst_bin_add(GST_BIN(pipeline_), ttpoffsetadder_);
+            bin_ele_stacks_.pipeline_stack.push(ttpoffsetadder_);
 
-            GST_DEBUG_OBJECT(pipeline_, "linking..decoder_bin->postproc_bin");
-            ADK_LOG_INFO(LOGTAG "linking..decoder_bin->postproc_bin");
-            if (!gst_element_link(decoder_bin_, postprocbin_)) {
-                g_printerr("Could not link decoder_bin to postproc_bin\n");
-                ADK_LOG_ERROR(LOGTAG "Could not link decoder_bin to postproc_bin");
+            GST_DEBUG_OBJECT(pipeline_, "linking..decoder->ttpoffsetadder");
+            ADK_LOG_INFO(LOGTAG "linking..decoder->ttpoffsetadder");
+            if (!gst_element_link(livesrc_decoders_.avdec_dsd, ttpoffsetadder_)) {
+                g_printerr("Could not link decoder->ttpoffsetadder\n");
+                ADK_LOG_ERROR(LOGTAG "Could not link decoder->ttpoffsetadder");
                 return false;
             }
 
-            /* Add pulsesink */
-            GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, pulsesink_);
-            ADK_LOG_INFO(LOGTAG "adding pulsesink to pipeline");
-            gst_bin_add(GST_BIN(pipeline_), pulsesink_);
-            bin_ele_stacks_.pipeline_stack.push(pulsesink_);
+            /* Add pulsedirectsink */
+            GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, pulsedirectsink_);
+            ADK_LOG_INFO(LOGTAG "adding pulsedirectsink to pipeline");
+            gst_bin_add(GST_BIN(pipeline_), pulsedirectsink_);
+            bin_ele_stacks_.pipeline_stack.push(pulsedirectsink_);
 
-            GST_DEBUG_OBJECT(pipeline_, "linking..postproc_bin->pulsesink");
-            ADK_LOG_INFO(LOGTAG "linking..postproc_bin->pulsesink");
-            if (!gst_element_link(decoder_bin_, pulsesink_)) {
-                g_printerr("Could not link postproc_bin->pulsesink\n");
-                ADK_LOG_ERROR(LOGTAG "Could not link postproc-bin->pulsesink");
+            GST_DEBUG_OBJECT(pipeline_, "linking..ttpoffsetadder->pulsedirectsink");
+            ADK_LOG_INFO(LOGTAG "linking..ttpoffsetadder->pulsedirectsink");
+            if (!gst_element_link(ttpoffsetadder_, pulsedirectsink_)) {
+                g_printerr("Could not link ttpoffsetadder->pulsedirectsink\n");
+                ADK_LOG_ERROR(LOGTAG "Could not link ttpoffsetadder->pulsedirectsink");
                 return false;
             }
+
             device_status_ = GST_DEVICE_ACTIVE;
             gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_PLAYING);
         } else if (dsd_path_ == DSD_PATH_NATIVE) {
@@ -2534,10 +2623,14 @@ int MediaPlayerPrivate::InitElements() {
     }
 
     /* Set encoding format to DSD */
-    g_object_set(G_OBJECT(pulsedirectsrc_), "encoding-format", "dsd", NULL);
+    // g_object_set(G_OBJECT(pulsedirectsrc_), "encoding-format", "dsd", NULL);
     /* Set tlength property for pulsedirectsink to DSD out buffer size */
     g_object_set(G_OBJECT(pulsedirectsink_), "tlength", 32768, NULL);
-
+    accumulator_ = gst_element_factory_make("accumulator", "accumulator");
+    if (NULL == accumulator_) {
+        ADK_LOG_ERROR(LOGTAG "Couldn't create accumulator plugin");
+        return -1;
+    }
     ttpoffsetadder_ = gst_element_factory_make("ttpoffsetadder", "mpl-ttpoffsetadder");
     if (!ttpoffsetadder_) {
         ADK_LOG_ERROR(LOGTAG "Couldn't create ttpoffsetadder plugin\n");
