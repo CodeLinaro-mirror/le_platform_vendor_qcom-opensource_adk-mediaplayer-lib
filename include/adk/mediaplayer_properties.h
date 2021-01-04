@@ -31,7 +31,7 @@
 
 /*********structure for format info****************/
 typedef struct {
-    std::vector<std::string> encoding_formats_;
+    std::string encoding_format_;
     std::string format_proplist_;
 } format_info_t;
 
@@ -47,7 +47,7 @@ typedef struct {
     std::string name_;
     uint32_t id_;
     PADeviceSampleSpec_t sample_spec_;
-    format_info_t format_info_;
+    std::vector<format_info_t> supported_formats_;
     uint8_t channels_;
     std::vector<std::string> channel_map_;
     uint64_t buffer_size_ = UINT64_MAX;
