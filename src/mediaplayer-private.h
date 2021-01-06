@@ -233,25 +233,41 @@ struct PPTopology {
 #define QAP_DAP_LEVELER_IN_TARGET_DOLBY -496
 #define QAP_DAP_LEVELER_OUT_TARGET_DOLBY_NO_AMP -496
 
-#define MAX_XML_FILE_NAME_LENGTH 1024
-#define MAX_ENDPOINT_NAME_LENGTH 1024
-
 /**
  * @name Speaker pair index definitions
  * These specify the index of each allowed set of speakers in the bitmask.
  * @{
  */
-#define AR_SPEAKER_LFH_RFH_INDEX (8)  /**< Lfh/Rfh   (2 speakers) */
-#define AR_SPEAKER_LTF_RTF_INDEX (9)  /**< Ltf/Rtf   (2 speakers) */
-#define AR_SPEAKER_LTM_RTM_INDEX (10) /**< Ltm/Rtm   (2 speakers) */
-#define AR_SPEAKER_LTR_RTR_INDEX (11) /**< Ltr/Rtr   (2 speakers) */
-#define AR_SPEAKER_LRH_RRH_INDEX (12) /**< Lrh/Rrh   (2 speakers) */
+#define AR_SPEAKER_L_R_INDEX       (0)  /**< L/R       (2 speakers) */
+#define AR_SPEAKER_C_INDEX         (1)  /**< C         (1 speaker)  */
+#define AR_SPEAKER_LFE_INDEX       (2)  /**< LFE       (1 speaker)  */
+#define AR_SPEAKER_LS_RS_INDEX     (3)  /**< Ls/Rs     (2 speakers) */
+#define AR_SPEAKER_LRS_RRS_INDEX   (4)  /**< Lrs/Rrs   (2 speakers) */
 
-#define AR_SPEAKER_SH_INDEX (19) /**< Sh        (1 speaker)  */
+#define AR_SPEAKER_CS_INDEX        (5)  /**< Cs        (1 speaker)  */
+#define AR_SPEAKER_LC_RC_INDEX     (6)  /**< Lc/Rc     (2 speakers) */
+#define AR_SPEAKER_LW_RW_INDEX     (7)  /**< Lw/Rw     (2 speakers) */
+
+#define AR_SPEAKER_LFH_RFH_INDEX   (8)  /**< Lfh/Rfh   (2 speakers) */
+#define AR_SPEAKER_LTF_RTF_INDEX   (9)  /**< Ltf/Rtf   (2 speakers) */
+#define AR_SPEAKER_LTM_RTM_INDEX   (10) /**< Ltm/Rtm   (2 speakers) */
+#define AR_SPEAKER_LTR_RTR_INDEX   (11) /**< Ltr/Rtr   (2 speakers) */
+#define AR_SPEAKER_LRH_RRH_INDEX   (12) /**< Lrh/Rrh   (2 speakers) */
+
+#define AR_SPEAKER_LSC_RSC_INDEX   (13) /**< Lsc/Rsc   (2 speakers) */
+#define AR_SPEAKER_LS1_RS1_INDEX   (14) /**< Ls1/Rs2   (2 speakers) */
+#define AR_SPEAKER_LS2_RS2_INDEX   (15) /**< Ls2/Rs2   (2 speakers) */
+#define AR_SPEAKER_LRS1_RRS1_INDEX (16) /**< Lrs1/Rrs1 (2 speakers) */
+#define AR_SPEAKER_LRS2_RRS2_INDEX (17) /**< Lrs2/Rrs2 (2 speakers) */
+#define AR_SPEAKER_LCS_RCS_INDEX   (18) /**< Lcs/Rcs   (2 speakers) */
+#define AR_SPEAKER_SH_INDEX        (19) /**< Sh        (1 speaker)  */
 /** @} */
 
+/** @brief Limit of speaker mask indices */
+#define AR_SPEAKER_MASK_MAX_INDEX (AR_SPEAKER_SH_INDEX)
+
 /** @brief Creates a speaker mask for the given speaker (pair) index */
-#define AR_SPEAKER_MASK(X) ((unsigned long)1 << AR_SPEAKER_##X##_INDEX)
+#define AR_SPEAKER_MASK(X)             ((unsigned long)1 << AR_SPEAKER_##X##_INDEX)
 
 /**
  * @anchor speaker_masks
@@ -262,25 +278,194 @@ struct PPTopology {
  * specification to determine if a particular speaker configuration is valid.
  * @{
  */
+#define AR_SPEAKER_L_R_MASK       AR_SPEAKER_MASK(L_R)       /**< L/R       (2 speakers) */
+#define AR_SPEAKER_C_MASK         AR_SPEAKER_MASK(C)         /**< C         (1 speaker)  */
+#define AR_SPEAKER_LFE_MASK       AR_SPEAKER_MASK(LFE)       /**< LFE       (1 speaker)  */
+#define AR_SPEAKER_LS_RS_MASK     AR_SPEAKER_MASK(LS_RS)     /**< Ls/Rs     (2 speakers) */
+#define AR_SPEAKER_LRS_RRS_MASK   AR_SPEAKER_MASK(LRS_RRS)   /**< Lrs/Rrs   (2 speakers) */
 
-#define AR_SPEAKER_LFH_RFH_MASK AR_SPEAKER_MASK(LFH_RFH) /**< Lfh/Rfh   (2 speakers) */
-#define AR_SPEAKER_LTF_RTF_MASK AR_SPEAKER_MASK(LTF_RTF) /**< Ltf/Rtf   (2 speakers) */
-#define AR_SPEAKER_LTM_RTM_MASK AR_SPEAKER_MASK(LTM_RTM) /**< Ltm/Rtm   (2 speakers) */
-#define AR_SPEAKER_LTR_RTR_MASK AR_SPEAKER_MASK(LTR_RTR) /**< Ltr/Rtr   (2 speakers) */
-#define AR_SPEAKER_LRH_RRH_MASK AR_SPEAKER_MASK(LRH_RRH) /**< Lrh/Rrh   (2 speakers) */
+#define AR_SPEAKER_CS_MASK        AR_SPEAKER_MASK(CS)        /**< Cs        (1 speaker)  */
+#define AR_SPEAKER_LC_RC_MASK     AR_SPEAKER_MASK(LC_RC)     /**< Lc/Rc     (2 speakers) */
+#define AR_SPEAKER_LW_RW_MASK     AR_SPEAKER_MASK(LW_RW)     /**< Lw/Rw     (2 speakers) */
 
-#define AR_SPEAKER_SH_MASK AR_SPEAKER_MASK(SH) /**< SH        (1 speaker)  */
+#define AR_SPEAKER_LFH_RFH_MASK   AR_SPEAKER_MASK(LFH_RFH)   /**< Lfh/Rfh   (2 speakers) */
+#define AR_SPEAKER_LTF_RTF_MASK   AR_SPEAKER_MASK(LTF_RTF)   /**< Ltf/Rtf   (2 speakers) */
+#define AR_SPEAKER_LTM_RTM_MASK   AR_SPEAKER_MASK(LTM_RTM)   /**< Ltm/Rtm   (2 speakers) */
+#define AR_SPEAKER_LTR_RTR_MASK   AR_SPEAKER_MASK(LTR_RTR)   /**< Ltr/Rtr   (2 speakers) */
+#define AR_SPEAKER_LRH_RRH_MASK   AR_SPEAKER_MASK(LRH_RRH)   /**< Lrh/Rrh   (2 speakers) */
 
-/** @} */
+#define AR_SPEAKER_LSC_RSC_MASK   AR_SPEAKER_MASK(LSC_RSC)   /**< Lsc/Rsc   (2 speakers) */
+#define AR_SPEAKER_LS1_RS1_MASK   AR_SPEAKER_MASK(LS1_RS1)   /**< Ls1/Rs2   (2 speakers) */
+#define AR_SPEAKER_LS2_RS2_MASK   AR_SPEAKER_MASK(LS2_RS2)   /**< Ls2/Rs2   (2 speakers) */
+#define AR_SPEAKER_LRS1_RRS1_MASK AR_SPEAKER_MASK(LRS1_RRS1) /**< Lrs1/Rrs1 (2 speakers) */
+#define AR_SPEAKER_LRS2_RRS2_MASK AR_SPEAKER_MASK(LRS2_RRS2) /**< Lrs2/Rrs2 (2 speakers) */
+#define AR_SPEAKER_LCS_RCS_MASK   AR_SPEAKER_MASK(LCS_RCS)   /**< Lcs/Rcs   (2 speakers) */
+#define AR_SPEAKER_SH_MASK        AR_SPEAKER_MASK(SH)        /**< SH        (1 speaker)  */
+
+#define AR_SPEAKER_70_MASK  ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
+                            | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK )
+
+#define AR_SPEAKER_71_MASK  ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
+                            | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                            | AR_SPEAKER_LRS_RRS_MASK )
+
+#define AR_SPEAKER_712_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
+                            | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                            | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LTM_RTM_MASK )
+
+#define AR_SPEAKER_702_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
+                            | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK \
+                            | AR_SPEAKER_LTM_RTM_MASK )
+
+#define AR_SPEAKER_714_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
+                            | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                            | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LTF_RTF_MASK \
+                            | AR_SPEAKER_LTR_RTR_MASK )
+
+#define AR_SPEAKER_704_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
+                            | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK \
+                            | AR_SPEAKER_LTF_RTF_MASK | AR_SPEAKER_LTR_RTR_MASK )
+
+#define AR_SPEAKER_60_MASK  ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK \
+                            | AR_SPEAKER_LRS_RRS_MASK )
+
+#define AR_SPEAKER_61_MASK  ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK \
+                            | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK )
+
+#define AR_SPEAKER_612_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK \
+                            | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK \
+                            | AR_SPEAKER_LTM_RTM_MASK )
+
+#define AR_SPEAKER_602_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK \
+                            | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LTM_RTM_MASK )
+
+#define AR_SPEAKER_614_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK \
+                            | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK \
+                            | AR_SPEAKER_LTF_RTF_MASK | AR_SPEAKER_LTR_RTR_MASK )
+
+#define AR_SPEAKER_604_MASK ( AR_SPEAKER_L_R_MASK \
+                            | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK \
+                            | AR_SPEAKER_LTF_RTF_MASK | AR_SPEAKER_LTR_RTR_MASK )
+
+#define AR_SPEAKER_50_MASK  ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
+                            | AR_SPEAKER_LS_RS_MASK )
+
+#define AR_SPEAKER_51_MASK  ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
+                            | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK )
+
+#define AR_SPEAKER_512_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
+                            | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                            | AR_SPEAKER_LTM_RTM_MASK )
+
+#define AR_SPEAKER_502_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
+                            | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LTM_RTM_MASK )
+
+#define AR_SPEAKER_514_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
+                            | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                            | AR_SPEAKER_LTF_RTF_MASK | AR_SPEAKER_LTR_RTR_MASK )
+
+#define AR_SPEAKER_504_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
+                            | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LTF_RTF_MASK \
+                            | AR_SPEAKER_LTR_RTR_MASK )
+
+#define AR_SPEAKER_40_MASK  ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK)
+
+#define AR_SPEAKER_41_MASK  ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK \
+                            | AR_SPEAKER_LS_RS_MASK )
+
+#define AR_SPEAKER_412_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK \
+                            | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LTM_RTM_MASK )
+
+#define AR_SPEAKER_402_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK \
+                            | AR_SPEAKER_LTM_RTM_MASK )
+
+#define AR_SPEAKER_414_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK \
+                            | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LTF_RTF_MASK \
+                            | AR_SPEAKER_LTR_RTR_MASK )
+
+#define AR_SPEAKER_404_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK \
+                            | AR_SPEAKER_LTF_RTF_MASK | AR_SPEAKER_LTR_RTR_MASK )
+
+
+#define AR_SPEAKER_312_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
+                            | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LTM_RTM_MASK )
+
+#define AR_SPEAKER_302_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
+                            | AR_SPEAKER_LTM_RTM_MASK )
+
+#define AR_SPEAKER_20_MASK  ( AR_SPEAKER_L_R_MASK )
+
+#define AR_SPEAKER_21_MASK  ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK )
+
+#define AR_SPEAKER_30_MASK  ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK )
+
+#define AR_SPEAKER_31_MASK  ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LFE_MASK )
+
+#define AR_SPEAKER_212_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK \
+                            | AR_SPEAKER_LTM_RTM_MASK )
+
+#define AR_SPEAKER_202_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_LTM_RTM_MASK )
+
+#define AR_SPEAKER_211_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK \
+                            | AR_SPEAKER_SH_MASK )
+
+#define AR_SPEAKER_201_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_SH_MASK )
+
+#define AR_SPEAKER_311_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
+                            | AR_SPEAKER_LFE_MASK | AR_SPEAKER_SH_MASK )
+
+#define AR_SPEAKER_301_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
+                            | AR_SPEAKER_SH_MASK )
+
+#define AR_SPEAKER_411_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK \
+                            | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_SH_MASK )
+
+#define AR_SPEAKER_401_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK \
+                            | AR_SPEAKER_SH_MASK )
+
+#define AR_SPEAKER_511_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
+                            | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                            | AR_SPEAKER_SH_MASK )
+
+#define AR_SPEAKER_501_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
+                            | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_SH_MASK )
+
+/**
+ * @brief Tests whether the given speaker mask represents a single speaker (as
+ * opposed to a pair of speakers).
+ */
+#define AR_SPEAKER_IS_SINGLE(MASK)    \
+    (   (MASK == AR_SPEAKER_C_MASK)   \
+    ||  (MASK == AR_SPEAKER_LFE_MASK) \
+    ||  (MASK == AR_SPEAKER_CS_MASK)  \
+    ||  (MASK == AR_SPEAKER_SH_MASK))
 
 /** @brief Combined mask for all height speakers. */
-#define AR_SPEAKER_HEIGHTS_MASK   \
-    (AR_SPEAKER_LFH_RFH_MASK      \
-        | AR_SPEAKER_LTF_RTF_MASK \
-        | AR_SPEAKER_LTM_RTM_MASK \
-        | AR_SPEAKER_LTR_RTR_MASK \
-        | AR_SPEAKER_LRH_RRH_MASK \
-        | AR_SPEAKER_SH_MASK)
+#define AR_SPEAKER_HEIGHTS_MASK                 \
+  ( AR_SPEAKER_LFH_RFH_MASK                     \
+    | AR_SPEAKER_LTF_RTF_MASK                   \
+    | AR_SPEAKER_LTM_RTM_MASK                   \
+    | AR_SPEAKER_LTR_RTR_MASK                   \
+    | AR_SPEAKER_LRH_RRH_MASK                   \
+    | AR_SPEAKER_SH_MASK                        \
+    )
+
+#define AR_SPEAKER_EXTENDED_MASK                \
+  ( AR_SPEAKER_CS_MASK                          \
+    | AR_SPEAKER_LC_RC_MASK                     \
+    | AR_SPEAKER_LSC_RSC_MASK                   \
+    | AR_SPEAKER_LW_RW_MASK                     \
+    | AR_SPEAKER_LS1_RS1_MASK                   \
+    | AR_SPEAKER_LS2_RS2_MASK                   \
+    | AR_SPEAKER_LRS1_RRS1_MASK                 \
+    | AR_SPEAKER_LRS2_RRS2_MASK                 \
+    | AR_SPEAKER_LCS_RCS_MASK                   \
+    | AR_SPEAKER_LFH_RFH_MASK                   \
+    | AR_SPEAKER_LRH_RRH_MASK                   \
+    )
+
+#define MAX_XML_FILE_NAME_LENGTH 1024
+#define MAX_ENDPOINT_NAME_LENGTH 1024
 
 namespace adk {
 
@@ -460,6 +645,97 @@ struct dap_dbus_handle {
     dpf_param_static_datmos_dap static_params;
     dpf_param_dynamic_datmos_dap dynamic_params;
 };
+
+/* structure for channel configuration */
+typedef struct dlb_dap_channel_format {
+    int ground_channel_num; /**< number of ground channels */
+    int height_channel_num; /**< number of height channels */
+    int lfe; /**< is lfe channel present    */
+
+    int channel_num; /**< ground + height + lfe     */
+} dlb_dap_channel_format_t;
+
+/* DAP property set */
+typedef struct dap_param {
+
+    /* dialog enhancer*/
+    dialog_enhancer_t de_var;
+
+    /* volume leveler */
+    volume_leveler_t volume;
+
+    /* virtual bass */
+    virtual_bass_t virt_bass;
+
+    /* bass enhancer */
+    bass_enhancer_t bass_enhancer;
+
+    /* virtulizer */
+    virtualizer_t virtualizer;
+
+    /* audio regultor tuning */
+    regulator_t regulator;
+
+    /* audio regulator */
+    audio_regulator_t audio_regulator;
+
+    /* media intelligence */
+    media_intelligence_t media_intelligence;
+
+    /* intelligent equilizer */
+    intelligent_equalizer_t intelligent_equalizer;
+
+    /* volume max boost level */
+    int32_t volmax_boost;
+
+    /* system gain */
+    int32_t system_gain;
+
+    /* post gain */
+    int32_t post_gain;
+
+    /* surround boost */
+    int32_t surround_boost;
+
+    /* pregain */
+    int32_t pregain;
+
+    /* rear height filter mode */
+    int32_t rear_height_filter_mode;
+
+    /* height filter mode */
+    int32_t height_filter_mode;
+
+    /* volume modeler enable */
+    bool volume_modeler_enable;
+
+    /* surround decoder enable */
+    bool surrond_decoder_enable;
+
+    /* surround decoder centre spreading enable */
+    bool surround_decoder_center_spreading_enable;
+
+    /* calibartion boost */
+    bool calibration_boost;
+
+    /* volume modeler calibration boost */
+    bool volume_modeler_calibration;
+
+    /* enable bass extraction */
+    bool bass_extraction_enable;
+
+    /* set bass extraction cutoff freq */
+    int32_t bass_extraction_cutoff_freq;
+
+    /* set bass extraction lfe gain*/
+    int32_t bass_extraction_lfe_gain;
+
+    /* check flags for each props */
+
+    bool is_media_intelligence_set;bool is_bass_extraction_cutoff_freq_set;bool is_bass_extraction_enable_set;bool is_post_gain_set;bool is_pregain_set;bool is_surround_boost_set;bool audio_optimizer_enable;bool process_optimizer_enable;bool pass_through;
+
+    bool is_rear_height_filter_mode_set;bool is_height_filter_mode_set;bool is_process_optimizer_enable_set;bool is_audio_optimizer_enable_set;bool is_volume_modeler_enable_set;bool is_surround_decoder_center_spreading_enable_set;bool is_surrond_decoder_enable_set;bool is_calibration_boost_set;bool is_volume_modeler_calibration_set;bool is_output_mode_set;bool is_volmax_boost_set;bool is_regualtor_tuning_set;bool is_system_gain_set;bool is_pass_through_set;
+} dap_params_t;
 
 /*structure to store dsd properties*/
 struct dsd_props {
@@ -1060,6 +1336,8 @@ class MediaPlayerPrivate {
 
     struct dap_dbus_handle dap_props;
     void DapPropInitialize();
+    uint64_t dlb_dap_update_static (struct dap_dbus_handle *u, GstElement *dap, gst_dolby_graph_type_t dolby_graph);
+    void dlb_dap_update_dynamic (struct dap_dbus_handle *u, GstElement *dap);
 
     // Callback functions for handling Dap pointer properties
     void UpdateDapEnableStatus(void *value);

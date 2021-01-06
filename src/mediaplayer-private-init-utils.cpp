@@ -283,8 +283,10 @@ void MediaPlayerPrivate::InitDelayTables() {
 }
 
 void MediaPlayerPrivate::DapPropInitialize() {
-    /* set default values*/
+     /* initialize everything to '0' */
+     memset(&dap_props, 0, sizeof(dap_dbus_handle));
 
+    /* set default values*/
     dap_props.dynamic_params.b_vlamp = false;
     dap_props.static_params.virt_mode = DATMOS_VIRT_SPEAKER;
     dap_props.static_params.front_angle = 15;
