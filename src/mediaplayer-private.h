@@ -84,6 +84,7 @@ constexpr const char dbus_type_to_str<Args...>::value[];
 #endif /* PP_CONFIG_ENABLED */
 
 typedef enum {
+    GST_GRAPH_TYPE_IIDK,
     GST_GRAPH_TYPE_DOLBY_DEC_DAP,
     GST_GRAPH_TYPE_DOLBY_DEC_ONLY,
     GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP, /*regular graph */
@@ -429,6 +430,304 @@ struct PPTopology {
 
 #define AR_SPEAKER_501_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
                             | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_SH_MASK )
+
+
+/*
+ * Dolby's Speaker Notation:
+ *
+ * L_R      : Left Right
+ * C        : Center
+ * LFE      : Low Frequency Effect
+ * LS_RS    : Left Right Surround
+ * LRS_RRS  : Left Right Rear Surround
+ * LW_RW    : Left Right Wide
+ * LTF_RTF  : Left Right Top Front
+ * LTM_RTM  : Left Right Top Middle
+ * LTR_RTR  : Left Right Top Rear
+ * LFH_RFH  : Left Right Front Height
+ */
+
+
+/* extended speakers */
+
+/* 9.1.6[3743] L_R, C, LFE, LS_RS, LRRS_RRS, LW_RW, LTM_RTM, LTF_RTF, LTR_RTR */
+#define AR_SPEAKER_916_TFTMTR_EXT_MASK ( AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK \
+                              | AR_SPEAKER_LFE_MASK |  AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK \
+                              | AR_SPEAKER_LW_RW_MASK | AR_SPEAKER_LTM_RTM_MASK | AR_SPEAKER_LTF_RTF_MASK \
+                              | AR_SPEAKER_LTR_RTR_MASK )
+
+
+/* ****** 4.x.x ****** */
+
+/* 4.0.2[265] L_R, LS_RS, LFH_RFH */
+#define AR_SPEAKER_402_FH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LFH_RFH_MASK)
+
+/* 4.1.2[269] L_R, LFE, LS_RS, LFH_RFH */
+#define AR_SPEAKER_412_FH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK \
+                                    | AR_SPEAKER_LS_RS_MASK |  AR_SPEAKER_LFH_RFH_MASK)
+
+/* 4.0.4[4617] L_R, LS_RS, LTF_RTF, LRH_RRH */
+#define AR_SPEAKER_404_TFRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LTF_RTF_MASK \
+                                      | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 4.1.4[4621] L_R, LFE, LS_RS, LTF_RTF, LRH_RRH */
+#define AR_SPEAKER_414_TFRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LTF_RTF_MASK | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 4.0.4[2313] L_R, LS_RS, LFH_RFH, LTR_RTR */
+#define AR_SPEAKER_404_FHTR_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LFH_RFH_MASK \
+                                      | AR_SPEAKER_LTR_RTR_MASK)
+
+/* 4.1.4[2317] L_R, LFE, LS_RS, LFH_RFH, LTR_RTR */
+#define AR_SPEAKER_414_FHTR_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LFH_RFH_MASK | AR_SPEAKER_LTR_RTR_MASK)
+
+/* 4.0.4[4361] L_R, LS_RS, LFH_RFH, LRH_RRH */
+#define AR_SPEAKER_404_FHRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LFH_RFH_MASK \
+                                      | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 4.1.4[4365] L_R, LFE, LS_RS, LFH_RFH, LRH_RRH */
+#define AR_SPEAKER_414_FHRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LFH_RFH_MASK | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 4.0.4[1545] L_R, LS_RS, LTF_RTF, LTM_RTM */
+#define AR_SPEAKER_404_TFTM_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LTF_RTF_MASK \
+                                      | AR_SPEAKER_LTM_RTM_MASK)
+
+/* 4.1.4[1549] L_R, LFE, LS_RS, LTF_RTF, LTM_RTM */
+#define AR_SPEAKER_414_TFTM_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LTF_RTF_MASK | AR_SPEAKER_LTM_RTM_MASK)
+
+/* 4.0.4[1289] L_R, LS_RS, LFH_RFH, LTM_RTM */
+#define AR_SPEAKER_404_FHTM_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LFH_RFH_MASK \
+                                      | AR_SPEAKER_LTM_RTM_MASK)
+
+/* 4.1.4[1293] L_R, LFE, LS_RS, LFH_RFH, LTM_RTM */
+#define AR_SPEAKER_414_FHTM_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LFH_RFH_MASK | AR_SPEAKER_LTM_RTM_MASK)
+
+/* 4.0.4[3081] L_R, LS_RS, LTM_RTM, LTR_RTR */
+#define AR_SPEAKER_404_TMTR_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LTM_RTM_MASK \
+                                      | AR_SPEAKER_LTR_RTR_MASK)
+
+/* 4.1.4[3085] L_R, LFE, LS_RS, LTM_RTM, LTR_RTR */
+#define AR_SPEAKER_414_TMTR_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LTM_RTM_MASK | AR_SPEAKER_LTR_RTR_MASK)
+
+/* 4.0.4[5129] L_R, LS_RS, LTM_RTM, LRH_RRH */
+#define AR_SPEAKER_404_TMRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LTM_RTM_MASK \
+                                      | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 4.1.4[5133] L_R, LFE, LS_RS, LTM_RTM, LRH_RRH */
+#define AR_SPEAKER_414_TMRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LTM_RTM_MASK | AR_SPEAKER_LRH_RRH_MASK)
+
+/* ****** 5.x.x ****** */
+
+/* 5.0.2[267] L_R, C, LS_RS, LFH_RFH */
+#define AR_SPEAKER_502_FH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LS_RS_MASK \
+                                    | AR_SPEAKER_LFH_RFH_MASK)
+
+/* 5.1.2[271] L_R, C, LFE, LS_RS, LFH_RFH */
+#define AR_SPEAKER_512_FH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LFE_MASK \
+                                    | AR_SPEAKER_LS_RS_MASK |  AR_SPEAKER_LFH_RFH_MASK)
+
+/* 5.0.4[4619] L_R, C, LS_RS, LTF_RTF, LRH_RRH */
+#define AR_SPEAKER_504_TFRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LTF_RTF_MASK | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 5.1.4[4623] L_R, C, LFE, LS_RS, LTF_RTF, LRH_RRH */
+#define AR_SPEAKER_514_TFRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LFE_MASK \
+                                      | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LTF_RTF_MASK | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 5.0.4[2315] L_R, C, LS_RS, LFH_RFH, LTR_RTR */
+#define AR_SPEAKER_504_FHTR_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LFH_RFH_MASK | AR_SPEAKER_LTR_RTR_MASK)
+
+/* 5.1.4[2319] L_R, LFE, C, LS_RS, LFH_RFH, LTR_RTR */
+#define AR_SPEAKER_514_FHTR_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LFE_MASK \
+                                      | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LFH_RFH_MASK | AR_SPEAKER_LTR_RTR_MASK)
+
+/* 5.0.4[4363] L_R, C, LS_RS, LFH_RFH, LRH_RRH */
+#define AR_SPEAKER_504_FHRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LFH_RFH_MASK | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 5.0.4[4367] L_R, C, LFE, LS_RS, LFH_RFH, LRH_RRH */
+#define AR_SPEAKER_514_FHRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LFE_MASK \
+                                      | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LFH_RFH_MASK | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 5.0.4[1547] L_R, C, LS_RS, LTF_RTF, LTM_RTM */
+#define AR_SPEAKER_504_TFTM_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LTF_RTF_MASK | AR_SPEAKER_LTM_RTM_MASK)
+
+/* 5.0.4[1551] L_R, LFE, C, LS_RS, LTF_RTF, LTM_RTM */
+#define AR_SPEAKER_514_TFTM_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LFE_MASK \
+                                      | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LTF_RTF_MASK | AR_SPEAKER_LTM_RTM_MASK)
+
+/* 5.0.4[1291] L_R, C, LS_RS, LFH_RFH, LTM_RTM */
+#define AR_SPEAKER_504_FHTM_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LFH_RFH_MASK | AR_SPEAKER_LTM_RTM_MASK)
+
+/* 5.1.4[1295] L_R, C, LFE, LS_RS, LFH_RFH, LTM_RTM */
+#define AR_SPEAKER_514_FHTM_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK| AR_SPEAKER_LFE_MASK \
+                                      | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LFH_RFH_MASK | AR_SPEAKER_LTM_RTM_MASK)
+
+/* 5.0.4[3083] L_R, C, LS_RS, LTM_RTM, LTR_RTR */
+#define AR_SPEAKER_504_TMTR_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LTM_RTM_MASK | AR_SPEAKER_LTR_RTR_MASK)
+
+/* 5.1.4[3087] L_R, C, LFE, LS_RS, LTM_RTM, LTR_RTR */
+#define AR_SPEAKER_514_TMTR_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LFE_MASK \
+                                      | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LTM_RTM_MASK | AR_SPEAKER_LTR_RTR_MASK)
+
+/* 5.0.4[5131] L_R, C, LS_RS, LTM_RTM, LRH_RRH */
+#define AR_SPEAKER_504_TMRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LTM_RTM_MASK | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 5.1.4[5135] L_R, C, LFE, LS_RS, LTM_RTM, LRH_RRH */
+#define AR_SPEAKER_514_TMRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LFE_MASK \
+                                      | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LTM_RTM_MASK | AR_SPEAKER_LRH_RRH_MASK)
+
+/* ****** 6.x.x ****** */
+
+/* 6.0.2[281] L_R, LS_RS, LRS_RRS, LFH_RFH */
+#define AR_SPEAKER_602_FH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK \
+                                    | AR_SPEAKER_LFH_RFH_MASK)
+
+/* 6.1.2[285] L_R, LFE, LS_RS, LRS_RRS, LFH_RFH */
+#define AR_SPEAKER_612_FH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                                    | AR_SPEAKER_LRS_RRS_MASK |  AR_SPEAKER_LFH_RFH_MASK)
+
+/* 6.0.4[4633] L_R, LS_RS, LRS_RRS, LTF_RTF, LRH_RRH */
+#define AR_SPEAKER_604_TFRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK \
+                                      | AR_SPEAKER_LTF_RTF_MASK | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 6.1.4[4637] L_R, LFE, LS_RS, LRS_RRS, LTF_RTF, LRH_RRH */
+#define AR_SPEAKER_614_TFRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LTF_RTF_MASK | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 6.0.4[2329] L_R, LS_RS, LRS_RRS, LFH_RFH, LTR_RTR */
+#define AR_SPEAKER_604_FHTR_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK \
+                                      | AR_SPEAKER_LFH_RFH_MASK | AR_SPEAKER_LTR_RTR_MASK)
+
+/* 6.1.4[2333] L_R, LFE, LS_RS, LRS_RRS, LFH_RFH, LTR_RTR */
+#define AR_SPEAKER_614_FHTR_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LFH_RFH_MASK | AR_SPEAKER_LTR_RTR_MASK)
+
+/* 6.0.4[4377] L_R, LS_RS, LRS_RRS, LFH_RFH, LRH_RRH */
+#define AR_SPEAKER_604_FHRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK \
+                                      | AR_SPEAKER_LFH_RFH_MASK | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 6.0.4[4381] L_R, LFE, LS_RS, LRS_RRS, LFH_RFH, LRH_RRH */
+#define AR_SPEAKER_614_FHRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LFH_RFH_MASK | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 6.0.4[1561] L_R, LS_RS, LRS_RRS, LTF_RTF, LTM_RTM */
+#define AR_SPEAKER_604_TFTM_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK \
+                                      | AR_SPEAKER_LTF_RTF_MASK | AR_SPEAKER_LTM_RTM_MASK)
+
+/* 6.0.4[1565] L_R, LFE, LS_RS, LRS_RRS, LTF_RTF, LTM_RTM */
+#define AR_SPEAKER_614_TFTM_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LTF_RTF_MASK | AR_SPEAKER_LTM_RTM_MASK)
+
+/* 6.0.4[1305] L_R, LS_RS, LRS_RRS, LFH_RFH, LTM_RTM */
+#define AR_SPEAKER_604_FHTM_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK \
+                                      | AR_SPEAKER_LFH_RFH_MASK | AR_SPEAKER_LTM_RTM_MASK)
+
+/* 6.1.4[1309] L_R, LFE, LS_RS, LRS_RRS, LFH_RFH, LTM_RTM */
+#define AR_SPEAKER_614_FHTM_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LFH_RFH_MASK | AR_SPEAKER_LTM_RTM_MASK)
+
+/* 6.0.4[3097] L_R, LS_RS, LRS_RRS, LTM_RTM, LTR_RTR */
+#define AR_SPEAKER_604_TMTR_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK\
+                                      | AR_SPEAKER_LTM_RTM_MASK | AR_SPEAKER_LTR_RTR_MASK)
+
+/* 6.1.4[3101] L_R, LFE, LS_RS, LRS_RRS, LTM_RTM, LTR_RTR */
+#define AR_SPEAKER_614_TMTR_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LTM_RTM_MASK | AR_SPEAKER_LTR_RTR_MASK)
+
+/* 6.0.4[5145] L_R, LS_RS, LRS_RRS, LTM_RTM, LRH_RRH */
+#define AR_SPEAKER_604_TMRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK \
+                                      | AR_SPEAKER_LTM_RTM_MASK | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 6.1.4[5135] L_R, LFE, LS_RS, LRS_RRS, LTM_RTM, LRH_RRH */
+#define AR_SPEAKER_614_TMRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_LFE_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LTM_RTM_MASK | AR_SPEAKER_LRH_RRH_MASK)
+
+/* ****** 7.x.x ****** */
+
+/* 7.0.2[283] L_R, C, LS_RS, LRS_RRS, LFH_RFH */
+#define AR_SPEAKER_702_FH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LS_RS_MASK \
+                                    | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LFH_RFH_MASK)
+
+/* 7.1.2[287] L_R, C, LFE, LS_RS, LRS_RRS, LFH_RFH */
+#define AR_SPEAKER_712_FH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LFE_MASK \
+                                    | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LS_RS_MASK |  AR_SPEAKER_LFH_RFH_MASK)
+
+/* 7.0.4[4635] L_R, C, LS_RS, LRS_RRS, LTF_RTF, LRH_RRH */
+#define AR_SPEAKER_704_TFRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LTF_RTF_MASK | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 7.1.4[4639] L_R, C, LFE, LS_RS, LRS_RRS, LTF_RTF, LRH_RRH */
+#define AR_SPEAKER_714_TFRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LFE_MASK \
+                                      | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LTF_RTF_MASK \
+                                      | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 7.0.4[2331] L_R, C, LS_RS, LRS_RRS, LFH_RFH, LTR_RTR */
+#define AR_SPEAKER_704_FHTR_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LFH_RFH_MASK | AR_SPEAKER_LTR_RTR_MASK)
+
+/* 7.1.4[2335] L_R, LFE, C, LS_RS, LRS_RRS, LFH_RFH, LTR_RTR */
+#define AR_SPEAKER_714_FHTR_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LFE_MASK \
+                                      | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LFH_RFH_MASK \
+                                      | AR_SPEAKER_LTR_RTR_MASK)
+
+/* 7.0.4[4379] L_R, C, LS_RS, LRS_RRS, LFH_RFH, LRH_RRH */
+#define AR_SPEAKER_704_FHRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LFH_RFH_MASK | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 7.0.4[4383] L_R, C, LFE, LS_RS, LRS_RRS, LFH_RFH, LRH_RRH */
+#define AR_SPEAKER_714_FHRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LFE_MASK \
+                                      | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LFH_RFH_MASK \
+                                      | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 7.0.4[1563] L_R, C, LS_RS, LRS_RRS, LTF_RTF, LTM_RTM */
+#define AR_SPEAKER_704_TFTM_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LTF_RTF_MASK | AR_SPEAKER_LTM_RTM_MASK)
+
+/* 7.0.4[1567] L_R, LFE, C, LS_RS, LRS_RRS, LTF_RTF, LTM_RTM */
+#define AR_SPEAKER_714_TFTM_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LFE_MASK \
+                                      | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LTF_RTF_MASK \
+                                      | AR_SPEAKER_LTM_RTM_MASK)
+
+/* 7.0.4[1307] L_R, C, LS_RS, LRS_RRS, LFH_RFH, LTM_RTM */
+#define AR_SPEAKER_704_FHTM_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LFH_RFH_MASK | AR_SPEAKER_LTM_RTM_MASK)
+
+/* 7.1.4[1311] L_R, C, LFE, LS_RS, LRS_RRS, LFH_RFH, LTM_RTM */
+#define AR_SPEAKER_714_FHTM_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK| AR_SPEAKER_LFE_MASK \
+                                      | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LFH_RFH_MASK \
+                                      | AR_SPEAKER_LTM_RTM_MASK)
+
+/* 7.0.4[3099] L_R, C, LS_RS, LRS_RRS, LTM_RTM, LTR_RTR */
+#define AR_SPEAKER_704_TMTR_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LTM_RTM_MASK | AR_SPEAKER_LTR_RTR_MASK)
+
+/* 7.1.4[3103] L_R, C, LFE, LS_RS, LRS_RRS, LTM_RTM, LTR_RTR */
+#define AR_SPEAKER_714_TMTR_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LFE_MASK \
+                                      | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LTM_RTM_MASK \
+                                      | AR_SPEAKER_LTR_RTR_MASK)
+
+/* 7.0.4[5147] L_R, C, LS_RS, LRS_RRS, LTM_RTM, LRH_RRH */
+#define AR_SPEAKER_704_TMRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LS_RS_MASK \
+                                      | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LTM_RTM_MASK | AR_SPEAKER_LRH_RRH_MASK)
+
+/* 7.1.4[5151] L_R, C, LFE, LS_RS, LRS_RRS, LTM_RTM, LRH_RRH */
+#define AR_SPEAKER_714_TMRH_EXT_MASK (AR_SPEAKER_L_R_MASK | AR_SPEAKER_C_MASK | AR_SPEAKER_LFE_MASK \
+                                      | AR_SPEAKER_LS_RS_MASK | AR_SPEAKER_LRS_RRS_MASK | AR_SPEAKER_LTM_RTM_MASK \
+                                      | AR_SPEAKER_LRH_RRH_MASK)
+
+/** @} */
 
 /**
  * @brief Tests whether the given speaker mask represents a single speaker (as
@@ -918,7 +1217,7 @@ class MediaPlayerPrivate {
     std::string current_codec_;
     gchar *sink_name_ = "splitter_music";
 
-    gint64 spkr_mask_ = 3081;
+    gint64 spkr_mask_ = 1039;
 
     bool reg_graph_ = false;
     bool ext_graph_ = false;
@@ -1052,7 +1351,6 @@ class MediaPlayerPrivate {
 #endif
     GstElement *CreateVirtualxPostprocBin();
     GstElement *CreateDolbyPostprocBin();
-    void get_dolby_graph();
     int link_topology_plugins();
     int CreateDolbyPPBin(GstElement *element);
     int CreateVirtualxPPBin(GstElement *element);
@@ -1338,6 +1636,7 @@ class MediaPlayerPrivate {
     void DapPropInitialize();
     uint64_t dlb_dap_update_static (struct dap_dbus_handle *u, GstElement *dap, gst_dolby_graph_type_t dolby_graph);
     void dlb_dap_update_dynamic (struct dap_dbus_handle *u, GstElement *dap);
+    void InitDolbyRelated();
 
     // Callback functions for handling Dap pointer properties
     void UpdateDapEnableStatus(void *value);
