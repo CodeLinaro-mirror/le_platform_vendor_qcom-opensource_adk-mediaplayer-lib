@@ -2162,16 +2162,6 @@ int MediaPlayerPrivate::link_topology_plugins() {
     return 0;
 }
 
-void MediaPlayerPrivate::get_dolby_graph() {
-    if (std::find(reg.begin(), reg.end(), spkr_mask_) != reg.end()) {
-        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP;
-        ADK_LOG_INFO(LOGTAG " Dolby graph to be applied: regular graph\n");
-    } else if (std::find(ext.begin(), ext.end(), spkr_mask_) != ext.end()) {
-        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR;
-        ADK_LOG_INFO(LOGTAG " Dolby graph to be applied: extended graph\n");
-    }
-}
-
 int MediaPlayerPrivate::CreateVirtualxPPBin(GstElement *element) {
     gchar *name;
     const gchar *name1;
@@ -2315,7 +2305,7 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
         }
     }
 
-    get_dolby_graph();
+    InitDolbyRelated();
 
     pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "audioresampler");
     if (pp_element) {
@@ -3473,6 +3463,14 @@ int MediaPlayerPrivate::AddDolbyPP() {
 
 bool MediaPlayerPrivate::MakePPPlugins() {
     ADK_LOG_INFO(LOGTAG "MakePPPlugins: Read the PP topology\n");
+    oar_ = gst_element_factory_make("oar", "oar");
+    if (!oar_) {
+        GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby OAR not found! Atmos processing is disabled");
+        ADK_LOG_WARNING(LOGTAG "Dolby OAR not found! Atmos processing is disabled");
+        oar_ = gst_element_factory_make("identity", "oar_passthrough");
+        g_object_set(G_OBJECT(oar_), "signal-handoffs", FALSE, NULL);
+        PluginNameToElement.insert({adk::mediaplayerlib::kDap, oar_});
+    }
     for (auto j = codec_topology_.CodecPluginVector.begin();
          j != codec_topology_.CodecPluginVector.end(); j++) {
         ADK_LOG_INFO(LOGTAG "The codec name is %s\n", j->codec_name.c_str());
@@ -3490,6 +3488,7 @@ bool MediaPlayerPrivate::MakePPPlugins() {
                         if ((k->plugin_name.compare("dap")) == 0) {
                             g_print("Plugin is DAP\n");
                             dap_ = temp;
+                            InitDolbyRelated();
                             dlb_dap_update_dynamic (&dap_props, dap_);
                         }
                         g_print("created %s\n", k->plugin_name.c_str());
@@ -3507,15 +3506,6 @@ bool MediaPlayerPrivate::MakePPPlugins() {
     }
 
     InitDolbyPP();
-
-    oar_ = gst_element_factory_make("oar", "oar");
-    if (!oar_) {
-        GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby OAR not found! Atmos processing is disabled");
-        ADK_LOG_WARNING(LOGTAG "Dolby OAR not found! Atmos processing is disabled");
-        oar_ = gst_element_factory_make("identity", "oar_passthrough");
-        g_object_set(G_OBJECT(oar_), "signal-handoffs", FALSE, NULL);
-        PluginNameToElement.insert({adk::mediaplayerlib::kDap, oar_});
-    }
 
     melod_drc_audioconvert_dev_ = gst_element_factory_make("audioconvert", "melodaudioconvertdrc");
     if (!melod_drc_audioconvert_dev_) {
@@ -4518,6 +4508,7 @@ void MediaPlayerPrivate::DapStaticPropUpdate(std::string key, void *value) {
             __func__, dap_props.static_params.rear_surr_angle);
     } else if (key == "SpeakerPresenceMask") {
         dap_props.static_params.updated_speakers = *(static_cast<uint64_t *>(value));
+        spkr_mask_ = dap_props.static_params.updated_speakers;
         dap_props.static_params.is_speakers_updated = true;
         ADK_LOG_INFO("%s, " LOGTAG " %s, value is - %d", app_name_.c_str(),
             __func__, dap_props.static_params.updated_speakers);
@@ -5677,5 +5668,231 @@ void MediaPlayerPrivate::dlb_dap_update_dynamic (struct dap_dbus_handle *u, GstE
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "dlb_dap_update_dynamic: bass_enhancement_width = %u", u->dynamic_params.bass_enhancement_width);
     g_object_set(G_OBJECT(dap), "bass-enhancer", &dap_params.bass_enhancer, NULL );
 }
+
+/*validate speaker-mask for Extended Graph */
+int validate_extended_graph_spkr_mask ( uint64_t spkr_mask )
+{
+   int ret = 0;
+   switch( spkr_mask ) {
+           /* ****** 4.x.x ****** */
+      case AR_SPEAKER_402_FH_EXT_MASK :
+      case AR_SPEAKER_412_FH_EXT_MASK :
+      case AR_SPEAKER_404_TFRH_EXT_MASK :
+      case AR_SPEAKER_414_TFRH_EXT_MASK :
+      case AR_SPEAKER_404_FHTR_EXT_MASK :
+      case AR_SPEAKER_414_FHTR_EXT_MASK :
+      case AR_SPEAKER_404_FHRH_EXT_MASK :
+      case AR_SPEAKER_414_FHRH_EXT_MASK :
+      case AR_SPEAKER_404_TFTM_EXT_MASK :
+      case AR_SPEAKER_414_TFTM_EXT_MASK :
+      case AR_SPEAKER_404_FHTM_EXT_MASK :
+      case AR_SPEAKER_414_FHTM_EXT_MASK :
+      case AR_SPEAKER_404_TMTR_EXT_MASK :
+      case AR_SPEAKER_414_TMTR_EXT_MASK :
+      case AR_SPEAKER_404_TMRH_EXT_MASK :
+      case AR_SPEAKER_414_TMRH_EXT_MASK :
+            /* ****** 5.x.x ****** */
+      case AR_SPEAKER_502_FH_EXT_MASK :
+      case AR_SPEAKER_512_FH_EXT_MASK :
+      case AR_SPEAKER_504_TFRH_EXT_MASK :
+      case AR_SPEAKER_514_TFRH_EXT_MASK :
+      case AR_SPEAKER_504_FHTR_EXT_MASK :
+      case AR_SPEAKER_514_FHTR_EXT_MASK :
+      case AR_SPEAKER_504_FHRH_EXT_MASK :
+      case AR_SPEAKER_514_FHRH_EXT_MASK :
+      case AR_SPEAKER_504_TFTM_EXT_MASK :
+      case AR_SPEAKER_514_TFTM_EXT_MASK :
+      case AR_SPEAKER_504_FHTM_EXT_MASK :
+      case AR_SPEAKER_514_FHTM_EXT_MASK :
+      case AR_SPEAKER_504_TMTR_EXT_MASK :
+      case AR_SPEAKER_514_TMTR_EXT_MASK :
+      case AR_SPEAKER_504_TMRH_EXT_MASK :
+      case AR_SPEAKER_514_TMRH_EXT_MASK :
+            /* ****** 6.x.x ****** */
+      case AR_SPEAKER_602_FH_EXT_MASK :
+      case AR_SPEAKER_612_FH_EXT_MASK :
+      case AR_SPEAKER_604_TFRH_EXT_MASK :
+      case AR_SPEAKER_614_TFRH_EXT_MASK :
+      case AR_SPEAKER_604_FHTR_EXT_MASK :
+      case AR_SPEAKER_614_FHTR_EXT_MASK :
+      case AR_SPEAKER_604_FHRH_EXT_MASK :
+      case AR_SPEAKER_614_FHRH_EXT_MASK :
+      case AR_SPEAKER_604_TFTM_EXT_MASK :
+      case AR_SPEAKER_614_TFTM_EXT_MASK :
+      case AR_SPEAKER_604_FHTM_EXT_MASK :
+      case AR_SPEAKER_614_FHTM_EXT_MASK :
+      case AR_SPEAKER_604_TMTR_EXT_MASK :
+      case AR_SPEAKER_614_TMTR_EXT_MASK :
+      case AR_SPEAKER_604_TMRH_EXT_MASK :
+      case AR_SPEAKER_614_TMRH_EXT_MASK :
+            /* ****** 7.x.x ****** */
+      case AR_SPEAKER_702_FH_EXT_MASK :
+      case AR_SPEAKER_712_FH_EXT_MASK :
+      case AR_SPEAKER_704_TFRH_EXT_MASK :
+      case AR_SPEAKER_714_TFRH_EXT_MASK :
+      case AR_SPEAKER_704_FHTR_EXT_MASK :
+      case AR_SPEAKER_714_FHTR_EXT_MASK :
+      case AR_SPEAKER_704_FHRH_EXT_MASK :
+      case AR_SPEAKER_714_FHRH_EXT_MASK :
+      case AR_SPEAKER_704_TFTM_EXT_MASK :
+      case AR_SPEAKER_714_TFTM_EXT_MASK :
+      case AR_SPEAKER_704_FHTM_EXT_MASK :
+      case AR_SPEAKER_714_FHTM_EXT_MASK :
+      case AR_SPEAKER_704_TMTR_EXT_MASK :
+      case AR_SPEAKER_714_TMTR_EXT_MASK :
+      case AR_SPEAKER_704_TMRH_EXT_MASK :
+      case AR_SPEAKER_714_TMRH_EXT_MASK :
+          /* ****** 9.1.6 ****** */
+      case AR_SPEAKER_916_TFTMTR_EXT_MASK :
+          break;
+      default:
+             GST_CAT_DEBUG(GST_CAT_DEFAULT, "Invalid speaker-mask for Extended Graph! Not Supported\n");
+             ret = -1;
+    }
+   return ret;
+}
+
+/* Based on spkr-mask and DAP properties OAR speaker-bitfield property has to be mapped*/
+uint64_t set_oar_speaker_bitfield ( gst_dolby_graph_type_t  graph_type , uint64_t speaker_bitfield , int virt_mode  )
+{
+  /* Remove single height speaker from mask and add LRtm */
+    if (speaker_bitfield & AR_SPEAKER_SH_MASK)
+    {
+        speaker_bitfield &= ~AR_SPEAKER_SH_MASK;
+        speaker_bitfield |= AR_SPEAKER_LTM_RTM_MASK;
+    }
+
+    if ( GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP == graph_type )
+    {
+        if (virt_mode == DATMOS_VIRT_SPEAKER)
+        {
+                /* Flag indicating surrounds speakers presence in output configuration */
+            int surr_speakers_present = (speaker_bitfield & AR_SPEAKER_LS_RS_MASK);
+            /* Flag indicating surrounds speakers presence in output configuration */
+            int rear_surr_speakers_present = (speaker_bitfield & AR_SPEAKER_LRS_RRS_MASK);
+            /* Flag indicating height speakers presence in output configuration */
+            int height_speakers_present = (speaker_bitfield & AR_SPEAKER_HEIGHTS_MASK);
+
+            /* 6.x VH, 6.x VH+SB, 6.x.2 SB, 6.x.4 SB, 7.x VH, 7.x VH+SB, 7.x.2 SB, 7.x.4 SB */
+            if (rear_surr_speakers_present)
+            {
+                speaker_bitfield = AR_SPEAKER_714_MASK;
+            }
+            /* 4.x VH, 5.x VH, 4.x.2, 5.x.2 4.x.4, 5.x.4 */
+            else if (surr_speakers_present)
+            {
+                /* 4.x.4, 5.x.4 */
+                if (speaker_bitfield & AR_SPEAKER_LTR_RTR_MASK)
+                {
+                    speaker_bitfield = AR_SPEAKER_514_MASK;
+                }
+                /* 4.x VH, 5.x VH, 4.x.2, 5.x.2 */
+                else
+                {
+                    speaker_bitfield = height_speakers_present ? AR_SPEAKER_512_MASK : AR_SPEAKER_514_MASK;
+                }
+            }
+            /* 2.0 VH, 2.x.2, , 3.x VH, 3.x.2 */
+            else
+            {
+                speaker_bitfield = AR_SPEAKER_512_MASK;
+            }
+        }
+        /* If Headphone virtualization is enabled set OAR to 7.1.2 */
+        else if (virt_mode == DATMOS_VIRT_HEADPHONE)
+        {
+            speaker_bitfield = AR_SPEAKER_712_MASK;
+        }
+        /* Virtualization disabled */
+        else
+        {
+                /* OAR speaker configuration w/ or wo/ lfe are the same with the exception of 2.0 */
+            if (speaker_bitfield != AR_SPEAKER_20_MASK)
+                speaker_bitfield |= AR_SPEAKER_LFE_MASK;
+
+            switch (speaker_bitfield)
+            {
+            case AR_SPEAKER_20_MASK:
+                speaker_bitfield = AR_SPEAKER_20_MASK;
+                break;
+            case AR_SPEAKER_21_MASK:
+            case AR_SPEAKER_31_MASK:
+            case AR_SPEAKER_41_MASK:
+            case AR_SPEAKER_51_MASK:
+                speaker_bitfield = AR_SPEAKER_51_MASK;
+                break;
+            case AR_SPEAKER_61_MASK:
+            case AR_SPEAKER_71_MASK:
+                speaker_bitfield = AR_SPEAKER_71_MASK;
+                break;
+            case AR_SPEAKER_212_MASK:
+            case AR_SPEAKER_312_MASK:
+            case AR_SPEAKER_412_MASK:
+            case AR_SPEAKER_512_MASK:
+                speaker_bitfield = AR_SPEAKER_512_MASK;
+                break;
+            case AR_SPEAKER_414_MASK:
+            case AR_SPEAKER_514_MASK:
+                speaker_bitfield = AR_SPEAKER_514_MASK;
+                break;
+            case AR_SPEAKER_612_MASK:
+            case AR_SPEAKER_712_MASK:
+                speaker_bitfield = AR_SPEAKER_712_MASK;
+                break;
+            case AR_SPEAKER_614_MASK:
+            case AR_SPEAKER_714_MASK:
+                speaker_bitfield = AR_SPEAKER_714_MASK;
+                break;
+            default:
+                GST_CAT_DEBUG(GST_CAT_DEFAULT,"OAR init params: invalid config");
+            }
+        }
+    }
+    /* Graph is extended graph, return the speaker-bitfield as it is */
+    return speaker_bitfield;
+
+}
+
+
+void MediaPlayerPrivate::InitDolbyRelated(){
+    g_print("CHECK Enter %s", __func__);
+
+    if (-1 == validate_extended_graph_spkr_mask(spkr_mask_)){
+        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP;
+    } else {
+        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR;
+    }
+
+    dap_props.static_params.speakers = spkr_mask_;
+    dap_props.static_params.is_speakers_updated = false;
+
+    /* For regular graph there is a limited set of speaker-mask, if the mask is not valid wil get
+        set to 5.1.2 and OAR has to be updated*/
+    if ( dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP && dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP  )
+     spkr_mask_ = dlb_dap_update_static (&dap_props, dap_, dolby_graph_);
+    else
+        dlb_dap_update_static (&dap_props, dap_, dolby_graph_);
+
+    g_print("IN DolBY:- dolby_graph_ :%d\n", dolby_graph_);
+    g_print("IN DolBY:- spkr_mask_ :%llu\n", spkr_mask_);
+    g_print("IN Dolby:- dap_props.static_params.virt_mode :%d\n", dap_props.static_params.virt_mode);
+     guint64 speaker_bitfield= set_oar_speaker_bitfield(dolby_graph_,spkr_mask_,dap_props.static_params.virt_mode );
+     g_print("IN DolBY:- oar speaker bitfield set to %llu\n",speaker_bitfield);
+     GST_CAT_DEBUG(GST_CAT_DEFAULT," oar speaker bitfield set to %lld",speaker_bitfield);
+     /* Set property only for extended graph.
+        These properties are required to beset when
+        the playback is channel based content */
+     if ( dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR ) {
+        g_object_set(G_OBJECT(oar_), "oamd-encode-enable", true,"upmixenable",true,NULL);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "OAR: oamd-encode-enable and upmixenable set to true" );
+        g_print("OAR: oamd-encode-enable and upmixenable set to true" );
+     } else {
+        g_object_set(G_OBJECT(oar_), "oamd-encode-enable",false,"upmixenable",false,NULL);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "OAR: oamd-encode-enable and upmixenable set to false" );
+        g_print("OAR: oamd-encode-enable and upmixenable set to false" );
+     }
+     g_print("CHECK Exit %s", __func__);
+}
+
 
 }  // namespace adk
