@@ -2156,7 +2156,7 @@ int MediaPlayerPrivate::link_topology_plugins() {
             ADK_LOG_ERROR(LOGTAG "%s and %s were not linked\n", name1, name2);
             return -1;
         } else {
-            ADK_LOG_ERROR(LOGTAG "%s and %s were linked\n", name1, name2);
+            ADK_LOG_INFO(LOGTAG "%s and %s were linked\n", name1, name2);
         }
     }
     return 0;
@@ -2991,30 +2991,6 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         }
     }
 
-    // GST_DEBUG_OBJECT(priv->pipeline_, "adding %" GST_PTR_FORMAT, priv->pulsedirectsink_);
-    // ADK_LOG_INFO(LOGTAG "adding pulsedirectsink\n");
-    // if (!gst_bin_add(GST_BIN(priv->pipeline_), priv->pulsedirectsink_)) {
-    //     GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add sink to pipeline\n");
-    //     ADK_LOG_ERROR(LOGTAG "couldn't add sink to pipeline\n");
-    //     return GST_PAD_PROBE_DROP;
-    // } else {
-    //     ADK_LOG_INFO(LOGTAG " added pulsedirectsink to pipeline\n");
-    //     priv->bin_ele_stacks_.pipeline_stack.push(priv->pulsedirectsink_);
-    //     ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
-    //         priv->bin_ele_stacks_.pipeline_stack.size());
-    // }
-
-    // g_object_get(G_OBJECT(priv->plugin_vector_.back()), "name", &pp_name, NULL);
-    // ADK_LOG_INFO(LOGTAG " linking..%s->sink\n", pp_name);
-    // GST_DEBUG_OBJECT(priv->pipeline_, "linking..%s->sink", pp_name);
-    // if (!gst_element_link_many(priv->plugin_vector_.back(), priv->ttpoffsetadder_, priv->pulsedirectsink_, NULL)) {
-    //     g_printerr("Could not link %s to sink\n", pp_name);
-    //     ADK_LOG_ERROR(LOGTAG " Could not link %s to sink\n", pp_name);
-    //     return GST_PAD_PROBE_DROP;
-    // } else {
-    //     ADK_LOG_INFO(LOGTAG "linked %s to sink\n", pp_name);
-    // }
-
     GST_CAT_DEBUG(GST_CAT_DEFAULT,
         "The number of elements in pipeline are %d\n",
         GST_BIN_NUMCHILDREN(GST_BIN(priv->pipeline_)));
@@ -3107,6 +3083,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 GST_CAT_DEBUG(GST_CAT_DEFAULT, "PCM type detected, No need of any decoders");
                 ADK_LOG_INFO(LOGTAG "PCM type detected, No need of any decoders");
 
+                priv->current_codec_ = "Others";
                 if (priv->LinkSink(priv->livesrc_parsers_.pcm_stream_detect) < 0) {
                     ADK_LOG_ERROR(LOGTAG "Could not link sink to the pipeline");
                     return GST_PAD_PROBE_DROP;
@@ -3347,8 +3324,6 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
     gchar *pp_name = NULL;
     GstStateChangeReturn state;
     g_object_get(G_OBJECT(element), "name", &name, NULL);
-
-    current_codec_ = "x-raw";
 
     //TBD
     g_print("The AM delay for PCM is %d\n", AMDELAY_FOR_PCM);
