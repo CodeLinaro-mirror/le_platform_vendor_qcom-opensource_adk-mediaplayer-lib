@@ -2303,9 +2303,9 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
         } else {
             ADK_LOG_INFO(LOGTAG " Added Dolby PP plugins to Pipeline\n");
         }
+    } else{
+        InitDolbyRelated();
     }
-
-    InitDolbyRelated();
 
     pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "audioresampler");
     if (pp_element) {
@@ -2483,11 +2483,28 @@ int MediaPlayerPrivate::InitElements() {
         "dolbystreamdetect", "iec61937parser");
     livesrc_parsers_.pcm_stream_detect = gst_element_factory_make(
         "pcmstreamdetect", "pcmdetector");
-    if (NULL == livesrc_parsers_.capsfilter || NULL == livesrc_parsers_.pcm_stream_detect
-        || NULL == livesrc_parsers_.stream_detect) {
-        ADK_LOG_ERROR(LOGTAG "Couldn't create all parser plugins\n");
+    if (NULL == livesrc_parsers_.capsfilter) {
+        ADK_LOG_ERROR(LOGTAG "Couldn't create capsfilter\n");
         return -1;
     }
+
+    if((NULL == livesrc_parsers_.pcm_stream_detect) && (NULL == livesrc_parsers_.stream_detect)){
+        ADK_LOG_ERROR(LOGTAG "Couldn't create both PCM and encoded stream parser\n");
+        return -1;
+    }
+
+    if (NULL == livesrc_parsers_.pcm_stream_detect) {
+        ADK_LOG_WARNING(LOGTAG "Couldn't create PCM stream parser!!! Valve plugin will be created\n");
+        livesrc_parsers_.pcm_stream_detect = gst_element_factory_make("valve", "pcmdetector_passthrough");
+        g_object_set(G_OBJECT(livesrc_parsers_.pcm_stream_detect), "drop", TRUE, NULL);
+    }
+
+    if (NULL == livesrc_parsers_.stream_detect) {
+        ADK_LOG_WARNING(LOGTAG " encoded stream parser not found!!! Valve plugin will be created\n");
+        livesrc_parsers_.stream_detect = gst_element_factory_make("valve", "iec61937parser_passthrough");
+        g_object_set(G_OBJECT(livesrc_parsers_.stream_detect), "drop", TRUE, NULL);
+    }
+
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "TTP ENABLED : %d", is_ttp_enabled_);
     ADK_LOG_INFO(LOGTAG "TTP enabled: %d", is_ttp_enabled_);
     if (is_ttp_enabled_) {
@@ -3457,8 +3474,10 @@ bool MediaPlayerPrivate::MakePPPlugins() {
                     if (!itr->second) {
                         temp = gst_element_factory_make(k->plugin_name.c_str(), k->plugin_name.c_str());
                         if (!temp) {
-                            g_print("Couldn't create %s\n", k->plugin_name.c_str());
-                            return false;
+                            k->plugin_name += "_passthrough";
+                            ADK_LOG_WARNING(LOGTAG " Couldn't create %s\n, creating %s pass through\n", k->plugin_name.c_str(), k->plugin_name.c_str());
+                            temp = gst_element_factory_make("identity", k->plugin_name.c_str());
+                            g_object_set(G_OBJECT(temp), "signal-handoffs", FALSE, NULL);
                         }
                         if ((k->plugin_name.compare("dap")) == 0) {
                             g_print("Plugin is DAP\n");
