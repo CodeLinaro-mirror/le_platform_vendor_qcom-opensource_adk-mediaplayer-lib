@@ -1637,6 +1637,8 @@ class MediaPlayerPrivate {
     uint64_t dlb_dap_update_static (struct dap_dbus_handle *u, GstElement *dap, gst_dolby_graph_type_t dolby_graph);
     void dlb_dap_update_dynamic (struct dap_dbus_handle *u, GstElement *dap);
     void InitDolbyRelated();
+    void UpdateVolumeRelatedPropsOnDapModeUpdate(int32_t mode);
+    void ModifyDrcReferenceLevel(int16_t melod_drc_vol);
 
     // Callback functions for handling Dap pointer properties
     void UpdateDapEnableStatus(void *value);

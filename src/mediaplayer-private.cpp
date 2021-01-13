@@ -980,6 +980,13 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                     }
                 }
 #endif
+                if(type == MediaPlayer::StreamType::Music){
+                    /* for AVS music stream, the volume should be tuned to 0.13
+                    to normalize the audio output */
+                    g_object_set(G_OBJECT(playsink_), "volume", 0.13, NULL);
+                } else{
+                    g_object_set(G_OBJECT(playsink_), "volume", 0.2, NULL);
+                }
                 g_signal_connect(uridecodebin_, "pad-added", G_CALLBACK(PadAdded), this);
             }
         }
@@ -3100,6 +3107,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 GST_CAT_DEBUG(GST_CAT_DEFAULT, "PCM type detected, No need of any decoders");
                 ADK_LOG_INFO(LOGTAG "PCM type detected, No need of any decoders");
 
+                priv->cur_stream_type_ = GST_STREAM_TYPE_PCM;
                 priv->current_codec_ = "Others";
                 if (priv->LinkSink(priv->livesrc_parsers_.pcm_stream_detect) < 0) {
                     ADK_LOG_ERROR(LOGTAG "Could not link sink to the pipeline");
@@ -3278,6 +3286,19 @@ int MediaPlayerPrivate::LinkDrc(GstElement *element) {
         ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
             bin_ele_stacks_.pipeline_stack.size());
     }
+
+    if(cur_codec_type_ == GST_CODEC_TYPE_DTSX){
+        ADK_LOG_INFO(LOGTAG " The current codec is DTSX\n");
+        ModifyDrcReferenceLevel(-19);
+    } else if(cur_stream_type_ == GST_STREAM_TYPE_PCM){
+        ADK_LOG_INFO(LOGTAG " The current stream is PCM\n");
+        ModifyDrcReferenceLevel(-20);
+    }
+
+    mbdrc_par_mode_t *payload_ptr1 = NULL;
+    g_object_get(
+        G_OBJECT(melod_drc_), "mode", &payload_ptr1, NULL);
+    g_print("The new reference value is %d\n", payload_ptr1->refLevel);
 
     GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, melod_drc_audioconvert_dev_);
     ADK_LOG_INFO(LOGTAG " adding meloddrcAudioconvert to pipeline\n");
@@ -4463,6 +4484,7 @@ void MediaPlayerPrivate::SetDapMode(void *value) {
             reg.is_valid_regulator_timbre_preservation = 1;
             g_object_set(G_OBJECT(dap), "audio-regulator", &reg, NULL);
         }
+        UpdateVolumeRelatedPropsOnDapModeUpdate(mode);
     }
     return;
 }
@@ -5455,6 +5477,7 @@ uint64_t MediaPlayerPrivate::dlb_dap_update_static (struct dap_dbus_handle *u, G
                 GST_CAT_DEBUG(GST_CAT_DEFAULT, "xml file successfully parsed\n");
                 /* DAP profile needs to be set after the XML file is parsed */
                 g_object_set(G_OBJECT(dap), "dap-profile", u->dynamic_params.mode, NULL );
+                UpdateVolumeRelatedPropsOnDapModeUpdate(u->dynamic_params.mode);
             }
         }
         if (!u->static_params.xml_file_success)
@@ -5552,6 +5575,7 @@ void MediaPlayerPrivate::dlb_dap_update_dynamic (struct dap_dbus_handle *u, GstE
 
     g_object_set(G_OBJECT(dap), "dap-profile", u->dynamic_params.mode, NULL );
     GST_CAT_DEBUG(GST_CAT_DEFAULT,"dlb_dap_update_dynamic: dap-profile property set to %d", u->dynamic_params.mode);
+    UpdateVolumeRelatedPropsOnDapModeUpdate(u->dynamic_params.mode);
 
     volume_modeler_calibration = (int) (u->dynamic_params.vmcal
                                                  * (1 << QAP_DAP_CPDP_VOLUME_MODELER_CALIBRATION_FRAC_BITS));
@@ -5888,5 +5912,63 @@ void MediaPlayerPrivate::InitDolbyRelated(){
      g_print("CHECK Exit %s", __func__);
 }
 
+void MediaPlayerPrivate::ModifyDrcReferenceLevel(int16_t melod_drc_vol){
+    ADK_LOG_INFO(LOGTAG " In %s\n", __func__);
+    if (melod_drc_ != NULL)  {
+        ADK_LOG_DEBUG("%s, " LOGTAG " %s, Updating reference level of meloD DRC to : %d\n",
+            app_name_.c_str(), __func__, melod_drc_vol);
+
+        mbdrc_par_mode_t *payload_ptr = NULL;
+        g_object_get(
+            G_OBJECT(melod_drc_), "mode", &payload_ptr, NULL);
+        g_print("The old reference value is %d\n", payload_ptr->refLevel);
+        if (payload_ptr != NULL) {
+            payload_ptr->refLevel = melod_drc_vol;
+            ADK_LOG_INFO(LOGTAG " value of ref level being set is %d\n", payload_ptr->refLevel);
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %d \n", payload_ptr->refLevel);
+            g_object_set(G_OBJECT(melod_drc_), "mode", payload_ptr, NULL);
+            g_free(payload_ptr);
+        } else {
+            ADK_LOG_ERROR(LOGTAG " Payload_ptr is null\n");
+        }
+    } else {
+        ADK_LOG_DEBUG("%s, " LOGTAG " %s, melod_drc_ is null\n", app_name_.c_str(), __func__);
+    }
+}
+
+void MediaPlayerPrivate::UpdateVolumeRelatedPropsOnDapModeUpdate(int32_t mode) {
+    ADK_LOG_DEBUG("%s, " LOGTAG " %s, mode is - %d", app_name_.c_str(), __func__, mode);
+
+    if (mode < DATMOS_DAP_MOVIE || mode > DATMOS_DAP_OFF) {
+        ADK_LOG_DEBUG("%s, " LOGTAG " %s, returning", app_name_.c_str(), __func__);
+    } else {
+        // map {Dap Mode: volume plugin property value, meloDdrc reference property value}
+        std::unordered_map<int32_t,std::tuple<double,int16_t>> VolumePropMap = {
+            {0, std::make_tuple(0.035, -29)}, //DATMOS_DAP_MOVIE
+            {1, std::make_tuple(0.035, -29)}, //DATMOS_DAP_MUSIC
+            {2, std::make_tuple(0.035, -29)}, //DATMOS_DAP_NIGHT
+            {3, std::make_tuple(0.035, -29)}  //DATMOS_DAP_OFF
+        };
+
+        if (VolumePropMap.find(mode) != VolumePropMap.end()) {
+            auto val = VolumePropMap[mode];
+
+            if (playsink_ != NULL) {
+                double gst_vol = std::get<0>(val);
+                ADK_LOG_DEBUG("%s, " LOGTAG " %s, Updating volume property of playsink_ to : %lf",
+                    app_name_.c_str(), __func__, gst_vol);
+                g_object_set(G_OBJECT(playsink_), "volume", gst_vol, NULL);
+            } else {
+                ADK_LOG_DEBUG("%s, " LOGTAG " %s, playsink_ is null", app_name_.c_str(), __func__);
+            }
+
+            int16_t melod_drc_vol = std::get<1>(val);
+            ModifyDrcReferenceLevel(melod_drc_vol);
+        } else {
+            ADK_LOG_DEBUG("%s, " LOGTAG " %s, No entry for mode - %d in the VolumePropMap Table\n",
+                app_name_.c_str(), __func__, mode);
+        }
+    }
+}
 
 }  // namespace adk
