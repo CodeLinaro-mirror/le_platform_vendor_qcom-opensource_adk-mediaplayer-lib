@@ -315,7 +315,7 @@ void MediaPlayerPrivate::DapPropInitialize() {
 
     dap_props.dynamic_params.surround_boost = 0;
     dap_props.dynamic_params.volume_leveler_en = 0;
-    dap_props.dynamic_params.volume_leveler_amount = 0;
+    dap_props.dynamic_params.volume_leveler_amount = 7;
     dap_props.dynamic_params.volume_leveler_in_target = QAP_DAP_LEVELER_IN_TARGET_DOLBY;
     dap_props.dynamic_params.volume_leveler_out_target = QAP_DAP_LEVELER_OUT_TARGET_DOLBY_NO_AMP;
     dap_props.dynamic_params.b_volume_modeler = 0;
