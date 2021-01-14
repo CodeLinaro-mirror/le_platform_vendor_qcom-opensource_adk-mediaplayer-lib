@@ -1983,33 +1983,34 @@ void MediaPlayerPrivate::SetOnTotalPipelineDelayChangeCb(std::function<void(uint
 }
 
 void MediaPlayerPrivate::DecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer user_data) {
-    GstCaps *caps = NULL;
-    auto priv = (MediaPlayerPrivate *)user_data;
+    ADK_LOG_INFO(LOGTAG "----------------------------------------------------------------------------------------------------\n:");
+//     GstCaps *caps = NULL;
+//     auto priv = (MediaPlayerPrivate *)user_data;
 
-    priv->SetHigherSampleRate(false);
-    caps = gst_pad_get_current_caps(pad);
+//     priv->SetHigherSampleRate(false);
+//     caps = gst_pad_get_current_caps(pad);
 
-    if (caps) {
-        const GstStructure *s = NULL;
-        const GValue *val = NULL;
-        int channels = 0;
-        int rate = 0;
+//     if (caps) {
+//         const GstStructure *s = NULL;
+//         const GValue *val = NULL;
+//         int channels = 0;
+//         int rate = 0;
 
-        s = gst_caps_get_structure(caps, 0);
-        val = gst_structure_get_value(s, "channels");
-        if (val) {
-            channels = g_value_get_int(val);
-            priv->channel_count_ = channels;
-        }
-        val = NULL;
-        val = gst_structure_get_value(s, "rate");
-        if (val) {
-            rate = g_value_get_int(val);
-            if (rate > MAXRATE)
-                priv->SetHigherSampleRate(true);
-        }
-        gst_caps_unref(caps);
-    }
+//         s = gst_caps_get_structure(caps, 0);
+//         val = gst_structure_get_value(s, "channels");
+//         if (val) {
+//             channels = g_value_get_int(val);
+//             priv->channel_count_ = channels;
+//         }
+//         val = NULL;
+//         val = gst_structure_get_value(s, "rate");
+//         if (val) {
+//             rate = g_value_get_int(val);
+//             if (rate > MAXRATE)
+//                 priv->SetHigherSampleRate(true);
+//         }
+//         gst_caps_unref(caps);
+//     }
 }
 
 void MediaPlayerPrivate::ElementSetupCb(GstElement *pipeline G_GNUC_UNUSED, GstElement *element, gpointer user_data) {
@@ -2517,6 +2518,7 @@ int MediaPlayerPrivate::InitElements() {
     if (is_ttp_enabled_) {
         gst_pipeline_use_clock(GST_PIPELINE(pipeline_), NULL);
         g_object_set(G_OBJECT(pulsedirectsrc_), "capture-timestamp", TRUE, NULL);
+        //g_object_set(G_OBJECT(pulsedirectsrc_), "provide-clock", FALSE, NULL );
         g_object_set(G_OBJECT(livesrc_parsers_.stream_detect),
             "interpolate-timestamp", TRUE, NULL);
         g_object_set(G_OBJECT(livesrc_parsers_.stream_detect),
@@ -2708,10 +2710,14 @@ void MediaPlayerPrivate::SetCallbacks() {
 
 void MediaPlayerPrivate::EncodedStreamDecodebinPadAddedCb(
     GstElement *element, GstPad *pad, gpointer user_data) {
+    ADK_LOG_INFO(LOGTAG " %s: In pad-added callback \n", __func__);
     auto priv = static_cast<MediaPlayerPrivate *>(user_data);
     GstCaps *caps;
     const GstStructure *s;
     const GValue *val = NULL;
+    const gchar *name = NULL;
+    GstStateChangeReturn state;
+    GstElement *sink;
 
     caps = gst_pad_get_current_caps(pad);
     s = gst_caps_get_structure(caps, 0);
@@ -2724,28 +2730,41 @@ void MediaPlayerPrivate::EncodedStreamDecodebinPadAddedCb(
     if (val)
         priv->channel_count_ = g_value_get_int(val);
 
-    /* src ghost pad for decoder_bin from newly available decodebin src pad*/
-    gst_element_add_pad(priv->decoder_bin_, gst_ghost_pad_new("src", pad));
+    g_object_get(G_OBJECT(element), "name", &name, NULL);
 
-    GST_DEBUG_OBJECT(priv->pipeline_, "adding %" GST_PTR_FORMAT, priv->decoder_bin_);
-    ADK_LOG_INFO(LOGTAG "adding decoder_bin to pipeline");
-    gst_bin_add(GST_BIN(priv->pipeline_), priv->decoder_bin_);
-
-    GST_DEBUG_OBJECT(priv->pipeline_, "linking.. streamdetect parser->decoder_bin_");
-    ADK_LOG_INFO(LOGTAG "linking.. streamdetect parser->decoder_bin_");
-    if (!gst_element_link_pads(
-            priv->livesrc_parsers_.stream_detect, "src", priv->decoder_bin_, "sink")) {
-        ADK_LOG_ERROR(LOGTAG
-            "Could not link streamdetect parser->decoder_bin_");
-        g_printerr("Could not link streamdetect parser->decoder_bin_");
+    ADK_LOG_INFO(LOGTAG " %s: DAP PP is to be applied\n", __func__);
+    if (priv->CreateDolbyPPBin(element) < 0) {
+        ADK_LOG_ERROR(LOGTAG " %s: Couldn't create dolby pp elements\n", __func__);
+        GST_CAT_ERROR(GST_CAT_DEFAULT, " %s: Couldn't create dolby pp elements\n", __func__);
+        ADK_LOG_INFO(LOGTAG " %s will be linked to sink\n", name);
+        if (priv->LinkDrc(element) < 0) {
+            ADK_LOG_ERROR(LOGTAG "Couldn't  add and link DRC plugins\n");
+            return;
+        }
+        ADK_LOG_INFO(LOGTAG "Added and Linked DRC plugins to pipeline\n");
+    } else {
+        ADK_LOG_INFO(LOGTAG "DAP pp elements added and linked successfully\n");
     }
 
-    if (priv->LinkSink(priv->decoder_bin_) < 0) {
-        g_printerr("Could not link sink to the pipeline\n");
-        ADK_LOG_ERROR(LOGTAG "Could not link sink to the pipeline");
+    GST_CAT_DEBUG(GST_CAT_DEFAULT,
+        "The number of elements in pipeline are %d\n",
+        GST_BIN_NUMCHILDREN(GST_BIN(priv->pipeline_)));
+    ADK_LOG_INFO(LOGTAG " The number of elements in pipeline are %d\n",
+        GST_BIN_NUMCHILDREN(GST_BIN(priv->pipeline_)));
+
+    if(priv->plugin_vector_.size() == 0){
+        if(priv->melod_drc_audioconvert_dev_)
+            gst_element_set_state(GST_ELEMENT(priv->melod_drc_audioconvert_dev_), GST_STATE_PLAYING);
+        if(priv->melod_drc_)
+            gst_element_set_state(GST_ELEMENT(priv->melod_drc_), GST_STATE_PLAYING);
+    } else {
+        gst_element_set_state(GST_ELEMENT(priv->oar_), GST_STATE_PLAYING);
+        for(auto it = priv->plugin_vector_.begin(); it != priv->plugin_vector_.end(); ++it){
+            gst_element_set_state(*it, GST_STATE_PLAYING);
+        }
     }
-    gst_element_set_state(priv->postprocbin_, GST_STATE_PLAYING);
-    gst_element_set_state(priv->decoder_bin_, GST_STATE_PLAYING);
+    gst_element_set_state(GST_ELEMENT(priv->ttpoffsetadder_), GST_STATE_PLAYING);
+    state = gst_element_set_state(GST_ELEMENT(priv->pulsedirectsink_), GST_STATE_PLAYING);
 }
 
 GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
@@ -2909,6 +2928,7 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
             ADK_LOG_INFO(LOGTAG "AAC content is detected");
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "AAC content is detected");
             priv->cur_codec_type_ = GST_CODEC_TYPE_AAC;
+            priv->current_codec_ = "Others";
             decode_bin_formats.push_back(std::string(adk::mediaplayerlib::kAac));
         }
         decoder = priv->livesrc_decoders_.decbin;
@@ -2964,6 +2984,18 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         return GST_PAD_PROBE_DROP;
     } else {
         ADK_LOG_INFO(LOGTAG "linked stream parser to %s deocder\n", decoder_name);
+    }
+
+    if (strcmp(decoder_name, "decodebin") == 0) {
+        // Further pipeline will be formed in the pad-added callback
+        ADK_LOG_INFO(LOGTAG " The decoder used is decoderbin, setting pipeline to playing state\n");
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "unblocking iec61937parser blocked pad");
+        ADK_LOG_INFO(LOGTAG "unblocking iec61937parser blocked pad\n");
+        state = gst_element_set_state(GST_ELEMENT(decoder), GST_STATE_PLAYING);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "state change of pipeline is %d\n", state);
+        ADK_LOG_INFO(LOGTAG "state change of pipeline is %d\n", state);
+
+        return GST_PAD_PROBE_PASS;
     }
 
     if (priv->cur_codec_type_ == GST_CODEC_TYPE_MAT) {
