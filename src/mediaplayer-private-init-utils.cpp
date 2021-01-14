@@ -246,12 +246,12 @@ void MediaPlayerPrivate::InitDelayTables() {
     DecoderDelayTable dtsx_delay_table = {
         {{48000, 8, ""}, 100000}};
     DecoderDelayTable aac_delay_table = {
-        {{48000, 2, ""}, 5000},
-        {{44100, 2, ""}, 5000},
-        {{24000, 2, ""}, 5000}};
+        {{48000, 2, ""}, 100000},
+        {{44100, 2, ""}, 100000},
+        {{24000, 2, ""}, 100000}};
     DecoderDelayTable mp3_delay_table = {
-        {{48000, 2, ""}, 5000},
-        {{44100, 2, ""}, 5000}};
+        {{48000, 2, ""}, 100000},
+        {{44100, 2, ""}, 100000}};
     decode_bin_delay_map_ = {
         {std::string(adk::mediaplayerlib::kDsd), dsd_delay_table},
         {std::string(adk::mediaplayerlib::kDdp), ddp_delay_table},
