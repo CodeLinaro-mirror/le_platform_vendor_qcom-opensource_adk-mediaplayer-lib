@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018-2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2018-2021, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -417,6 +417,19 @@ class MediaPlayer {
      *value - is the pointer(provided by caller) in which the value of queried property is filled,
      *type - is the type of the property*/
     int HandleDecoderGetProp(decoder_t decoder, std::string property_name, void *value, Types type);
+
+    /** Message indication from media player library to caller / client.
+     */
+    enum MessageSignal {
+        NONE = 0,
+#ifdef DUALMONO_ENABLED
+        DUALMONO = 1,
+#endif
+    };
+
+    /** Sets the callback to be called when <MessageSignal> happens.
+     */
+    void RegisterMessageSignalCallback(std::function<void(MediaPlayer::MessageSignal msg_signal, bool status)> onMessageSignalCb);
 
  private:
     MediaPlayer();

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018-2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2018-2021, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -318,6 +318,11 @@ int MediaPlayer::HandleDecoderGetProp(decoder_t decoder, std::string property_na
         g_printerr("pointer holding value is NULL\n");
         return -1;
     }
+}
+
+void MediaPlayer::RegisterMessageSignalCallback(
+        std::function<void(MediaPlayer::MessageSignal msg_signal, bool status)> onMessageSignalCb) {
+    priv_->RegisterMessageSignalCallback(onMessageSignalCb);
 }
 
 }  // namespace adk

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2020-2021, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -456,7 +456,14 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::make_tuple("DSDPath", Types::kStr,
             nullptr,
             std::bind(&MediaPlayerPrivate::IDECDSDPath, this, _1, _2))
+        },
+#ifdef DUALMONO_ENABLED
+        {"DualMonoChannelMode",
+            std::make_tuple("DualMonoChannelMode", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetIDECDualMonoChannelMode, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetIDECDualMonoChannelMode, this, _1, _2))
         }
+#endif /* DUALMONO_ENABLED */
     };
 
     dec_prop_match[decoder_t::DDP] = ddp_prop_match;

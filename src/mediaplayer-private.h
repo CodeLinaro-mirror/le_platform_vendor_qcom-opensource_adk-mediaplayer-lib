@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018-2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2018-2021, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -82,6 +82,17 @@ struct dbus_type_to_str {
 template <char... Args>
 constexpr const char dbus_type_to_str<Args...>::value[];
 #endif /* PP_CONFIG_ENABLED */
+
+#ifdef DUALMONO_ENABLED
+/* Specifies the maximum number of frames that can be buffered in the
+ * Multiqueue element */
+#define GST_MAX_BUFFERS_SET_ON_MULTI_QUEUE 5
+/* Specifies the number of channels of output for a Dual Mono Stream */
+#define GST_DUAL_MONO_CHANNEL_OUTPUT 2
+#define GST_DUAL_MONO_WAIT_TIME (2 * GST_SECOND)
+/* Specifies the channel count for which the Dual Mono Feature is supported */
+#define DUAL_MONO_CHANNEL_CONF_SUPPORT 2
+#endif /* DUALMONO_ENABLED */
 
 typedef enum {
     GST_GRAPH_TYPE_IIDK,
@@ -1074,6 +1085,33 @@ struct CodecBasedPPTopology {
     std::vector<CodecPlugin> CodecPluginVector;
 };
 
+#ifdef DUALMONO_ENABLED
+/* structure representing dual mono channel configuration */
+typedef enum {
+    DUAL_MONO_PLAY_STEREO,
+    DUAL_MONO_PLAY_LEFT,
+    DUAL_MONO_PLAY_RIGHT,
+    UNKNOWN
+} dual_mono_channel_config_t;
+
+/* structure representing dual mono details */
+struct DualMonoInfo {
+    gboolean is_current_stream_dual_mono;
+    gchar *decbin_pad_name;
+    dual_mono_channel_config_t dual_mono_channel_config_;
+    /* Elements Dual Mono Audio */
+    GstElement *dualmonobin;
+    GstElement *de_interleave;
+    GstElement *multi_queue;
+    GstElement *input_selector;
+    GstElement *audio_converter;
+    GstElement *audio_converter_filter;
+    GMutex mutex;
+    GMutex mutex_de_interleave;
+    GCond cond;
+};
+#endif /* DUALMONO_ENABLED */
+
 typedef struct {
     gint capture_frequency;
     guint8 capture_channels;
@@ -1477,6 +1515,10 @@ class MediaPlayerPrivate {
     void SetOnRateChangeRequestCallback(std::function<void(double)> onRateChangeRequestCb);
     void SetOnTotalPipelineDelayChangeCb(std::function<void(uint64_t)> onPipelineDelayChangeCb);
 
+    std::function<void(MediaPlayer::MessageSignal msg_signal, bool status)> onMessageSignalCb_;
+    void SendMessageSignal(MediaPlayer::MessageSignal msg_signal, bool status);
+    void RegisterMessageSignalCallback(std::function<void(MediaPlayer::MessageSignal msg_signal, bool status)> onMessageSignalCb);
+
     void SystemWakeLockToggle(bool lock);
     MediaPlayer::State StateToEnum(GstState state);
     int InitElements();
@@ -1748,6 +1790,26 @@ class MediaPlayerPrivate {
     void GetPcmSamplingRate(void *value, int *r);
     void GetPcmChConfig (void *value, int *r);
     dsd_props dsd_props_;
+#ifdef DUALMONO_ENABLED
+    /* Elements for Dual Mono Audio */
+    DualMonoInfo dual_mono_info_;
+    void GetIDECDualMonoChannelMode(void *value, int *r);
+    void SetIDECDualMonoChannelMode(void *value, int *r);
+    gboolean create_dual_mono_bin (MediaPlayerPrivate *priv);
+    void update_dual_mono_bin (MediaPlayerPrivate *priv);
+    static void cb_deinter_pad_added (GstElement *element, GstPad *pad, gpointer user_data);
+    static void cb_deinter_no_more_pads (GstElement *element, gpointer user_data);
+    void gst_activate_input_selector (MediaPlayerPrivate *priv);
+    static GstPadProbeReturn cb_ignore_eos (GstPad *pad, GstPadProbeInfo *info,
+        gpointer user_data);
+    static GstPadProbeReturn cb_play_both_channel_data (GstPad *pad,
+        GstPadProbeInfo *info, gpointer user_data);
+    static GstPadProbeReturn cb_single_channel_playback (GstPad *pad,
+        GstPadProbeInfo *info, gpointer user_data);
+    static void gst_set_both_channel_playback (MediaPlayerPrivate *priv);
+    static void gst_set_single_channel_playback (MediaPlayerPrivate *priv);
+#endif /* DUALMONO_ENABLED */
+
 
     const char *codec_type_to_string(gst_codec_type_t codec_type);
     gboolean is_decoder_restart_valid(gst_codec_type_t codec_type, const char *decoder);
