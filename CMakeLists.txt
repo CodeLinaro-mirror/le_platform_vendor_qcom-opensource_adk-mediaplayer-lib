@@ -22,6 +22,7 @@ else()
 endif()
 
 add_definitions(-DPP_CONFIG_ENABLED)
+add_definitions(-DDUALMONO_ENABLED)
 
 set(DATA_DIR "" CACHE PATH "Location of Media Files")
 
