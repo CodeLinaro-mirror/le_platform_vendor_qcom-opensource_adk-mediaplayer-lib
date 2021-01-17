@@ -175,6 +175,14 @@ static const struct {
     {"surround-left", GST_AUDIO_CHANNEL_POSITION_SURROUND_LEFT},
     {"surround-right", GST_AUDIO_CHANNEL_POSITION_SURROUND_RIGHT}};
 
+typedef struct {
+   guint dec_ch_config;
+   gint v_lfe;
+   guint dmx_config;
+   gint dmx_bypass;
+} direct_decoding_config_t;
+
+
 #ifdef PP_CONFIG_ENABLED
 struct PPElement {
     /** Name */
@@ -1217,7 +1225,7 @@ class MediaPlayerPrivate {
     std::string current_codec_;
     gchar *sink_name_ = "splitter_music";
 
-    gint64 spkr_mask_ = 1039;
+    guint64 spkr_mask_ = 1039;
 
     bool reg_graph_ = false;
     bool ext_graph_ = false;
@@ -1226,7 +1234,7 @@ class MediaPlayerPrivate {
 
     DTSDecoderProperty dtsdecprops_;
 
-    gst_dolby_graph_type_t dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP;
+    gst_dolby_graph_type_t dolby_graph_ = GST_GRAPH_TYPE_IIDK;
     gst_dts_graph_type_t dts_graph_ = GST_GRAPH_TYPE_DTSX_ONLY;
     gst_pcm_postproc_path pcm_postproc_path_ = PCM_NO_POSTPROC;
     gboolean pause_frames_ = FALSE;
@@ -1249,6 +1257,7 @@ class MediaPlayerPrivate {
     bool is_ttp_enabled_ = true;
     bool is_stream_pcm_ = false;
     bool is_stream_dsd_ = false;
+    bool is_doldy_direct_decoding_enabled_ = false;
 
     // Gst Elements
     std::thread thread_;
@@ -1639,6 +1648,10 @@ class MediaPlayerPrivate {
     void InitDolbyRelated();
     void UpdateVolumeRelatedPropsOnDapModeUpdate(int32_t mode);
     void ModifyDrcReferenceLevel(int16_t melod_drc_vol);
+    void DirectDecodingConfigure(uint64_t *ch_mask);
+    void SetDirectDecodingCHConfig(uint64_t * ch_mask , direct_decoding_config_t *direct_dec_params,
+    gst_codec_type_t codec_type);
+    int validate_extended_graph_spkr_mask(uint64_t spkr_mask);
 
     // Callback functions for handling Dap pointer properties
     void UpdateDapEnableStatus(void *value);
@@ -1701,6 +1714,8 @@ class MediaPlayerPrivate {
     void GetIDECOutputSamplingFrequency(void *value, int *r);
     void GetIDECDecChConfig(void *value, int *r);
     void SetIDECDecChConfig(void *value, int *r);
+    void GetIDECDolbyDirectDecodingEn(void *value, int *r);
+    void SetIDECDolbyDirectDecodingEn(void *value, int *r);
     dsd_props dsd_props_;
 
     // SD Bus method handlers.

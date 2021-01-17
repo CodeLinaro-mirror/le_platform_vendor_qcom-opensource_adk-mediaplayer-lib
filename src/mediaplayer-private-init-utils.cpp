@@ -386,6 +386,11 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::bind(&MediaPlayerPrivate::GetIDECDecChConfig, this, _1, _2),
             std::bind(&MediaPlayerPrivate::SetIDECDecChConfig, this, _1, _2))
         },
+        {"DolbyDirectDecodingEn",
+            std::make_tuple("DolbyDirectDecodingEn", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetIDECDolbyDirectDecodingEn, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetIDECDolbyDirectDecodingEn, this, _1, _2))
+        },
         {"SamplingRate",
             std::make_tuple("SamplingRate", Types::kUint32,
             std::bind(&MediaPlayerPrivate::GetIDECSamplingRate, this, _1, _2),
