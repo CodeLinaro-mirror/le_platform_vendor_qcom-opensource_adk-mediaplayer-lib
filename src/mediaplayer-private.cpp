@@ -980,6 +980,7 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
 #endif
         if (flags & MediaPlayer::Flags::EnableLiveSource) {
             is_live_src_ = true;
+            delay_fields.src_delay = 10000; //TODO define a macro for this
             ADK_LOG_INFO(LOGTAG "LiveSource flag is enabled");
             /* All required plugins for live use cases are create at init time */
             if (InitElements() < 0) {
@@ -1101,6 +1102,10 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
 #endif
     } else {
         ADK_LOG_INFO(LOGTAG "DBusInit successfull\n");
+        uint64_t total_delay = GetTotalDelay();
+        ADK_LOG_DEBUG(LOGTAG " Delay reported by Pipeline+Source: %" PRIu64, total_delay);
+        uint64_t ttp_offset = ComputeTTPOffset(total_delay, true);
+        ADK_LOG_DEBUG(LOGTAG " Final TTP offset: %" PRIu64, ttp_offset);
 
         if (is_live_src_) {
             if (!MakePPPlugins()) {
@@ -2194,6 +2199,14 @@ void MediaPlayerPrivate::SetHigherSampleRate(bool flag) {
 
 void MediaPlayerPrivate::SetOnTotalPipelineDelayChangeCb(std::function<void(uint64_t)> onTotalPipelineDelayChangeCb) {
     onTotalPipelineDelayChange = onTotalPipelineDelayChangeCb;
+}
+
+void MediaPlayerPrivate::SetOnPlaybackLatencyChangeCb(std::function<void(uint64_t)> onPlaybackLatencyChangeCb) {
+    onPlaybackLatencyChange = onPlaybackLatencyChangeCb;
+    if (onPlaybackLatencyChange) {
+        onPlaybackLatencyChange(delay_fields.ttp_offset);
+    }
+
 }
 
 void MediaPlayerPrivate::DecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer user_data) {
@@ -3500,12 +3513,10 @@ GstPadProbeReturn MediaPlayerPrivate::DelayPadProbeCallback(
         // to only monitor for format changes
         priv->UpdatePipelineDelay();
         priv->delay_fields.pipeline_delay_valid = true;
-
         uint64_t total_delay = priv->GetTotalDelay();
         ADK_LOG_DEBUG(LOGTAG " Delay reported by Pipeline+Source: %" PRIu64, total_delay);
-        uint64_t amdelay = priv->ReadTotalDelayFromAm(total_delay);
-        ADK_LOG_DEBUG(LOGTAG " Delay reported by AM: %" PRIu64, amdelay);
-        g_object_set(G_OBJECT(priv->pulsedirectsink_), "ts-offset", amdelay, NULL);
+        uint64_t ttp_offset = priv->ComputeTTPOffset(total_delay, false);
+        ADK_LOG_DEBUG(LOGTAG " Final TTP offset: %" PRIu64, ttp_offset);
     }
 
     return GST_PAD_PROBE_OK;
@@ -5054,7 +5065,12 @@ uint64_t MediaPlayerPrivate::GetGSTPipelineDelay() {
     return delay_fields.gst_pipeline_delay;
 }
 
+uint64_t MediaPlayerPrivate::GetTTPOffset() {
+    return delay_fields.ttp_offset;
+}
+
 uint64_t MediaPlayerPrivate::GetTotalDelay() {
+    //TODO: append src_delay only for LSS instance. Need to revisit this for other players e.g. bt-manager
     return delay_fields.gst_pipeline_delay + delay_fields.src_delay;
 }
 

@@ -294,6 +294,10 @@ void MediaPlayer::SetOnPipelineDelayChangeCb(std::function<void(uint64_t)> onPip
     priv_->SetOnTotalPipelineDelayChangeCb(onPipelineDelayChangeCb);
 }
 
+void MediaPlayer::SetOnPlaybackLatencyChangeCb(std::function<void(uint64_t)> onPlaybackLatencyChange) {
+    priv_->SetOnPlaybackLatencyChangeCb(onPlaybackLatencyChange);
+}
+
 void MediaPlayer::SetSrcDelay(uint64_t delay) {
     priv_->SetSrcDelay(delay);
 }

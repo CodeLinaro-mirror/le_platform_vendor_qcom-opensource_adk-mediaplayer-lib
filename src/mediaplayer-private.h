@@ -1166,12 +1166,14 @@ class MediaPlayerPrivate {
         // opportunity
         bool pipeline_delay_valid = false;
 
-        uint64_t src_delay = 10000;
+        uint64_t src_delay = 0;
         uint64_t gst_pipeline_delay = 0;
         uint64_t pp_bin_delay = 0;
         uint64_t decode_bin_delay = 0;
         uint64_t sink_delay = 10000;
         uint64_t pa_delay = 0;
+        uint64_t user_latency = 0;
+        uint64_t ttp_offset = 0;
         // TODO: Add different defaults for different types of elements
         const uint64_t kDecDelayDefault = 90000;
         const uint64_t kPluginDelayDefault = 90000;
@@ -1403,6 +1405,7 @@ class MediaPlayerPrivate {
     std::function<void(void)> onStop;
     std::function<void(double)> onRateChangeRequest;
     std::function<void(uint64_t)> onTotalPipelineDelayChange;
+    std::function<void(uint64_t)> onPlaybackLatencyChange;
 
     void WakeLockToggle(bool lock, std::string lock_name, int delay_ms);
 #ifdef BASEMACHINE_qcs40x
@@ -1422,7 +1425,8 @@ class MediaPlayerPrivate {
     char *StreamTypeToString(gst_stream_type_t stream_type, gst_codec_type_t codec_type);
     guint64 GetChannelMaskFromChannelMap(guint8 channels, std::vector<std::string> channel_map);
     gint GetChannelPositionFromString(gchar *str);
-    uint64_t ReadTotalDelayFromAm(uint64_t mpldelay);
+    void GetLatencyPropsFromAm();
+    uint64_t ComputeTTPOffset(uint64_t mpldelay, bool get_params_from_am);
 
  public:
     MediaPlayerPrivate();
@@ -1508,6 +1512,7 @@ class MediaPlayerPrivate {
     void SetStopCb(std::function<void(void)> onStopCb);
     void SetOnRateChangeRequestCallback(std::function<void(double)> onRateChangeRequestCb);
     void SetOnTotalPipelineDelayChangeCb(std::function<void(uint64_t)> onPipelineDelayChangeCb);
+    void SetOnPlaybackLatencyChangeCb(std::function<void(uint64_t)> onPlaybackLatencyChangeCb);
 
     std::function<void(MediaPlayer::MessageSignal msg_signal, bool status, std::string detected_format)> onMessageSignalCb_;
     void SendMessageSignal(MediaPlayer::MessageSignal msg_signal, bool status,
@@ -1764,6 +1769,8 @@ class MediaPlayerPrivate {
     uint64_t GetGSTPipelineDelay();
     // Returns the total delay of gst pipeline and pulse sink
     uint64_t GetTotalDelay();
+    //Returns the E2E TTP offset
+    uint64_t GetTTPOffset();
 
     //Decoder properties handlers
     void InitDecPropMatchTables();

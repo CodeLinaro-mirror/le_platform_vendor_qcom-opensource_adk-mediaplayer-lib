@@ -748,6 +748,20 @@ static int property_get_gst_pipeline_delay(
     return sd_bus_message_append(reply, "t", priv->GetGSTPipelineDelay());
 }
 
+static int property_get_ttp_offset(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+
+    return sd_bus_message_append(reply, "(tt)", priv->GetTTPOffset(), priv->GetTotalDelay());
+}
+
+
 // The vtable of our little object, implements the org.mpris.MediaPlayer2 interface
 static const sd_bus_vtable root_mediaplayer_vtable[] = {
     SD_BUS_VTABLE_START(0),
@@ -784,6 +798,7 @@ static const sd_bus_vtable mediaplayer_vtable[] = {
     SD_BUS_PROPERTY("CanLoop", "b", property_get_can_loop, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_PROPERTY("CanShuffle", "b", property_get_can_shuffle, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_PROPERTY("GSTPipelineDelay", "t", property_get_gst_pipeline_delay, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("TTPOffset", "(tt)", property_get_ttp_offset, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_VTABLE_END};
 
 static int control_only_method_next(sd_bus_message *m, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
@@ -871,6 +886,7 @@ static const sd_bus_vtable control_only_mediaplayer_vtable[] = {
     SD_BUS_PROPERTY("CanLoop", "b", property_get_can_loop, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_PROPERTY("CanShuffle", "b", property_get_can_shuffle, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_PROPERTY("GSTPipelineDelay", "t", property_get_gst_pipeline_delay, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("TTPOffset", "(tt)", property_get_ttp_offset, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_VTABLE_END};
 
 void MediaPlayerPrivate::MPRISInit() {
@@ -886,6 +902,7 @@ void MediaPlayerPrivate::MPRISInit() {
                 NULL);
 
             if (res < 0) {
+                ADK_LOG_ERROR(LOGTAG " %s failed to add vtable for mpl2 - %s",__func__, strerror(-res));
                 break;
             }
 
@@ -897,6 +914,7 @@ void MediaPlayerPrivate::MPRISInit() {
                 this);
 
             if (res < 0) {
+                ADK_LOG_ERROR(LOGTAG " %s failed to add vtable for mpl2.player - %s",__func__, strerror(-res));
                 break;
             }
         }
@@ -1156,6 +1174,7 @@ int MediaPlayerPrivate::PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, voi
     } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMEffectsControllerIface)) {
         return priv->HandleEffectsPropertyUpdate(m);
     } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMDeviceControllerIface)) {
+        bool update_ttpoffset = false;
         int r = sd_bus_message_enter_container(m, SD_BUS_TYPE_ARRAY, "{sv}");
         if (r < 0) {
             return r;
@@ -1176,15 +1195,36 @@ int MediaPlayerPrivate::PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, voi
                     break;
                 }
                 r = sd_bus_message_read_basic(m, SD_BUS_TYPE_UINT64, &value);
-                priv->delay_fields.pa_delay = value;
-                if (priv->onTotalPipelineDelayChange) {
-                    priv->onTotalPipelineDelayChange(priv->GetTotalDelay());
+                if (priv->delay_fields.pa_delay != value) {
+                    priv->delay_fields.pa_delay = value;
+                    ADK_LOG_INFO("%s, " LOGTAG " Properties changed; PADelay: %"PRIu64, priv->app_name_.c_str(), priv->delay_fields.pa_delay);
+                    update_ttpoffset = true;
+                }
+                // exit variant container
+                sd_bus_message_exit_container(m);
+            }
+            else if (std::string(key) == "UserLatency") {
+                uint64_t value;
+                r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "t");
+                if (r < 0) {
+                    // exit dict container
+                    sd_bus_message_exit_container(m);
+                    break;
+                }
+                r = sd_bus_message_read_basic(m, SD_BUS_TYPE_UINT64, &value);
+                if (priv->delay_fields.user_latency != value) {
+                    priv->delay_fields.user_latency = value;
+                    ADK_LOG_INFO("%s, " LOGTAG " Properties changed; UserLatency: %"PRIu64, priv->app_name_.c_str(), priv->delay_fields.user_latency);
+                    update_ttpoffset = true;
                 }
                 // exit variant container
                 sd_bus_message_exit_container(m);
             }
             // exit dict container
             sd_bus_message_exit_container(m);
+        }
+        if (update_ttpoffset) {
+            uint64_t ttp_offset = priv->ComputeTTPOffset(priv->GetTotalDelay(), false);
         }
         // exit array container
         sd_bus_message_exit_container(m);
@@ -2423,7 +2463,7 @@ gboolean MediaPlayerPrivate::EmitPropertyChangeSignalDelayed(MediaPlayerPrivate 
     std::lock_guard<std::mutex> lock(priv->idle_source_mutex_);
     if (priv->d_bus && priv->player_slot) {
         for (auto prop : priv->prop_list_) {
-            sd_bus_emit_properties_changed(priv->d_bus, "/org/mpris/MediaPlayer2",
+           sd_bus_emit_properties_changed(priv->d_bus, "/org/mpris/MediaPlayer2",
                 "org.mpris.MediaPlayer2.Player", prop.c_str(), NULL);
         }
         priv->prop_list_.clear();
@@ -2517,33 +2557,74 @@ double MediaPlayerPrivate::GetVolume() {
     return volume_;
 }
 
-uint64_t MediaPlayerPrivate::ReadTotalDelayFromAm(uint64_t mpldelay) {
+uint64_t MediaPlayerPrivate::ComputeTTPOffset(uint64_t mpldelay, bool get_params_from_am) {
+    uint64_t ttp_offset;
+    if (get_params_from_am) {
+        GetLatencyPropsFromAm();
+    }
+    ttp_offset = delay_fields.pa_delay + mpldelay;
+    ttp_offset = std::max(delay_fields.user_latency, ttp_offset);
+    if (ttp_offset != delay_fields.ttp_offset) {
+        ADK_LOG_INFO("%s, "LOGTAG " New TTPOffset is %"PRIu64, app_name_.c_str(), ttp_offset);
+        delay_fields.ttp_offset = ttp_offset;
+        if (onPlaybackLatencyChange) {
+            onPlaybackLatencyChange(ttp_offset);
+        }
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
+        EmitPropertyChangeSignal("TTPOffset");
+#endif
+        if(pulsedirectsink_) {
+            g_object_set(G_OBJECT(pulsedirectsink_), "ts-offset", ttp_offset, NULL);
+        }
+    }
+    return ttp_offset;
+}
+
+ void MediaPlayerPrivate::GetLatencyPropsFromAm() {
     sd_bus_message *m = NULL;
+    sd_bus_error error = SD_BUS_ERROR_NULL;
     int r;
-    uint64_t totaldelay;
+    uint64_t usr_delay, snk_grph_delay;
     do {
         std::lock_guard<std::mutex> bus_lock(dbus_mutex_);
         if (d_bus) {
-            r = sd_bus_call_method(d_bus, adk::mediaplayerlib::kAMServiceName,
+            /* TODO: audio-manager gets blocked and times out here at time of its own MPL init.
+            need to take care of that
+            */
+            r = sd_bus_get_property(d_bus, adk::mediaplayerlib::kAMServiceName,
                 adk::mediaplayerlib::kAMDeviceControllerObjPath, adk::mediaplayerlib::kAMDeviceControllerIface,
-                "ComputeTTPOffset", NULL, &m, "t", mpldelay);
+                "PADelay", &error, &m, "t");
             if (r < 0) {
-                totaldelay = mpldelay;
+                ADK_LOG_ERROR(LOGTAG "Failed to get property PADelay %s", error.message);
                 break;
             }
-
-            r = sd_bus_message_read(m, "t", &totaldelay);
+            r = sd_bus_message_read(m, "t", &snk_grph_delay);
             if (r < 0) {
-                totaldelay = mpldelay;
+                ADK_LOG_ERROR(LOGTAG "Failed to read PADelay");
                 break;
             }
-        } else {
-            totaldelay = mpldelay;
+            r = sd_bus_get_property(d_bus, adk::mediaplayerlib::kAMServiceName,
+                adk::mediaplayerlib::kAMDeviceControllerObjPath, adk::mediaplayerlib::kAMDeviceControllerIface,
+                "UserLatency", &error, &m, "t");
+            if (r < 0) {
+                ADK_LOG_ERROR(LOGTAG "Failed to get property UserLatency %s", error.message);
+                break;
+            }
+            r = sd_bus_message_read(m, "t", &usr_delay);
+            if (r < 0) {
+                ADK_LOG_ERROR(LOGTAG "Failed to read UserLatency");
+                break;
+            }
+            if (delay_fields.user_latency != usr_delay) {
+                delay_fields.user_latency = usr_delay;
+            }
+            if (delay_fields.pa_delay != snk_grph_delay) {
+                delay_fields.pa_delay = snk_grph_delay;
+            }
         }
     } while (0);
-
+    //TODO: should we uncomment this?
     //sd_bus_message_unref(m);
-    return totaldelay;
 }
 
 bool MediaPlayerPrivate::SetVolume(double value) {

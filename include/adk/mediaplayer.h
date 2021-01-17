@@ -399,6 +399,12 @@ class MediaPlayer {
      */
     void SetOnPipelineDelayChangeCb(std::function<void(uint64_t)> onPipelineDelayChangeCb);
 
+    /** Sets the callback to be called which gives total end-to-end TTP offset
+     * This may occur when source sample specification or sink
+     * sink latency changes
+     */
+    void SetOnPlaybackLatencyChangeCb(std::function<void(uint64_t)> onPlaybackLatencyChange);
+
     /** Application should call this api to configure src delay. For example HDMI Player
      *has to call this fuction with total delay of dsp hdmi packet capture to it reaches  gstreamer
     */
