@@ -2286,6 +2286,11 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
     const gchar *name1;
     const gchar *name2;
     GstElement *sink;
+    GstElement *temp;
+
+    ADK_LOG_INFO(LOGTAG " Current value of is_doldy_direct_decoding_enabled is %d\n",
+        is_doldy_direct_decoding_enabled_);
+    ADK_LOG_INFO(LOGTAG " Current dolby graph is %d\n", dolby_graph_);
 
     if (is_ttp_enabled_) {
         ADK_LOG_INFO(LOGTAG "Sink used is pulsedirectsink");
@@ -2297,27 +2302,39 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
 
     g_object_get(G_OBJECT(element), "name", &name, NULL);
 
-    if (!SetDefaultPPElements()) {
-        ADK_LOG_INFO(LOGTAG " %s: SetDefaultPPElements failed", __func__);
-        return -1;
-    }
-
-    pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "dap");
-    if (!pp_element) {
-        ADK_LOG_INFO(LOGTAG " DAP is not enabled in topology, need to add dolby plugins\n");
-        if (AddDolbyPP() < 0) {
-            ADK_LOG_ERROR(LOGTAG " Couldn't add dolby PP plugins to pipeline\n");
-            return -1;
-        } else {
-            ADK_LOG_INFO(LOGTAG " Added Dolby PP plugins to Pipeline\n");
+    if (dolby_graph_ != GST_GRAPH_TYPE_DOLBY_DEC_ONLY){
+        /* Configure decoders */
+        if (livesrc_decoders_.thdec) {
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, " reseting thdec ");
+            ADK_LOG_INFO(LOGTAG " reseting thdec\n");
+            g_object_set(G_OBJECT(livesrc_decoders_.thdec), "direct-decode-enable", FALSE, 
+                "channel-config", 0, "lfe", 1, NULL);
         }
-    } else{
-        InitDolbyRelated();
-    }
 
-    pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "audioresampler");
-    if (pp_element) {
-        g_object_set(G_OBJECT(pp_element), "mode", 1, NULL);
+        if (livesrc_decoders_.ddpdec) {
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "reseting ddpdec ");
+            ADK_LOG_INFO(LOGTAG " reseting ddpdec\n");
+            g_object_set(G_OBJECT(livesrc_decoders_.ddpdec), "direct-decode-enable", FALSE, 
+                "joc-enable", TRUE, "running-mode", 3, "channel-config", -1, "lfe", 1, NULL);
+        }
+
+        if (!SetDefaultPPElements()) {
+            ADK_LOG_INFO(LOGTAG " %s: SetDefaultPPElements failed", __func__);
+            return -1;
+        }
+
+        pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "dap");
+        if (!pp_element) {
+            ADK_LOG_INFO(LOGTAG " DAP is not enabled in topology\n");
+            return -1;
+        } else{
+            InitDolbyRelated();
+        }
+
+        pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "audioresampler");
+        if (pp_element) {
+            g_object_set(G_OBJECT(pp_element), "mode", 1, NULL);
+        }
     }
 
     GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, oar_);
@@ -2343,6 +2360,22 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
         bin_ele_stacks_.pipeline_stack.push(sink);
         ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
             bin_ele_stacks_.pipeline_stack.size());
+    }
+
+    /* Dolby decode only */
+    if(dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_ONLY){
+        ADK_LOG_INFO(LOGTAG " Dolby direct decoding is enable\n");
+        DirectDecodingConfigure(&spkr_mask_);
+        GST_DEBUG_OBJECT(pipeline_, "linking..%s -> oar", name);
+        ADK_LOG_INFO(LOGTAG " linking..%s-> oar", name);
+        if (!gst_element_link(element, oar_)) {
+            ADK_LOG_ERROR(LOGTAG " Could not link %s to oar", name);
+            return -1;
+        } else {
+            ADK_LOG_INFO(LOGTAG " Linked %s to oar\n", name);
+        }
+        temp = oar_;
+        goto ret;
     }
 
     g_object_get(G_OBJECT(plugin_vector_[0]), "name", &name1, NULL);
@@ -2380,7 +2413,7 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
         } else {
             ADK_LOG_INFO(LOGTAG "linked %s to sink\n", name1);
         }
-
+        temp = plugin_vector_.back();
     } else if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR) {
         /* Extended dolby graph */
         GST_DEBUG_OBJECT(pipeline_, "linking..%s -> %s", name, name1);
@@ -2464,6 +2497,20 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
         } else {
             ADK_LOG_INFO(LOGTAG "linked melodDrc to sink\n");
         }
+        temp = melod_drc_;
+    }
+
+ret:
+    g_object_get(G_OBJECT(temp), "name", &name2, NULL);
+    ADK_LOG_INFO(LOGTAG " linking..%s->sink\n", name2);
+    GST_DEBUG_OBJECT(pipeline_, "linking..%s->sink", name2);
+
+    if (!gst_element_link_many(temp, ttpoffsetadder_, sink, NULL)) {
+        g_printerr("Could not link %s to sink\n", name2);
+        ADK_LOG_ERROR(LOGTAG " Could not link %s to sink\n", name2);
+        return GST_PAD_PROBE_DROP;
+    } else {
+        ADK_LOG_INFO(LOGTAG "linked %s to sink\n", name2);
     }
     return 0;
 }
@@ -5720,8 +5767,7 @@ void MediaPlayerPrivate::dlb_dap_update_dynamic (struct dap_dbus_handle *u, GstE
 }
 
 /*validate speaker-mask for Extended Graph */
-int validate_extended_graph_spkr_mask ( uint64_t spkr_mask )
-{
+int MediaPlayerPrivate::validate_extended_graph_spkr_mask ( uint64_t spkr_mask ) {
    int ret = 0;
    switch( spkr_mask ) {
            /* ****** 4.x.x ****** */
@@ -5907,12 +5953,13 @@ uint64_t set_oar_speaker_bitfield ( gst_dolby_graph_type_t  graph_type , uint64_
 void MediaPlayerPrivate::InitDolbyRelated(){
     g_print("CHECK Enter %s", __func__);
 
-    if (-1 == validate_extended_graph_spkr_mask(spkr_mask_)){
-        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP;
-    } else {
-        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR;
+    if (!is_doldy_direct_decoding_enabled_ && dolby_graph_ == GST_GRAPH_TYPE_IIDK) {
+        if (-1 == validate_extended_graph_spkr_mask(spkr_mask_)){
+            dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP;
+        } else {
+            dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR;
+        }
     }
-
     dap_props.static_params.speakers = spkr_mask_;
     dap_props.static_params.is_speakers_updated = false;
 
@@ -6001,6 +6048,228 @@ void MediaPlayerPrivate::UpdateVolumeRelatedPropsOnDapModeUpdate(int32_t mode) {
                 app_name_.c_str(), __func__, mode);
         }
     }
+}
+
+void MediaPlayerPrivate::DirectDecodingConfigure(uint64_t *ch_mask) {
+    ADK_LOG_INFO(LOGTAG " In %s\n", __func__);
+    direct_decoding_config_t direct_dec_params = {0};
+    if (livesrc_decoders_.ddpdec) {
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "Setting DDP for direct-decoding mode");
+        ADK_LOG_INFO(LOGTAG " Setting DDP for direct-decoding mode\n");
+        SetDirectDecodingCHConfig(ch_mask, &direct_dec_params, GST_CODEC_TYPE_DDP);
+        /* Set Ddpdec for direct-decoding */
+        g_object_set(G_OBJECT(livesrc_decoders_.ddpdec), "direct-decode-enable", TRUE, "joc-enable", FALSE, "running-mode", 0, "channel-config",
+            direct_dec_params.dec_ch_config, "lfe", direct_dec_params.v_lfe, NULL);
+        // g_object_set(G_OBJECT(comp_holder->datdownmix), "bypass", direct_dec_params.dmx_bypass, "speakers",
+        //     direct_dec_params.dmx_config, "matpcmmode", FALSE, NULL);
+    } else{
+        GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby Digital Plus decoder not found! No direct decoding mode will be supported!");
+        ADK_LOG_WARNING(LOGTAG "Dolby Digital Plus decoder not found! No direct decoding mode will be supported!\n");
+    }
+
+    if (livesrc_decoders_.matdec) {
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "Setting MAT for direct-decoding mode");
+        ADK_LOG_INFO(LOGTAG " Setting MAT for direct-decoding mode\n");
+        SetDirectDecodingCHConfig(ch_mask, &direct_dec_params, GST_CODEC_TYPE_MAT);
+    } else{
+        GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby MAT decoder not found! No direct decoding mode will be supported!");
+        ADK_LOG_WARNING(LOGTAG "Dolby MAT decoder not found! No direct decoding mode will be supported!\n");
+    }
+
+    if (livesrc_decoders_.matdec && livesrc_decoders_.thdec) {
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "Setting TrueHD for direct-decoding mode");
+        ADK_LOG_INFO(LOGTAG "Setting TrueHD for direct-decoding mode\n");
+        SetDirectDecodingCHConfig(ch_mask, &direct_dec_params, GST_CODEC_TYPE_THD);
+        /* Set Thdec for direct-decoding */
+        g_object_set(G_OBJECT(livesrc_decoders_.thdec), "direct-decode-enable", TRUE, "channel-config",
+            direct_dec_params.dec_ch_config, "lfe", direct_dec_params.v_lfe, NULL);
+    } else {
+        GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby MAT/THD decoder not found! No direct decoding mode will be supported!");
+        ADK_LOG_WARNING(LOGTAG "Dolby MAT/THD decoder not found! No direct decoding mode will be supported!\n");
+    }
+
+    if (oar_) {
+        /* OAR has to be set for MAT- ATMOS and TrueHD -ATMOS (for 6.x) */
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "OAR will be bypassed in most cases for direct-decoding mode ...");
+        ADK_LOG_INFO(LOGTAG " OAR will be bypassed in most cases for direct-decoding mode ...\n");
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "OAR speaker-bitfield set to %lld", *ch_mask);
+        ADK_LOG_INFO(LOGTAG " OAR speaker-bitfield set to %lld\n", *ch_mask);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, " OAR: oamd-encode-enable and upmixenable set to false");
+        ADK_LOG_INFO(LOGTAG " OAR: oamd-encode-enable and upmixenable set to false\n");
+        g_object_set(G_OBJECT(oar_), "oamd-encode-enable", false, "upmixenable", false, NULL);
+    } else{
+        ADK_LOG_WARNING(LOGTAG " Dolby OAR not found! No direct decoding mode will be supported!\n");
+        GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby OAR not found! No direct decoding mode will be supported!");
+    }
+}
+
+/* Set decoder and downmixier ch_config for direct-decoding mode */
+void MediaPlayerPrivate::SetDirectDecodingCHConfig(uint64_t * ch_mask , direct_decoding_config_t *direct_dec_params,
+    gst_codec_type_t codec_type ) {
+    ADK_LOG_INFO(LOGTAG " In %s\n", __func__);
+    switch (codec_type) {
+        case GST_CODEC_TYPE_DDP :
+        g_print("DDP decoder\n");
+            direct_dec_params->dmx_bypass = 1;
+            break;
+        case GST_CODEC_TYPE_MAT :
+            g_print("MAT decoder\n");
+            direct_dec_params->dmx_bypass = 0;
+            break;
+        case GST_CODEC_TYPE_THD :
+        /*exception case for TrueHD, decoder cannot set 6.1 or 6.0 channel mask
+        *in this case, decoder sets 7.1 always and Downmixer gives out 6.x if PCM
+        *or OAR gives 6.x if ATMOS */
+            g_print("THD decoder\n");
+            if ( *ch_mask == AR_SPEAKER_60_MASK || *ch_mask  == AR_SPEAKER_61_MASK ) {
+                direct_dec_params->dec_ch_config=21;
+                direct_dec_params->v_lfe=1;
+                direct_dec_params->dmx_bypass = 0;
+            } else
+                direct_dec_params->dmx_bypass = 1;
+            break;
+        default :
+            GST_CAT_DEBUG(GST_CAT_DEFAULT,"Direct Decoding mode, Not a dolby codec !");
+            ADK_LOG_INFO(LOGTAG "Direct Decoding mode, Not a dolby codec !\n");
+            return;
+    }
+
+    switch( *ch_mask ) {
+        case AR_SPEAKER_20_MASK: {
+            ADK_LOG_INFO(LOGTAG "Direct Decoding mode, speaker-mask set to 2.0 channels\n");
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "Direct Decoding mode, speaker-mask set to 2.0 channels ");
+            direct_dec_params->dec_ch_config=2;
+            direct_dec_params->v_lfe=0;
+            direct_dec_params->dmx_config=0;
+        }
+            break;
+        case AR_SPEAKER_21_MASK: {
+            ADK_LOG_INFO(LOGTAG "Direct Decoding mode, speaker-mask set to 2.1 channels\n");
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "Direct Decoding mode, speaker-mask set to 2.1 channels ");
+            direct_dec_params->dec_ch_config=2;
+            direct_dec_params->v_lfe=1;
+            direct_dec_params->dmx_config=1;
+        }
+            break;
+        case AR_SPEAKER_30_MASK: {
+            ADK_LOG_INFO(LOGTAG "Direct Decoding mode, speaker-mask set to 3.0 channels\n");
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "Direct Decoding mode, speaker-mask set to 3.0 channels ");
+            direct_dec_params->dec_ch_config=3;
+            direct_dec_params->v_lfe=0;
+            direct_dec_params->dmx_config=4;
+        }
+            break;
+        case AR_SPEAKER_31_MASK: {
+            ADK_LOG_INFO(LOGTAG "Direct Decoding mode, speaker-mask set to 3.1 channels\n");
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "Direct Decoding mode, speaker-mask set to 3.1 channels ");
+            direct_dec_params->dec_ch_config=3;
+            direct_dec_params->v_lfe=1;
+            direct_dec_params->dmx_config=5;
+        }
+            break;
+        case AR_SPEAKER_40_MASK: {
+            ADK_LOG_INFO(LOGTAG "Direct Decoding mode, speaker-mask set to 4.0 channels\n");
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "Direct Decoding mode, speaker-mask set to 4.0 channels ");
+            direct_dec_params->dec_ch_config=6;
+            direct_dec_params->v_lfe=0;
+            direct_dec_params->dmx_config=8;
+        }
+            break;
+        case AR_SPEAKER_41_MASK: {
+            ADK_LOG_INFO(LOGTAG "Direct Decoding mode, speaker-mask set to 4.1 channels\n");
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "Direct Decoding mode, speaker-mask set to 4.1 channels ");
+            direct_dec_params->dec_ch_config=6;
+            direct_dec_params->v_lfe=1;
+            direct_dec_params->dmx_config=9;
+        }
+            break;
+        case AR_SPEAKER_50_MASK: {
+            ADK_LOG_INFO(LOGTAG "Direct Decoding mode, speaker-mask set to 5.0 channels\n");
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "Direct Decoding mode, speaker-mask set to 5.0 channels ");
+            direct_dec_params->dec_ch_config=7;
+            direct_dec_params->v_lfe=0;
+            direct_dec_params->dmx_config=14;
+        }
+            break;
+        case AR_SPEAKER_51_MASK: {
+            ADK_LOG_INFO(LOGTAG "Direct Decoding mode, speaker-mask set to 5.1 channels\n");
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "Direct Decoding mode, speaker-mask set to 5.1 channels ");
+            direct_dec_params->dec_ch_config=7;
+            direct_dec_params->v_lfe=1;
+            direct_dec_params->dmx_config=15;
+        }
+            break;
+        case AR_SPEAKER_60_MASK: {
+            ADK_LOG_INFO(LOGTAG "Direct Decoding mode, speaker-mask set to 6.0 channels\n");
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "Direct Decoding mode, speaker-mask set to 6.0 channels ");
+            if ( codec_type != GST_CODEC_TYPE_THD ) {
+                direct_dec_params->dec_ch_config=16;
+                direct_dec_params->v_lfe=0;
+            }
+            direct_dec_params->dmx_config=20;
+        }
+        break;
+        case AR_SPEAKER_61_MASK: {
+            ADK_LOG_INFO(LOGTAG "Direct Decoding mode, speaker-mask set to 6.1 channels\n");
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "Direct Decoding mode, speaker-mask set to 6.1 channels ");
+            if ( codec_type != GST_CODEC_TYPE_THD ) {
+                direct_dec_params->dec_ch_config=16;
+                direct_dec_params->v_lfe=1;
+            }
+            direct_dec_params->dmx_config=21;
+        }
+            break;
+        case AR_SPEAKER_70_MASK: {
+            ADK_LOG_INFO(LOGTAG "Direct Decoding mode, speaker-mask set to 7.0 channels\n");
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "Direct Decoding mode, speaker-mask set to 7.0 channels ");
+            direct_dec_params->dec_ch_config=21;
+            direct_dec_params->v_lfe=0;
+            direct_dec_params->dmx_config=26;
+        }
+            break;
+        case AR_SPEAKER_71_MASK: {
+            ADK_LOG_INFO(LOGTAG "Direct Decoding mode, speaker-mask set to 7.1 channels\n");
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "Direct Decoding mode, speaker-mask set to 7.1 channels ");
+            direct_dec_params->dec_ch_config=21;
+            direct_dec_params->v_lfe=1;
+            direct_dec_params->dmx_config=27;
+        }
+            break;
+        default :
+            ADK_LOG_INFO(LOGTAG "Speaker-mask not supported for Direct-decoding mode! Setting mask to default 5.1\n");
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "Speaker-mask not supported for Direct-decoding mode! Setting mask to default 5.1\n");
+            *ch_mask = 15;
+            direct_dec_params->dec_ch_config=7;
+            direct_dec_params->v_lfe=1;
+            direct_dec_params->dmx_config=15;
+    }
+}
+
+void MediaPlayerPrivate::SetIDECDolbyDirectDecodingEn(void *value, int *r){
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    if(*(static_cast<int32_t *>(value)) < 0){
+        ADK_LOG_WARNING(LOGTAG " Enter the value to either enable(>=1) or disable(0)\n");
+        *r = -1;
+        return ;
+    }
+    ADK_LOG_INFO("%s, " LOGTAG " value %d is set for property DolbyDirectDecodingEn\n",
+            app_name_.c_str(), *(static_cast<int32_t *>(value)));
+    if((*(static_cast<int32_t *>(value)))  >= 1){
+        is_doldy_direct_decoding_enabled_ = true;
+        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_ONLY;
+    } else {
+        is_doldy_direct_decoding_enabled_ = false;
+        dolby_graph_ = GST_GRAPH_TYPE_IIDK;
+    }
+
+}
+
+void MediaPlayerPrivate::GetIDECDolbyDirectDecodingEn(void *value, int *r){
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    ADK_LOG_INFO(LOGTAG  " The current value of DolbyDirectDecodingEn is %d\n",
+        is_doldy_direct_decoding_enabled_);
+    *(static_cast<int32_t *>(value)) = static_cast<int32_t>(is_doldy_direct_decoding_enabled_);
+    return;
 }
 
 }  // namespace adk
