@@ -1232,25 +1232,22 @@ int MediaPlayerPrivate::PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, voi
             return r;
         }
     } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMMelodIface)) {
-        //return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kMelodBin, m);
-        ADK_LOG_INFO("%s, " LOGTAG " received propertieschanged signal for melodDrc\n", priv->app_name_.c_str());
-        return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kMelodMultibandDrc, m);
+        return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kMelodBin, m);
     }
     return 0;
 }
 
 void MediaPlayerPrivate::BMHelper(std::string key, void *value_p) {
     if (!melod_bassmanagement_ || key.empty() || !value_p) {
-        g_printerr(
+        ADK_LOG_ERROR(LOGTAG
             "%s :: Line %d, melod_bassmanagement is null \n"
             "or key is null \n or value is null\n",
             __func__, __LINE__);
         return;
     }
-    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s :: Line %d, key %s ", __func__, __LINE__, key.c_str());
+    ADK_LOG_INFO(LOGTAG "%s :: Line %d, key %s ", __func__, __LINE__, key.c_str());
     if (key.compare("enable") == 0) {
         bmgt_par_enable_t payload;
-        //payload.enable = *(uint16_t *)value_p;
         payload.enable = *static_cast<uint16_t *>(value_p);
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %d \n", payload.enable);
         g_object_set(
@@ -1278,14 +1275,15 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p) {
             G_OBJECT(melod_bassmanagement_), "bmgt-config", &config, NULL);
         g_object_get(
             G_OBJECT(melod_bassmanagement_), "ch-spkr-map", &spkr_map, NULL);
+        g_print("\n");
         if (!config || !spkr_map) {
             g_printerr("Line: %d :: %s, config or spkr_map is null \n", __LINE__, __func__);
             return;
         }
         if (key.compare("surr_spk_left") == 0) {
-            //char *value = (char *)value_p;
             char *value = static_cast<char *>(value_p);
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %s \n", value);
+            ADK_LOG_INFO(LOGTAG " value %s ", value);
             for (int i = 0; (i < config->channel_count) && (i < channel_position_.size()); i++) {
                 if (channel_position_[i] == BMGT_CHID_LEFT_BACK) {
                     if (strcmp(value, "large") == 0) {
@@ -1298,16 +1296,16 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p) {
                         spkr_map->ch_spkr[i].id = BMGT_CHID_NONE;
                         spkr_map->ch_spkr[i].size = BMGT_SIZE_DEFAULT;
                     } else {
-                        g_printerr("wrong input\n");
+                        ADK_LOG_ERROR(LOGTAG " wrong input");
                         break;
                     }
                     g_object_set(G_OBJECT(melod_bassmanagement_), "ch-spkr-map", spkr_map, NULL);
                 }
             }
         } else if (key.compare("surr_spk_right") == 0) {
-            //char *value = (char *)value_p;
             char *value = static_cast<char *>(value_p);
-            GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %s \n", value);
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %s ", value);
+            ADK_LOG_INFO(LOGTAG  " value %s ", value);
             for (int i = 0; (i < config->channel_count) && (i < channel_position_.size()); i++) {
                 if (channel_position_[i] == BMGT_CHID_RIGHT_BACK) {
                     if (strcmp(value, "large") == 0) {
@@ -1320,7 +1318,7 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p) {
                         spkr_map->ch_spkr[i].id = BMGT_CHID_NONE;
                         spkr_map->ch_spkr[i].size = BMGT_SIZE_DEFAULT;
                     } else {
-                        g_printerr("wrong input\n");
+                        ADK_LOG_ERROR(LOGTAG " wrong input");
                         break;
                     }
                     g_object_set(G_OBJECT(melod_bassmanagement_), "ch-spkr-map", spkr_map, NULL);
@@ -1328,6 +1326,7 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p) {
             }
         } else if (key.compare("surr_h_left") == 0) {
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %d \n", *static_cast<bool *>(value_p));
+            ADK_LOG_INFO(LOGTAG  "value %d \n", *static_cast<bool *>(value_p));
             for (int i = 0; (i < config->channel_count) && (i < channel_position_.size()); i++) {
                 if (channel_position_[i] == BMGT_CHID_LEFT_BACK_HEIGHT) {
                     if (*(bool *)value_p) {
@@ -1343,6 +1342,7 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p) {
         } else if (key.compare("surr_h_right") == 0) {
             bool value = *static_cast<bool *>(value_p);
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %d \n", value);
+            ADK_LOG_INFO(LOGTAG "value %d \n", value);
             for (int i = 0; (i < config->channel_count) && (i < channel_position_.size()); i++) {
                 if (channel_position_[i] == BMGT_CHID_RIGHT_BACK_HEIGHT) {
                     if (value) {
@@ -1370,44 +1370,38 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p) {
             g_free(payload_ptr);
         }
     } else {
-        g_printerr("key %s not supported", key);
+        ADK_LOG_ERROR(LOGTAG " key %s not supported", key);
     }
 }
 
 void MediaPlayerPrivate::DRCHelper(std::string key, void *value_p) {
-    ADK_LOG_INFO(LOGTAG " In %s function\n", __func__);
+    ADK_LOG_INFO(LOGTAG " In %s function", __func__);
     const gchar *name;
 
     if (!melod_drc_ || key.empty() || !value_p) {
-        g_printerr(
-            "%s :: Line %d, melod_drc is null \n"
-            "or key is null \n or value is null\n",
-            __func__, __LINE__);
         ADK_LOG_ERROR(LOGTAG
-            "%s :: Line %d, melod_drc is null \n"
-            "or key is null \n or value is null\n",
+            " %s :: Line %d, melod_drc is null \n"
+            "or key is null \n or value is null",
             __func__, __LINE__);
         return;
-    } else {
-        g_print("melodDrc is present, key is present and value is also present\n");
     }
-    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s :: Line %d, started function\n key %s ", __func__, __LINE__, key.c_str());
     ADK_LOG_INFO(LOGTAG " %s :: Line %d, started function\n key: %s \n", __func__, __LINE__, key.c_str());
+
     if (key.compare("enable") == 0) {
-        ADK_LOG_INFO(LOGTAG " Enabling DRC\n");
+        ADK_LOG_INFO(LOGTAG " Enabling DRC");
         mbdrc_par_drc_state_t payload;
         payload.enable = *static_cast<uint16_t *>(value_p);
-        GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %d \n", payload.enable);
-        ADK_LOG_INFO(LOGTAG " value %d \n", payload.enable);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %d ", payload.enable);
+        ADK_LOG_INFO(LOGTAG " value %d ", payload.enable);
         g_object_set(
             G_OBJECT(melod_drc_), "enable", &payload, NULL);
     } else if (key.compare("mode") == 0) {
-        ADK_LOG_INFO(LOGTAG " Setting DRC mode\n");
+        ADK_LOG_INFO(LOGTAG " Setting DRC mode");
         mbdrc_par_mode_t *payload_ptr = NULL;
         g_object_get(
             G_OBJECT(melod_drc_), "mode", &payload_ptr, NULL);
         g_object_get(G_OBJECT(melod_drc_), "name", &name, NULL);
-        g_print(" The element is %s\n", name);
+        ADK_LOG_INFO(LOGTAG " The element is %s", name);
         if (payload_ptr != NULL) {
             char *value = static_cast<char *>(value_p);
             if (strcmp(value, "off") == 0) {
@@ -1417,54 +1411,51 @@ void MediaPlayerPrivate::DRCHelper(std::string key, void *value_p) {
             } else if (strcmp(value, "volume_plus") == 0) {
                 payload_ptr->drc_mode = MBDRC_MODE_VOLUME;
             } else {
-                g_printerr("wrong input %s\n", value);
-                ADK_LOG_ERROR("wrong input %s\n", value);
+                ADK_LOG_ERROR(LOGTAG " wrong input %s", value);
                 g_free(payload_ptr);
                 return;
             }
 
-            GST_CAT_DEBUG(GST_CAT_DEFAULT, "value_str %s value %d \n", value, payload_ptr->drc_mode);
-            ADK_LOG_INFO(LOGTAG " value_str %s value %d \n", value, payload_ptr->drc_mode);
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, " value_str %s value %d \n", value, payload_ptr->drc_mode);
+            ADK_LOG_INFO(LOGTAG " value_str %s value %d", value, payload_ptr->drc_mode);
             g_object_set(G_OBJECT(melod_drc_), "mode", payload_ptr, NULL);
             g_free(payload_ptr);
         } else {
-            g_print("Payload_ptr is null\n");
+            ADK_LOG_ERROR(LOGTAG "Payload_ptr is null");
         }
     } else if (key.compare("ref_level") == 0) {
-        ADK_LOG_INFO(LOGTAG " Setting DRC reference level\n");
         mbdrc_par_mode_t *payload_ptr = NULL;
         g_object_get(
             G_OBJECT(melod_drc_), "mode", &payload_ptr, NULL);
         if (payload_ptr != NULL) {
             payload_ptr->refLevel = *static_cast<int16_t *>(value_p);
-            ADK_LOG_INFO(LOGTAG "value being set is %d \n", payload_ptr->refLevel);
+            ADK_LOG_INFO(LOGTAG "DRC reference level value being set is %d \n", payload_ptr->refLevel);
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %d \n", payload_ptr->refLevel);
             g_object_set(G_OBJECT(melod_drc_), "mode", payload_ptr, NULL);
             g_object_get(G_OBJECT(melod_drc_), "name", &name, NULL);
-            g_print(" The element is %s\n", name);
             g_free(payload_ptr);
         } else {
-            g_print("Payload_ptr is null\n");
+            ADK_LOG_ERROR(LOGTAG " Payload_ptr is null");
         }
     } else {
-        g_printerr("key %s not supported", key);
-        ADK_LOG_ERROR(LOGTAG "key %s not supported\n", key);
+        ADK_LOG_ERROR(LOGTAG " key %s not supported", key.c_str());
     }
 }
 
 void MediaPlayerPrivate::MatrixHelper(std::string key, void *value_p) {
     if (!melod_matrix_ || key.empty() || !value_p) {
-        g_printerr(
-            "%s :: Line %d, melod_matrix is null \n"
-            "or key is null \n or value is null\n",
+        ADK_LOG_ERROR(LOGTAG
+            " %s :: Line %d, melod_matrix is null \n"
+            "or key is null \n or value is null",
             __func__, __LINE__);
         return;
     }
-    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s :: Line %d, started function\n key %s ", __func__, __LINE__, key.c_str());
+    ADK_LOG_INFO(LOGTAG " In %s key %s ", __func__, key.c_str());
     if (key.compare("enable") == 0) {
         matrix_par_state_t payload;
         payload.enable = *static_cast<uint16_t *>(value_p);
-        GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %d \n", payload.enable);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "enable: value %d \n", payload.enable);
+        g_print("enable: value %d \n", payload.enable);
         g_object_set(
             G_OBJECT(melod_matrix_), "enable", &payload, NULL);
     } else if (key.compare("mode") == 0) {
@@ -1473,34 +1464,35 @@ void MediaPlayerPrivate::MatrixHelper(std::string key, void *value_p) {
             G_OBJECT(melod_matrix_), "ctrl-config", &payload_ptr, NULL);
         if (payload_ptr != NULL) {
             char *value = static_cast<char *>(value_p);
-            GST_CAT_DEBUG(GST_CAT_DEFAULT, "value = %s\n", value);
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "mode: value = %s\n", value);
             if (strcmp(value, "movie") == 0) {
                 payload_ptr->decoder_mode = MATRIX_PAR_CTRL_CONFIG_DECODER_MOVIE;
             } else if (strcmp(value, "music") == 0) {
                 payload_ptr->decoder_mode = MATRIX_PAR_CTRL_CONFIG_DECODER_MUSIC;
             } else {
-                g_printerr("wrong input, value = %s\n", value);
+                ADK_LOG_ERROR(LOGTAG " wrong input, value = %s", value);
                 g_free(payload_ptr);
                 return;
             }
-            GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %d \n", payload_ptr->decoder_mode);
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %d", payload_ptr->decoder_mode);
+            ADK_LOG_INFO(LOGTAG  "value %d \n", payload_ptr->decoder_mode);
             g_object_set(G_OBJECT(melod_matrix_), "ctrl-config", payload_ptr, NULL);
             g_free(payload_ptr);
         }
     } else {
-        g_printerr("key %s not supported", key);
+        ADK_LOG_ERROR(LOGTAG " key %s not supported", key.c_str());
     }
 }
 
 void MediaPlayerPrivate::AroundHelper(std::string key, void *value_p) {
     if (!melod_around_ || key.empty() || !value_p) {
-        g_printerr(
-            "%s :: Line %d, melod_around is null \n"
-            "or key is null \n or value is null\n",
+        ADK_LOG_ERROR(LOGTAG
+            " %s :: Line %d, melod_around is null \n"
+            "or key is null \n or value is null",
             __func__, __LINE__);
         return;
     }
-    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s :: Line %d, started function\n key %s ", __func__, __LINE__, key.c_str());
+    ADK_LOG_INFO(LOGTAG " In %s  key %s", __func__, key.c_str());
     if (key.compare("enable") == 0) {
         around_par_state_t payload;
         payload.enable = *static_cast<uint16_t *>(value_p);
@@ -1528,7 +1520,7 @@ void MediaPlayerPrivate::AroundHelper(std::string key, void *value_p) {
             } else if (strcmp(value, "music") == 0) {
                 payload_ptr->mode_center = AROUND_PAR_CTRL_CONFIG_CENTER_MODE_MUSIC;
             } else {
-                g_printerr("wrong input, value = %s\n", value);
+                ADK_LOG_ERROR(LOGTAG "wrong input, value = %s\n", value);
                 g_free(payload_ptr);
                 return;
             }
@@ -1537,21 +1529,22 @@ void MediaPlayerPrivate::AroundHelper(std::string key, void *value_p) {
             g_free(payload_ptr);
         }
     } else {
-        g_printerr("key %s not supported", key);
+        ADK_LOG_ERROR(LOGTAG " key %s not supported", key.c_str());
     }
 }
 
 int MediaPlayerPrivate::MelodGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error) {
-    g_printerr("%s :: Line %d, started function", __func__, __LINE__);
+    g_print("%s :: Line %d, started function\n", __func__, __LINE__);
+    ADK_LOG_INFO(LOGTAG  "%s :: Line %d, started function", __func__, __LINE__);
     auto priv = (MediaPlayerPrivate *)userdata;
     const sd_bus_error *err;
     err = sd_bus_message_get_error(m);
     if (err) {
         int r = sd_bus_error_get_errno(err);
-        g_printerr("error code r = %d %s", r, err->message);
+        ADK_LOG_ERROR(LOGTAG " error code r = %d %s", r, err->message);
         return r;
     }
-    return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kMelod, m);
+    return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kMelodBin, m);
 }
 
 uint16_t MediaPlayerPrivate::StrToCHID(std::string channel_str) {
@@ -1712,59 +1705,17 @@ uint16_t MediaPlayerPrivate::PositionToCHIDAround(GstAudioChannelPosition positi
     return chid;
 }
 
-void MediaPlayerPrivate::MelodDrcInit() {
-    ADK_LOG_INFO(LOGTAG " In The function :%s\n", __func__);
-
-    audiomanager_config_ = adk::config::Config::Create("/data/adk.audiomanager.db");
-    if (melod_drc_) {
-        ADK_LOG_INFO(LOGTAG " Initializing melod_drc\n");
-        mbdrc_config_t *payload_ptr = NULL;
-        g_print(" Doing gobject get\n ");
-        g_object_get(G_OBJECT(melod_drc_), "mbdrc-config", &payload_ptr, NULL);
-        if (!payload_ptr)
-            g_print(" gobject GET failed\n");
-        else
-            g_print(" gobject GET done\n");
-        if (payload_ptr != NULL) {
-            g_print("Channel count is %d\n", channel_count_);
-            payload_ptr->channel_count = (uint16_t)channel_count_;
-            g_object_set(G_OBJECT(melod_drc_), "mbdrc-config", payload_ptr, NULL);
-        }
-        g_free(payload_ptr);
-
-        int value;
-        std::string value_str;
-        g_print("Reading db\n");
-        audiomanager_config_->Read(&value, "audio.manager.md_drcenable");
-        ADK_LOG_INFO(LOGTAG " Setting Enable property of MelodDrc\n");
-        g_print("Value of enable from db is %d\n", value);
-        DRCHelper("enable", &value);
-
-        audiomanager_config_->Read(&value_str, "audio.manager.md_drcmode");
-        char *value_char = const_cast<char *>(value_str.c_str());
-        ADK_LOG_INFO(LOGTAG " Setting mode property of MelodDrc\n");
-        g_print("Value of mode from db is %s\n", value_str.c_str());
-        DRCHelper("mode", value_char);
-
-        audiomanager_config_->Read(&value, "audio.manager.md_drcreflevel");
-        ADK_LOG_INFO(LOGTAG " Setting ref-level property of MelodDrc\n");
-        g_print("Value of ref_level from db is %d\n", value);
-        DRCHelper("ref_level", &value);
-    } else {
-        ADK_LOG_ERROR(LOGTAG "MelodDrc is not created\n");
-    }
-}
-
 void MediaPlayerPrivate::MelodInit() {
-    g_print("%s :: Line %d, started function\n", __func__, __LINE__);
+    ADK_LOG_INFO(LOGTAG "%s started function", __func__);
 
     GstAudioChannelPosition *position = (GstAudioChannelPosition *)malloc((sizeof(GstAudioChannelPosition) * (channel_count_)));
     if (gst_audio_channel_positions_from_mask(channel_count_, channel_mask_, position) < 0) {
-        g_printerr("%s :: Line %d, failed to get position from channel mask", __func__, __LINE__);
+        ADK_LOG_ERROR(LOGTAG "%s , failed to get position from channel mask", __func__);
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "%s , failed to get position from channel mask", __func__);
     }
 
     if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodmultibanddrc")) {
-        g_print("initializing melod_drc\n");
+        ADK_LOG_INFO(LOGTAG "initializing melod_drc");
 
         mbdrc_config_t *payload_ptr = NULL;
         g_object_get(G_OBJECT(melod_drc_), "mbdrc-config", &payload_ptr, NULL);
@@ -1788,7 +1739,8 @@ void MediaPlayerPrivate::MelodInit() {
     }
 
     if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodmatrix")) {
-        g_print("Initializing melod_matrix\n");
+        ADK_LOG_INFO(LOGTAG "Initializing melod_matrix");
+
         // disable melod_matrix if input channel is more then 8
         // 8 is max channel matrix upmix to.
         // set input channel_count
@@ -1804,7 +1756,7 @@ void MediaPlayerPrivate::MelodInit() {
         // set input channel map
         matrix_par_chmap_in_t *chmap_in = NULL;
         g_object_get(G_OBJECT(melod_matrix_), "chmap-in", &chmap_in, NULL);
-        for (int i = 0; i < channel_count_; i++) {
+        for (int i = 0; i < std::min(channel_count_, 8) ; i++) {
             chmap_in->chmap_in_ch[i].ch_id = PositionToCHIDMatrix(position[i]);
         }
         g_object_set(G_OBJECT(melod_matrix_), "chmap-in", chmap_in, NULL);
@@ -1813,7 +1765,8 @@ void MediaPlayerPrivate::MelodInit() {
         g_object_get(G_OBJECT(melod_matrix_), "chmap-out", &chmap_out, NULL);
         std::string key;
         std::string channel_str;
-        for (int i = 0; i < payload_ptr->channel_count; i++) {
+        int out_channel_cnt = payload_ptr->channel_count;
+        for (int i = 0; i < std::min(out_channel_cnt, 8); i++) {
             key = "audio.manager.zone1.profile_1.ch_list." + std::to_string(i) + ".ch_label";
             audiomanager_config_->Read(&channel_str, key);
             chmap_out->chmap_out_ch[i].ch_id = StrToCHIDMatrix(channel_str);
@@ -1833,7 +1786,8 @@ void MediaPlayerPrivate::MelodInit() {
     }
 
     if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodaround")) {
-        g_printerr("initializing melod_around\n");
+        ADK_LOG_INFO(LOGTAG "initializing melod_around");
+
         // disable melod_matrix if input channel is more then 8
         // 8 is max channel matrix upmix to.
 
@@ -1850,8 +1804,9 @@ void MediaPlayerPrivate::MelodInit() {
 
         // set input channel map
         around_par_chmap_in_t *chmap_in = NULL;
+        int in_channel_cnt = payload_ptr->channel_count;
         g_object_get(G_OBJECT(melod_around_), "chmap-in", &chmap_in, NULL);
-        for (int i = 0; i < payload_ptr->channel_count; i++) {
+        for (int i = 0; i < std::min(in_channel_cnt, 8); i++) {
             chmap_in->chmap_in_ch[i].ch_id = PositionToCHIDAround(position[i]);
         }
 
@@ -1861,7 +1816,7 @@ void MediaPlayerPrivate::MelodInit() {
         around_par_chmap_out_t *chmap_out = NULL;
         std::string key, channel_str;
         g_object_get(G_OBJECT(melod_around_), "chmap-out", &chmap_out, NULL);
-        for (int i = 0; i < (hw_channel_count_ - hw_height_channels_); i++) {
+        for (int i = 0; i < std::min((hw_channel_count_ - hw_height_channels_), 8); i++) {
             key = "audio.manager.zone1.profile_1.ch_list." + std::to_string(i) + ".ch_label";
             audiomanager_config_->Read(&channel_str, key);
             chmap_out->chmap_out_ch[i].ch_id = StrToCHIDAround(channel_str);
@@ -1885,7 +1840,7 @@ void MediaPlayerPrivate::MelodInit() {
     }
 
     if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodbassmanagement")) {
-        g_printerr("initializing melod_bassmanagement\n");
+        ADK_LOG_INFO(LOGTAG "initializing melod_bassmanagement");
 
         int max_channel = hw_channel_count_;
         // BassManagement supports max channel configuration 7.1.4,
@@ -1901,7 +1856,6 @@ void MediaPlayerPrivate::MelodInit() {
         for (int i = 0; i < max_channel; i++) {
             key = "audio.manager.zone1.profile_1.ch_list." + std::to_string(i) + ".ch_label";
             audiomanager_config_->Read(&channel_str, key);
-            // g_printerr("key = %s value = %s\n", key.c_str(), channel_str.c_str());
             spkr_map->ch_spkr[i].id = StrToCHID(channel_str);
             channel_position_[i] = spkr_map->ch_spkr[i].id;
             if (spkr_map->ch_spkr[i].id != BMGT_CHID_LFE)
@@ -1924,7 +1878,9 @@ void MediaPlayerPrivate::MelodInit() {
             // set speaker channel map
             g_object_set(G_OBJECT(melod_bassmanagement_), "ch-spkr-map", spkr_map, NULL);
         } else {
-            g_printerr("bmgt-config failed to update, melod_bassmanagement is faild to initialize");
+            g_printerr("bmgt-config failed to update, melod_bassmanagement is faild to initialize \n");
+            ADK_LOG_INFO(LOGTAG "bmgt-config failed to update, melod_bassmanagement is faild to initialize");
+
         }
         g_free(config);
         g_free(spkr_map);
@@ -2062,7 +2018,7 @@ std::unordered_map<std::string, bool> MediaPlayerPrivate::ParseSupportedEffects(
 }
 
 int MediaPlayerPrivate::HandlePropertyUpdateOnGstElement(std::string elem_name, sd_bus_message *m) {
-    ADK_LOG_INFO("%s, " LOGTAG " %s : %s\n", app_name_.c_str(), __func__, elem_name.c_str());
+    ADK_LOG_INFO("%s, " LOGTAG " %s : %s", app_name_.c_str(), __func__, elem_name.c_str());
     int r = sd_bus_message_enter_container(m, SD_BUS_TYPE_ARRAY, "{sv}");
     if (r < 0) {
         return r;
@@ -2097,7 +2053,7 @@ int MediaPlayerPrivate::HandlePropertyUpdateOnGstElement(std::string elem_name, 
             case SD_BUS_TYPE_INT32:
                 int32_t val_int32;
                 r = sd_bus_message_read_basic(m, 'i', &val_int32);
-                ADK_LOG_INFO("%s, " LOGTAG " %s, value is : %d\n", app_name_.c_str(), __func__,
+                ADK_LOG_INFO("%s, " LOGTAG " %s, value is : %d", app_name_.c_str(), __func__,
                     val_int32);
                 UpdateGstElemPropertyInt(elem_name, std::string(key), val_int32);
                 break;
@@ -2759,82 +2715,103 @@ int MediaPlayerPrivate::MethodHandlerCb(sd_bus_message *m, void *userdata, sd_bu
 }
 
 void MediaPlayerPrivate::EmptyMelodBin() {
-    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s :: Line %d, started function\n", __func__, __LINE__);
+    ADK_LOG_INFO(LOGTAG "%s ", __func__);
     if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodaudioconvertu32le")) {
         if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_audioconvert_u32le_))
-            g_printerr("failed to remove melod_audioconvert_u32le");
+            ADK_LOG_WARNING(LOGTAG " failed to remove melod_audioconvert_u32le");
     }
     if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodaudioconverts32le")) {
         gst_object_ref(melod_audioconvert_s32le_);
         if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_audioconvert_s32le_))
-            g_printerr("failed to remove melod_audioconvert_s32le");
+            ADK_LOG_WARNING(LOGTAG " failed to remove melod_audioconvert_s32le");
     }
     if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodmultibanddrc")) {
         gst_object_ref(melod_drc_);
         if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_drc_))
-            g_printerr("failed to remove melod_drc");
+            ADK_LOG_WARNING(LOGTAG " failed to remove melod_drc");
     }
     if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodaudioconvertmatrix")) {
         gst_object_ref(melod_audioconvert_matrix_);
         if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_audioconvert_matrix_))
-            g_printerr("failed to remove melod_audioconvert_matrix");
+            ADK_LOG_WARNING(LOGTAG " failed to remove melod_audioconvert_matrix");
     }
     if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodmatrix")) {
         gst_object_ref(melod_matrix_);
         if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_matrix_))
-            g_printerr("failed to remove melod_matrix");
+            ADK_LOG_WARNING(LOGTAG " failed to remove melod_matrix");
     }
     if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodaudioconvertaround")) {
         gst_object_ref(melod_audioconvert_around_);
         if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_))
-            g_printerr("failed to remove melod_audioconvert_around");
+            ADK_LOG_WARNING(LOGTAG " failed to remove melod_audioconvert_around");
     }
     if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodaround")) {
         gst_object_ref(melod_around_);
         if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_around_))
-            g_printerr("failed to remove melod_around");
+            ADK_LOG_WARNING(LOGTAG " failed to remove melod_around");
     }
     if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodaudioconvertbm")) {
         gst_object_ref(melod_audioconvert_bm_);
         if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_audioconvert_bm_))
-            g_printerr("failed to remove melod_audioconvert_bm");
+            ADK_LOG_WARNING(LOGTAG " failed to remove melod_audioconvert_bm");
     }
     if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodbassmanagement")) {
         gst_object_ref(melod_bassmanagement_);
         if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_bassmanagement_))
-            g_printerr("failed to remove melod_bassmanagement");
+            ADK_LOG_WARNING(LOGTAG " failed to remove melod_bassmanagement");
     }
 }
-#if 1
+
 void MediaPlayerPrivate::MelodLink() {
-    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s :: Line %d, started function\n", __func__, __LINE__);
+    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s :: Line %d, started function", __func__, __LINE__);
     if (!melod_postproc_bin_) {
-        g_printerr("melod_postproc_bin is null, returning\n");
+        ADK_LOG_ERROR(LOGTAG "melod_postproc_bin is null, returning");
         return;
     }
     GstPad *pad = NULL;
     GstCaps *i_caps_format, *i_caps_matrix, *i_caps_around, *i_caps_bm;
     int input_height_channels = 0;
     // empty the bin
+    //channel_mask_ = 0x0000000000003c0f; //reg
+    //channel_mask_ = 0x00000000f0000c3f; //ext
     EmptyMelodBin();
+    //ADK_LOG_DEBUG(" The channel mask now is %0x\n",  __func__, channel_mask_);
+    //ADK_LOG_DEBUG(" The channel count now is %d\n", __func__, channel_count_);
+    g_print("The channel count and channel mask initially in melodlink are %d and %0x respectively\n", channel_count_, channel_mask_);
     std::vector<GstElement *> elements_order;
     GstAudioChannelPosition *position = (GstAudioChannelPosition *)malloc((sizeof(GstAudioChannelPosition) * (channel_count_)));
     if (gst_audio_channel_positions_from_mask(channel_count_, channel_mask_, position) < 0) {
-        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s :: Line %d, failed to get position from channel mask", __func__, __LINE__);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, " %s :: Line %d, failed to get position from channel mask", __func__, __LINE__);
+        ADK_LOG_ERROR(LOGTAG " %s failed to get position from channel mask", __func__);
+        return;
+    } else {
+        g_print("got position from channel mask\n");
+        // for (int i = 0; i < channel_count_; i++) {
+        //     g_print("The position is %d\n", position[i]);
+        // }
     }
 
     for (int i = 0; i < channel_count_; i++) {
+        g_print("At %d The input height channels %d\n", i, input_height_channels);
         switch (position[i]) {
+            //g_print("The position of %dth channel is %d", i, position[i]);
             case GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_LEFT:
             case GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_RIGHT:
+            case GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_CENTER:
             case GST_AUDIO_CHANNEL_POSITION_TOP_REAR_LEFT:
             case GST_AUDIO_CHANNEL_POSITION_TOP_REAR_RIGHT:
+            case GST_AUDIO_CHANNEL_POSITION_TOP_SIDE_LEFT:
+            case GST_AUDIO_CHANNEL_POSITION_TOP_CENTER:
+            case GST_AUDIO_CHANNEL_POSITION_TOP_REAR_CENTER:
+            case GST_AUDIO_CHANNEL_POSITION_TOP_SIDE_RIGHT:
+                g_print("The position of %dth channel is %d", i, position[i]);
                 input_height_channels++;
                 break;
             default:
                 break;
         }
     }
+    g_print("The input height channels initially is %d\n", input_height_channels);
 
     // if incoming format is "F32LE" and gstreamer 64 bit in use
     // converting F32LE->S32LE introduce noise in output to mitigate that
@@ -2843,6 +2820,7 @@ void MediaPlayerPrivate::MelodLink() {
     // since at the time of writing this all except live source service uses
     // 64 bit gstreamer
     if ((g_strcmp0(format_, "F32LE") == 0) && !is_live_src_) {
+        g_print(" The format is F32LE and the live source is not enabled\n");
         melod_audioconvert_u32le_ = gst_element_factory_make("audioconvert", "melodaudioconvertu32le");
         i_caps_format = gst_caps_new_simple("audio/x-raw",
             "format", G_TYPE_STRING, "U32LE",
@@ -2852,85 +2830,97 @@ void MediaPlayerPrivate::MelodLink() {
     }
 
     // purpuse of melod_audioconvert_s32le is to negotiate format to "S32LE"
-    gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_s32le_);
-    elements_order.push_back(melod_audioconvert_s32le_);
+    if(gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_s32le_)){
+        g_print("melod_audioconvert_s32le_ is added\n");
+        elements_order.push_back(melod_audioconvert_s32le_);
+    } else {
+        g_print("melod_audioconvert_s32le_ is not  added\n");
+    }
 
     if (melod_drc_) {
-        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_drc_);
-        elements_order.push_back(melod_drc_);
+        if (is_live_src_ && disable_drc_) {
+            // In Regular Dolby Graph dont use DRC
+            // DAP is handling the device volume
+            ADK_LOG_DEBUG(LOGTAG " melod drc not being added in pipeline");
+        } else {
+            ADK_LOG_DEBUG(LOGTAG " melod drc being added in pipeline");
+            gst_bin_add(GST_BIN(melod_postproc_bin_), melod_drc_);
+            elements_order.push_back(melod_drc_);
+        }
     }
 
-    if (melod_matrix_ && melod_audioconvert_matrix_ && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ < (hw_channel_count_ - hw_height_channels_))) {
-        i_caps_matrix = gst_caps_new_simple("audio/x-raw",
-            "rate", G_TYPE_INT, sample_rate_,
-            "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
-            //"channel-mask", G_TYPE_INT,0x1,
-            "format", G_TYPE_STRING, "S32LE",
-            "layout", G_TYPE_STRING, "interleaved",
-            NULL);
-        g_print("Line %d channels %d", __LINE__, (hw_channel_count_ - hw_height_channels_));
-        GValue v = G_VALUE_INIT;
-        g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
-        g_object_set_property(G_OBJECT(melod_audioconvert_matrix_), "mix-matrix", &v);
-        g_value_unset(&v);
+    // if (melod_matrix_ && melod_audioconvert_matrix_ && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ < (hw_channel_count_ - hw_height_channels_))) {
+    //     g_print("melod matrix is present and channel count is 2, height channels are 0\n");
+    //     i_caps_matrix = gst_caps_new_simple("audio/x-raw",
+    //         "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
+    //         //"channel-mask", G_TYPE_INT,0x1,
+    //         "format", G_TYPE_STRING, "S32LE",
+    //         "layout", G_TYPE_STRING, "interleaved",
+    //         NULL);
+    //     ADK_LOG_INFO(LOGTAG " %s:%d channels %d", __func__, __LINE__, (hw_channel_count_ - hw_height_channels_));
+    //     GValue v = G_VALUE_INIT;
+    //     g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
+    //     g_object_set_property(G_OBJECT(melod_audioconvert_matrix_), "mix-matrix", &v);
+    //     g_value_unset(&v);
 
-        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_matrix_);
-        elements_order.push_back(melod_audioconvert_matrix_);
-        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_matrix_);
-        elements_order.push_back(melod_matrix_);
-    } else if (melod_around_ && melod_audioconvert_around_ && (channel_count_ <= 8) && (input_height_channels == 0) && (channel_count_ > (hw_channel_count_ - hw_height_channels_))) {
-        i_caps_around = gst_caps_new_simple("audio/x-raw",
-            "rate", G_TYPE_INT, sample_rate_,
-            "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
-            //"channel-mask", G_TYPE_INT,0x1,
-            "format", G_TYPE_STRING, "S32LE",
-            "layout", G_TYPE_STRING, "interleaved",
-            NULL);
-        g_print("Line %d channels %d", __LINE__, (hw_channel_count_ - hw_height_channels_));
-        GValue v = G_VALUE_INIT;
-        g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
-        g_object_set_property(G_OBJECT(melod_audioconvert_around_), "mix-matrix", &v);
-        g_value_unset(&v);
+    //     gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_matrix_);
+    //     elements_order.push_back(melod_audioconvert_matrix_);
+    //     gst_bin_add(GST_BIN(melod_postproc_bin_), melod_matrix_);
+    //     elements_order.push_back(melod_matrix_);
+    // } else if (melod_around_ && melod_audioconvert_around_ && (channel_count_ <= 8) && (input_height_channels == 0) && (channel_count_ > (hw_channel_count_ - hw_height_channels_))) {
+    //     g_print("melod around is present and channel count is <=8, input height channels are 0\n");
+    //     g_print("Melod around will be added\n");
+    //     g_print("The inpout height channel is %d, hw channel count is %d and the hw height channels are %d", input_height_channels, hw_channel_count_, hw_height_channels_);
+    //     i_caps_around = gst_caps_new_simple("audio/x-raw",
+    //         "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
+    //         //"channel-mask", G_TYPE_INT,0x1,
+    //         "format", G_TYPE_STRING, "S32LE",
+    //         "layout", G_TYPE_STRING, "interleaved",
+    //         NULL);
+    //     ADK_LOG_INFO(LOGTAG " channels %d", (hw_channel_count_ - hw_height_channels_));
+    //     GValue v = G_VALUE_INIT;
+    //     g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
+    //     g_object_set_property(G_OBJECT(melod_audioconvert_around_), "mix-matrix", &v);
+    //     g_value_unset(&v);
 
-        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_around_);
-        elements_order.push_back(melod_around_);
-        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_);
-        elements_order.push_back(melod_audioconvert_around_);
-    } else if (melod_matrix_ && melod_audioconvert_matrix_ && melod_around_ && melod_audioconvert_around_ && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ == (hw_channel_count_ - hw_height_channels_))) {
-        i_caps_matrix = gst_caps_new_simple("audio/x-raw",
-            "rate", G_TYPE_INT, sample_rate_,
-            "channels", G_TYPE_INT, 6,
-            //"channel-mask", G_TYPE_INT,0x1,
-            "format", G_TYPE_STRING, "S32LE",
-            "layout", G_TYPE_STRING, "interleaved",
-            NULL);
-        GValue v = G_VALUE_INIT;
-        g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
-        g_object_set_property(G_OBJECT(melod_audioconvert_matrix_), "mix-matrix", &v);
-        g_value_unset(&v);
+    //     gst_bin_add(GST_BIN(melod_postproc_bin_), melod_around_);
+    //     elements_order.push_back(melod_around_);
+    //     gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_);
+    //     elements_order.push_back(melod_audioconvert_around_);
+    // } else if (melod_matrix_ && melod_audioconvert_matrix_ && melod_around_ && melod_audioconvert_around_ && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ == (hw_channel_count_ - hw_height_channels_))) {
+    //     g_print("Melod around and melod matrix both will be added\n");
+    //     i_caps_matrix = gst_caps_new_simple("audio/x-raw",
+    //         "channels", G_TYPE_INT, 6,
+    //         //"channel-mask", G_TYPE_INT,0x1,
+    //         "format", G_TYPE_STRING, "S32LE",
+    //         "layout", G_TYPE_STRING, "interleaved",
+    //         NULL);
+    //     GValue v = G_VALUE_INIT;
+    //     g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
+    //     g_object_set_property(G_OBJECT(melod_audioconvert_matrix_), "mix-matrix", &v);
+    //     g_value_unset(&v);
 
-        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_matrix_);
-        elements_order.push_back(melod_audioconvert_matrix_);
-        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_matrix_);
-        elements_order.push_back(melod_matrix_);
+    //     gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_matrix_);
+    //     elements_order.push_back(melod_audioconvert_matrix_);
+    //     gst_bin_add(GST_BIN(melod_postproc_bin_), melod_matrix_);
+    //     elements_order.push_back(melod_matrix_);
 
-        i_caps_around = gst_caps_new_simple("audio/x-raw",
-            "rate", G_TYPE_INT, sample_rate_,
-            "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
-            //"channel-mask", G_TYPE_INT,0x1,
-            "format", G_TYPE_STRING, "S32LE",
-            "layout", G_TYPE_STRING, "interleaved",
-            NULL);
-        v = G_VALUE_INIT;
-        g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
-        g_object_set_property(G_OBJECT(melod_audioconvert_around_), "mix-matrix", &v);
-        g_value_unset(&v);
+    //     i_caps_around = gst_caps_new_simple("audio/x-raw",
+    //         "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
+    //         //"channel-mask", G_TYPE_INT,0x1,
+    //         "format", G_TYPE_STRING, "S32LE",
+    //         "layout", G_TYPE_STRING, "interleaved",
+    //         NULL);
+    //     v = G_VALUE_INIT;
+    //     g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
+    //     g_object_set_property(G_OBJECT(melod_audioconvert_around_), "mix-matrix", &v);
+    //     g_value_unset(&v);
 
-        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_around_);
-        elements_order.push_back(melod_around_);
-        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_);
-        elements_order.push_back(melod_audioconvert_around_);
-    }
+    //     gst_bin_add(GST_BIN(melod_postproc_bin_), melod_around_);
+    //     elements_order.push_back(melod_around_);
+    //     gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_);
+    //     elements_order.push_back(melod_audioconvert_around_);
+    // }
     GstAudioChannelPosition gst_channel_positions[hw_channel_count_];
 
     std::string channel_str, key;
@@ -2941,12 +2931,22 @@ void MediaPlayerPrivate::MelodLink() {
         channel_vector.push_back(channel_str);
     }
 
-    guint64 channel_mask = GetChannelMaskFromChannelMap(hw_channel_count_, channel_vector);
-    g_print("channel mask before returning= %d\n", channel_mask);
+    // g_print(" Channal vector from db is:\n");
+    // for (auto i = channel_vector.begin(); i != channel_vector.end(); ++i)
+    //     std::cout << *i << "\t";
+    // g_print("\n");
 
-    if (melod_bassmanagement_ && melod_audioconvert_bm_) {
+    //guint64 channel_mask = 0x00000000f0000c3f;  //ext
+    //guint64 channel_mask = 0x0000000000003c0f; //reg
+    guint64 channel_mask = GetChannelMaskFromChannelMap(hw_channel_count_, channel_vector);
+    ADK_LOG_DEBUG(" The hw channel count at end is %d\n", hw_channel_count_);
+    ADK_LOG_DEBUG(" The channel mask from calculation is %0x\n", channel_mask);
+    //GST_CAT_DEBUG(GST_CAT_DEFAULT, "channel mask before returning= %0x", channel_mask);
+
+    if (melod_bassmanagement_ && melod_audioconvert_bm_ && is_melod_bm_present_) {
+        g_print("Melod BassManagement will be added\n");
+        //g_print(" HW channel count and channel mask are %d and %0x \n", hw_channel_count_, channel_mask);
         i_caps_bm = gst_caps_new_simple("audio/x-raw",
-            "rate", G_TYPE_INT, sample_rate_,
             "channels", G_TYPE_INT, hw_channel_count_,
             "channel-mask", GST_TYPE_BITMASK, channel_mask,
             "format", G_TYPE_STRING, "S32LE",
@@ -2970,6 +2970,7 @@ void MediaPlayerPrivate::MelodLink() {
         return;
     }
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "melod post proc bin has %d elements\n", elements_order.size());
+    ADK_LOG_DEBUG(LOGTAG "melod post proc bin has %d elements\n", elements_order.size());
 
     for (int i = 0; i < elements_order.size(); i++) {
         if (i == 0) {
@@ -2985,37 +2986,52 @@ void MediaPlayerPrivate::MelodLink() {
             gst_element_get_name(melod_current), gst_element_get_name(elements_order[i]));
         if ((elements_order[i] == melod_audioconvert_s32le_) && melod_audioconvert_u32le_ != NULL) {
             if (!gst_element_link_pads_filtered(melod_current, "src", melod_audioconvert_s32le_, "sink", i_caps_format)) {
-                g_printerr("%s failed in linking\n", gst_element_get_name(elements_order[i]));
+                GST_CAT_ERROR(GST_CAT_DEFAULT, "%s failed in linking", gst_element_get_name(elements_order[i]));
+                ADK_LOG_ERROR(LOGTAG "%s failed in linking", gst_element_get_name(elements_order[i]));
                 return;
+            } else {
+                g_print("%s linked", gst_element_get_name(elements_order[i]));
             }
 
             melod_current = elements_order[i];
             gst_caps_unref(i_caps_format);
         } else if (elements_order[i] == melod_matrix_) {
             if (!gst_element_link_pads_filtered(melod_current, "src", melod_matrix_, "sink", i_caps_matrix)) {
-                g_printerr("%s failed in linking\n", gst_element_get_name(elements_order[i]));
+                GST_CAT_ERROR(GST_CAT_DEFAULT, "%s failed in linking", gst_element_get_name(elements_order[i]));
+                ADK_LOG_ERROR(LOGTAG "%s-->%s failed in linking", gst_element_get_name(melod_current), gst_element_get_name(elements_order[i]));
                 return;
+            } else{
+               g_print("%s-->%s linked", gst_element_get_name(melod_current), gst_element_get_name(elements_order[i])); 
             }
             melod_current = melod_matrix_;
             gst_caps_unref(i_caps_matrix);
         } else if ((melod_current == melod_audioconvert_around_) && (i != (elements_order.size() - 1))) {
             if (!gst_element_link_pads_filtered(melod_current, "src", elements_order[i], "sink", i_caps_around)) {
-                g_printerr("%s-->%s failed in linking\n", gst_element_get_name(melod_current), gst_element_get_name(elements_order[i]));
+                GST_CAT_ERROR(GST_CAT_DEFAULT, "%s-->%s failed in linking", gst_element_get_name(melod_current), gst_element_get_name(elements_order[i]));
+                ADK_LOG_ERROR(LOGTAG "%s-->%s failed in linking\n", gst_element_get_name(melod_current), gst_element_get_name(elements_order[i]));
                 return;
+            } else{
+                g_print("%s-->%s  linked\n", gst_element_get_name(melod_current), gst_element_get_name(elements_order[i]));
             }
             melod_current = elements_order[i];
             gst_caps_unref(i_caps_around);
         } else if (elements_order[i] == melod_bassmanagement_) {
             if (!gst_element_link_pads_filtered(melod_current, "src", melod_bassmanagement_, "sink", i_caps_bm)) {
-                g_printerr("%s failed in linking\n", gst_element_get_name(elements_order[i]));
+                GST_CAT_ERROR(GST_CAT_DEFAULT, "%s failed in linking", gst_element_get_name(elements_order[i]));
+                ADK_LOG_ERROR(LOGTAG "%s failed in linking", gst_element_get_name(elements_order[i]));
                 return;
+            } else {
+                g_print("%s linked", gst_element_get_name(elements_order[i]));
             }
             melod_current = melod_bassmanagement_;
             gst_caps_unref(i_caps_bm);
         } else {
             if (!gst_element_link_pads(melod_current, "src", elements_order[i], "sink")) {
-                g_printerr("%s failed in linking\n", gst_element_get_name(elements_order[i]));
+                GST_CAT_ERROR(GST_CAT_DEFAULT, "%s failed in linking", gst_element_get_name(elements_order[i]));
+                ADK_LOG_ERROR(LOGTAG "%s failed in linking", gst_element_get_name(elements_order[i]));
                 return;
+            } else{
+                g_print("%s linked\n", gst_element_get_name(elements_order[i]));
             }
             melod_current = elements_order[i];
         }
@@ -3028,18 +3044,20 @@ void MediaPlayerPrivate::MelodLink() {
 
     // initialize melod plugins
     MelodInit();
-    gst_element_sync_state_with_parent(melod_postproc_bin_);
+    //gst_element_sync_state_with_parent(melod_postproc_bin_);
 }
 
 void MediaPlayerPrivate::CreateMelodPostprocBin() {
-    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s :: Line %d, Entered the function\n", __func__, __LINE__);
+    ADK_LOG_INFO(LOGTAG "%s ", __func__);
 
     audiomanager_config_ = adk::config::Config::Create("/data/adk.audiomanager.db");
     audiomanager_config_->Read(&hw_channel_count_, "audio.manager.zone1.profile_1.ch_cnt");
+    g_print("The hw channel count is %d\n", hw_channel_count_);
 
     melod_postproc_bin_ = gst_bin_new("melod_postproc_bin");
     if (!melod_postproc_bin_) {
-        g_printerr("Failed to create melod_postproc_bin\n");
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "Failed to create melod_postproc_bin");
+        ADK_LOG_ERROR(LOGTAG "Failed to create melod_postproc_bin");
         return;
     }
 
@@ -3055,14 +3073,31 @@ void MediaPlayerPrivate::CreateMelodPostprocBin() {
     melod_audioconvert_around_ = gst_element_factory_make("audioconvert", "melodaudioconvertaround");
     melod_audioconvert_bm_ = gst_element_factory_make("audioconvert", "melodaudioconvertbm");
 
-    if (melod_audioconvert_s32le_ && (melod_drc_ || (melod_matrix_ && melod_audioconvert_matrix_) || (melod_around_ && melod_audioconvert_around_) || (melod_bassmanagement_ && melod_audioconvert_bm_))) {
+    PluginNameToElement.insert({adk::mediaplayerlib::kMelodBin, melod_postproc_bin_});
+    PluginNameToElement.insert({adk::mediaplayerlib::kMelodMultibandDrc, melod_drc_});
+    PluginNameToElement.insert({adk::mediaplayerlib::kMelodMatrix, melod_matrix_});
+    PluginNameToElement.insert({adk::mediaplayerlib::kMelodAround, melod_around_});
+    PluginNameToElement.insert({adk::mediaplayerlib::kMelodBassManagement, melod_bassmanagement_});
+
+    if ((melod_drc_ && melod_audioconvert_s32le_) ||
+     (melod_matrix_ && melod_audioconvert_matrix_) ||
+     (melod_around_ && melod_audioconvert_around_) ||
+     (melod_bassmanagement_ && melod_audioconvert_bm_)) {
         melod_bin_sink_pad_ = gst_ghost_pad_new_no_target("sink", GST_PAD_SINK);
-        if (!gst_element_add_pad(melod_postproc_bin_, melod_bin_sink_pad_))
-            g_printerr("adding melod_bin_sink_pad failed\n");
+        if (!gst_element_add_pad(melod_postproc_bin_, melod_bin_sink_pad_)) {
+            GST_CAT_ERROR(GST_CAT_DEFAULT, "adding melod_bin_sink_pad failed");
+            ADK_LOG_ERROR(LOGTAG "adding melod_bin_sink_pad failed");
+        } else {
+            g_print("added melod_bin_sink_pad\n");
+        }
 
         melod_bin_src_pad_ = gst_ghost_pad_new_no_target("src", GST_PAD_SRC);
-        if (!gst_element_add_pad(melod_postproc_bin_, melod_bin_src_pad_))
-            g_printerr("adding melod_bin_ssrc_pad failed\n");
+        if (!gst_element_add_pad(melod_postproc_bin_, melod_bin_src_pad_)) {
+            GST_CAT_ERROR(GST_CAT_DEFAULT, "adding melod_bin_src_pad failed");
+            ADK_LOG_ERROR(LOGTAG "adding melod_bin_src_pad failed");
+        } else {
+            g_print("added melod_bin_src_pad\n");
+        }
 
         // elements are linked after PadAdded() callback calls MelodLink()
         // MelodInit() is called from MelodLink()
@@ -3070,23 +3105,27 @@ void MediaPlayerPrivate::CreateMelodPostprocBin() {
         channel_position_.resize(hw_channel_count_);
         hw_height_channels_ = 0;
         for (int i = 0; (i < hw_channel_count_) && (i < 12); i++) {
+            g_print("%d\n", i);
             key = "audio.manager.zone1.profile_1.ch_list." + std::to_string(i) + ".ch_label";
             audiomanager_config_->Read(&channel_str, key);
             channel_position_[i] = StrToCHID(channel_str);
             if (channel_str.find("top-") != std::string::npos) {
+                g_print("Height channel\n");
                 hw_height_channels_++;
             }
         }
+        g_print(" Height Channels from db is: %d\n", hw_height_channels_);
         return;
     }
-    GST_CAT_DEBUG(GST_CAT_DEFAULT, "melod plugins not found! melod post processing is disabled\n");
+    GST_CAT_DEBUG(GST_CAT_DEFAULT, "melod plugins not found! melod post processing is disabled");
+    ADK_LOG_ERROR(LOGTAG "melod plugins not found! melod post processing is disabled");
     g_object_unref(melod_postproc_bin_);
     gst_object_unref(melod_postproc_bin_);
-    if (!melod_postproc_bin_)
-        g_printerr("melod_postproc_bin is NULL\n");
+    if (melod_postproc_bin_) {
+        melod_postproc_bin_ = NULL;
+    }
     return;
 }
-#endif
 
 #ifdef PP_CONFIG_ENABLED
 //PP Elemenet and topology configuration related

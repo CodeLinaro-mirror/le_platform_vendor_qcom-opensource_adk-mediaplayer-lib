@@ -93,6 +93,13 @@ const char kMelodAudioConvDrc[] = "melodaudioconvertdrc";
 const char kMelodMultibandDrc[] = "melodmultibanddrc";
 const char kMelodBin[] = "melod_postproc_bin";
 const char kNeuralx[] = "neuralx";
+const char kMelodMatrix[] = "melodmatrix";
+const char kMelodAround[] = "melodaround";
+const char kMelodBassManagement[] = "melodbassmanagement";
+const char kDrc[] = "DRC";
+const char kMatrix[] = "Matrix";
+const char kAround[] = "Around";
+const char kBassMaagement[] = "BassMaagement";
 
 // AudioManager Dbus strings
 const char kAMGlobalControllerIface[] = "com.qualcomm.qti.adk.audiomanager.global_controller";
