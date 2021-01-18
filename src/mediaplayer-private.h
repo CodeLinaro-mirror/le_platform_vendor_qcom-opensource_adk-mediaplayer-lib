@@ -62,6 +62,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <iostream>
 #include <functional>
 #include <iterator>
 #include <mutex>
@@ -1204,6 +1205,7 @@ class MediaPlayerPrivate {
     GstElement *pulsesink_ = NULL;
     GstElement *pulsedirectsrc_ = NULL;
     GstElement *pulsedirectsink_ = NULL;
+    GstElement *filesink_ = NULL;
     GstElement *pulsesrc_ = NULL;
     GstElement *ttpoffsetadder_ = NULL;
     GstElement *playsink_ = NULL;
@@ -1250,13 +1252,15 @@ class MediaPlayerPrivate {
     GstElement *melod_matrix_ = NULL;
     GstElement *melod_around_ = NULL;
     GstElement *melod_drc_ = NULL;
-    GstElement *melod_audioconvert_drc_ = NULL;
     GstElement *melod_audioconvert_u32le_ = NULL;
     GstElement *melod_audioconvert_s32le_ = NULL;
-    GstElement *melod_drc_audioconvert_dev_ = NULL;
     GstElement *melod_audioconvert_matrix_ = NULL;
     GstElement *melod_audioconvert_around_ = NULL;
     GstElement *melod_audioconvert_bm_ = NULL;
+    // flag to check presence of bm in db/config tool for live source path
+    bool is_melod_bm_present_ = false;
+    // dont add DRC in melodBin when "Regular dolby graph" being used.
+    bool disable_drc_ = false;
 #endif
 
     std::map<std::string, GstElement *> PluginNameToElement{
@@ -1585,9 +1589,12 @@ class MediaPlayerPrivate {
         GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
     static void EncodedStreamDecodebinPadAddedCb(GstElement *element,
         GstPad *pad, gpointer user_data);
+    static GstPadProbeReturn MelodBinPadProbeCallback(
+        GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
     int LinkSink(GstElement *element);
-    int LinkDrc(GstElement *element);
     int AddDecoderToDecoderBin(GstElement *stream_parser, GstElement *element);
+    bool AddMelodBinToPipeline();
+    int LinkMelodBin(GstElement *element);
 
     void SetupDelayProbe(GstElement *element);
     static GstPadProbeReturn DelayPadProbeCallback(
@@ -1624,6 +1631,7 @@ class MediaPlayerPrivate {
         ADK_LOG_INFO("%s, " LOGTAG " %s, %s, dbus property name : %s\n", app_name_.c_str(), __func__,
             elem_name.c_str(), dbus_prop_name.c_str());
         //GstElement *elem = gst_bin_get_by_name(GST_BIN(pipeline_), elem_name.c_str());
+
         GstElement *elem = IsPPElementPresent(elem_name);
         if (!elem) {
             ADK_LOG_INFO("%s, " LOGTAG " %s, element is null, returning\n",
@@ -1720,7 +1728,7 @@ class MediaPlayerPrivate {
     void dlb_dap_update_dynamic (struct dap_dbus_handle *u, GstElement *dap);
     void InitDolbyRelated();
     void UpdateVolumeRelatedPropsOnDapModeUpdate(int32_t mode);
-    void ModifyDrcReferenceLevel(int16_t melod_drc_vol);
+    void ModifyDrcReferenceLevel(int melod_drc_vol);
     void DirectDecodingConfigure(uint64_t *ch_mask);
     void SetDirectDecodingCHConfig(uint64_t * ch_mask , direct_decoding_config_t *direct_dec_params,
     gst_codec_type_t codec_type);
@@ -1854,7 +1862,6 @@ class MediaPlayerPrivate {
     void EmptyMelodBin();
     void MelodInit();
     void MelodLink();
-    void MelodDrcInit();
     uint16_t StrToCHID(std::string channel_str);
     uint16_t StrToCHIDAround(std::string channel_str);
     uint16_t StrToCHIDMatrix(std::string channel_str);
