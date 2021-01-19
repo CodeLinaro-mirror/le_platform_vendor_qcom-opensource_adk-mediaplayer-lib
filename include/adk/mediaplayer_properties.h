@@ -64,6 +64,8 @@ typedef enum decoder_list {
     MAT,
     THD,
     DTSX,
+    DTSX_PRO,
+    PCM,
     DSD,
     IDEC
 } decoder_t;
