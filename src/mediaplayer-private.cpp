@@ -1219,9 +1219,9 @@ int MediaPlayerPrivate::CreateSourceBin(setup_info_t info) {
             is_stream_pcm_ = true;
         else if (gst_structure_has_name(s, "audio/x-dsd")) {
             is_stream_dsd_ = true;
-            gst_structure_get_uint(s, "rate", &(dsd_props_.sample_rate));
+            gst_structure_get_int(s, "rate", &(dsd_props_.sample_rate));
             gst_structure_get_int(s, "channels", &(dsd_props_.channels));
-            gst_structure_get_uint(s, "dsd-type", &(dsd_props_.dsd_type));
+            gst_structure_get_int(s, "dsd-type", &(dsd_props_.dsd_type));
         } else {
             // else the stream type will be encoded
             is_stream_pcm_ = false;
@@ -1359,6 +1359,9 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "Incoming stream type is DSD");
         ADK_LOG_INFO(LOGTAG "Incoming stream type is DSD");
 
+        if (chosen_dsd_path_ != dsd_path_)
+            dsd_path_ = chosen_dsd_path_;
+
         if (dsd_path_ == DSD_PATH_NON_NATIVE) {
             /* ghost src and sink pads for decoder_bin */
             pad = gst_element_get_static_pad(livesrc_decoders_.avdec_dsd, "sink");
@@ -1418,6 +1421,7 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
             }
             device_status_ = GST_DEVICE_ACTIVE;
             gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_PLAYING);
+            cur_stream_type_ = GST_STREAM_TYPE_DSD;
         } else if (dsd_path_ == DSD_PATH_NATIVE) {
             GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, pulsedirectsink_);
             ADK_LOG_INFO(LOGTAG "adding pulsedirectsink to pipeline");
@@ -1434,6 +1438,7 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
             }
             device_status_ = GST_DEVICE_ACTIVE;
             gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_PLAYING);
+            cur_stream_type_ = GST_STREAM_TYPE_DSD;
         }
     } else {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "Incoming stream type is ENCODED");
@@ -2696,6 +2701,14 @@ int MediaPlayerPrivate::CreateDecoders() {
                 "small-speaker-mask", dtsdecprops_.tbhdx_small_spkr_mask_, NULL);
         }
         if (dtsdecprops_.dts_enable_pro_) {
+            if (dtsdecprops_.directmode_ == TRUE)
+                g_object_set(G_OBJECT(livesrc_decoders_.dtsxdec), "enabledirectmode", TRUE, NULL);
+            else
+                g_object_set(G_OBJECT(livesrc_decoders_.dtsxdec), "disabledirectmode", TRUE, NULL);
+            if (dtsdecprops_.blindparma_ == TRUE)
+                g_object_set(G_OBJECT(livesrc_decoders_.dtsxdec), "enableblindparma", TRUE, NULL);
+            else
+                g_object_set(G_OBJECT(livesrc_decoders_.dtsxdec), "disableblindparma", TRUE, NULL);
             g_object_set(G_OBJECT(livesrc_decoders_.dtsxdec),
                 "nodialnorm", dtsdecprops_.nodialnorm_, NULL);
             g_object_set(G_OBJECT(livesrc_decoders_.dtsxdec),
@@ -3693,7 +3706,7 @@ bool MediaPlayerPrivate::SetDefaultPPElements() {
 }
 
 void MediaPlayerPrivate::RaisePauseBurstSignal() {
-    // TBD
+    // priv->SendMessageSignal(MediaPlayer::MessageSignal::PAUSEBURST, TRUE);
 }
 
 gboolean MediaPlayerPrivate::IsNonDolbyCodec(gst_codec_type_t codec_type) {
@@ -4795,6 +4808,16 @@ GstElement *MediaPlayerPrivate::IsDecoderAvailable(decoder_t decoder) {
             if (std::string(st) == "dtsx_decoder")
                 elem = livesrc_decoders_.dtsxdec;
         } break;
+        case DTSX_PRO: {
+            g_object_get(G_OBJECT(livesrc_decoders_.dtsxdec), "name", &st, NULL);
+            if (std::string(st) == "dtsxpro_decoder")
+                elem = livesrc_decoders_.dtsxdec;
+        } break;
+        case PCM: {
+            g_object_get(G_OBJECT(livesrc_parsers_.pcm_stream_detect), "name", &st, NULL);
+            if (std::string(st) == "pcmdetector")
+                elem = livesrc_parsers_.pcm_stream_detect;
+        } break;
         case DSD: {
             g_object_get(G_OBJECT(livesrc_decoders_.avdec_dsd), "name", &st, NULL);
             if (std::string(st) == "avdec_dsd")
@@ -5018,8 +5041,8 @@ void MediaPlayerPrivate::GetIDECDecSamplFreq(void *value, int *r) {
                 app_name_.c_str());
         } else if (cur_codec_type_ == GST_CODEC_TYPE_AAC || cur_codec_type_ == GST_CODEC_TYPE_MP3
             || cur_codec_type_ == GST_CODEC_TYPE_WMA || cur_codec_type_ == GST_CODEC_TYPE_ALS) {
-            //TODO: In case of AAC/MP3/ALS/WMA, decbin_params.sample_rate
-            // is returned as per the loop_back_app
+            *(static_cast<uint32_t *>(value)) = static_cast<uint32_t>(params_.sampling_rate);
+            return;
         }
         *(static_cast<uint32_t *>(value)) = value_guint;
         ADK_LOG_INFO("%s, " LOGTAG " %d\n", app_name_.c_str(), *(static_cast<uint32_t *>(value)));
@@ -5029,10 +5052,13 @@ void MediaPlayerPrivate::GetIDECDecSamplFreq(void *value, int *r) {
     }
 }
 
-/*void MediaPlayerPrivate::GetIDECOutputSamplingFrequency(void* value, int* r) {
+void MediaPlayerPrivate::GetIDECOutputSamplingFrequency(void* value, int* r) {
     ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
 
-    //handling in case of DSD (as no post processing incase of DSD)
+    //TODO : return member variable providing the output sampling frequency once the variable is provided by MPL.
+    //*(static_cast<uint32_t *>(value)) = ;
+
+/*    //handling in case of DSD (as no post processing incase of DSD)
     if (cur_stream_type_ == GST_STREAM_TYPE_DSD) {
         if (dsd_path_ == DSD_PATH_NON_NATIVE) {
             *(static_cast<uint32_t *>(value)) = ((dsd_props_.sample_rate)*(dsd_props_.dsd_type))/8;
@@ -5060,8 +5086,8 @@ void MediaPlayerPrivate::GetIDECDecSamplFreq(void *value, int *r) {
     } else {
         *r = -1;
         ADK_LOG_ERROR("%s, " LOGTAG "No Active Decoder\n", app_name_.c_str());
-    }
-}*/
+    }*/
+}
 
 void MediaPlayerPrivate::GetIDECDecChConfig(void *value, int *r) {
     ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
@@ -5114,8 +5140,8 @@ void MediaPlayerPrivate::GetIDECDecChConfig(void *value, int *r) {
             ADK_LOG_INFO("%s, " LOGTAG "DTSX decoder is : ", app_name_.c_str());
         } else if (cur_codec_type_ == GST_CODEC_TYPE_AAC || cur_codec_type_ == GST_CODEC_TYPE_MP3
             || cur_codec_type_ == GST_CODEC_TYPE_WMA || cur_codec_type_ == GST_CODEC_TYPE_ALS) {
-            //TODO : In case of AAC/MP3/ALS/WMA, decbin_params.channels is returned
-            // is returned as per the loop_back_app
+            *(static_cast<int32_t *>(value)) = static_cast<int32_t>(params_.channels);
+            return;
         }
         *(static_cast<int32_t *>(value)) = value_gint;
         ADK_LOG_INFO("%s, " LOGTAG "%d\n", app_name_.c_str(), *(static_cast<int32_t *>(value)));
@@ -5181,6 +5207,186 @@ void MediaPlayerPrivate::SetIDECDecChConfig(void *value, int *r) {
         *r = -1;
         ADK_LOG_INFO("%s, " LOGTAG "No Active Decoder\n", app_name_.c_str());
     }
+}
+
+void MediaPlayerPrivate::GetDetectedFormat(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    //TODO : call the get_current_stream_format equivalent function in MPL
+    //*static_cast<std::string *>(value) = ;
+}
+
+void MediaPlayerPrivate::GetDtsxProblindparma(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s, value is : %d", app_name_.c_str(), __func__,
+        dtsdecprops_.blindparma_);
+    *(static_cast<bool *>(value)) = dtsdecprops_.blindparma_;
+    return;
+}
+
+void MediaPlayerPrivate::GetIDECEnforcePCM(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s, value is : %d", app_name_.c_str(), __func__,
+        enforce_pcm_);
+    *(static_cast<bool *>(value)) = enforce_pcm_;
+    return;
+}
+
+void MediaPlayerPrivate::SetIDECEnforcePCM(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+
+    enforce_pcm_ = *(static_cast<bool *>(value));
+    gboolean value_bool = enforce_pcm_;
+    if ((cur_stream_type_ == GST_STREAM_TYPE_ENCODED) ||
+        (cur_stream_type_ == GST_STREAM_TYPE_DTS_CD)) {
+        if (enforce_pcm_)
+            ADK_LOG_INFO("%s, " LOGTAG " %s Set mute on pulsesink", app_name_.c_str(), __func__);
+        else
+            ADK_LOG_INFO("%s, " LOGTAG " %s Set un-mute on pulsesink", app_name_.c_str(), __func__);
+
+        g_object_set(G_OBJECT(pulsesink_), "mute", value_bool, NULL );
+    } else if (!(enforce_pcm_)) {
+        ADK_LOG_INFO("%s, " LOGTAG " %s Set un-mute on pulsesink", app_name_.c_str(), __func__);
+        g_object_set(G_OBJECT(pulsesink_), "mute", value_bool, NULL );
+    }
+}
+
+void MediaPlayerPrivate::IDECDecRestart(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+
+    std::string decoder = *static_cast<std::string *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s %s", app_name_.c_str(), __func__, decoder.c_str());
+    //TODO : call the function being implemented by sameer for DecoderRestart
+    return;
+}
+
+void MediaPlayerPrivate::IDECDSDPath(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+
+    std::string dsdpath = *static_cast<std::string *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s %s", app_name_.c_str(), __func__, dsdpath.c_str());
+
+    if (dsdpath == "Native") {
+        chosen_dsd_path_ = DSD_PATH_NATIVE;
+        ADK_LOG_INFO("%s, " LOGTAG " %s chosen_dsd_path_ set to %d", app_name_.c_str(), __func__, chosen_dsd_path_);
+    } else if (dsdpath == "Non-Native") {
+        chosen_dsd_path_ = DSD_PATH_NON_NATIVE;
+        ADK_LOG_INFO("%s, " LOGTAG " %s chosen_dsd_path_ set to %d", app_name_.c_str(), __func__, chosen_dsd_path_);
+    } else {
+        ADK_LOG_ERROR("%s, " LOGTAG " %s valid dsd path is not provided",
+            app_name_.c_str(), __func__, dsdpath.c_str());
+        *r = -1;
+    }
+    return;
+}
+
+
+void MediaPlayerPrivate::SetUnknownPCMSampleCount(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    uint32_t value_uint32 = *(static_cast<uint32_t *>(value));
+    ADK_LOG_INFO("%s, " LOGTAG " %s value provided is : %d", app_name_.c_str(),
+        __func__, value_uint32);
+    gint value_int = static_cast<int32_t>(value_uint32);
+    g_object_set(G_OBJECT(livesrc_parsers_.stream_detect), "UnknownPCMSampleCount", value_int, NULL);
+    g_object_set(G_OBJECT(livesrc_parsers_.pcm_stream_detect), "UnknownPCMSampleCount", value_int, NULL);
+}
+
+void MediaPlayerPrivate::SetDtsxProblindparma(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    dtsdecprops_.blindparma_ = *(static_cast<bool *>(value));
+    ADK_LOG_INFO("%s, " LOGTAG " %s, value is : %d", app_name_.c_str(), __func__,
+        dtsdecprops_.blindparma_);
+    GstElement *elem = IsDecoderAvailable(decoder_t::DTSX_PRO);
+    if (elem != NULL) {
+        if (dtsdecprops_.blindparma_ == TRUE) {
+            g_object_set(G_OBJECT(elem), "enableblindparma", TRUE, NULL);
+        } else {
+            g_object_set(G_OBJECT(elem), "disableblindparma", TRUE, NULL);
+        }
+    } else {
+        *r = -1;
+        ADK_LOG_INFO("%s, " LOGTAG "%s DTSX Pro Decoder is not present\n",
+            app_name_.c_str(), __func__);
+    }
+    return;
+}
+
+void MediaPlayerPrivate::GetDtsxProdirectmode(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s, value is : %d", app_name_.c_str(), __func__,
+        dtsdecprops_.directmode_);
+    *(static_cast<bool *>(value)) = dtsdecprops_.directmode_;
+    return;
+}
+
+void MediaPlayerPrivate::SetDtsxProdirectmode(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    dtsdecprops_.directmode_ = *(static_cast<bool *>(value));
+    ADK_LOG_INFO("%s, " LOGTAG " %s, value is : %d", app_name_.c_str(), __func__,
+        dtsdecprops_.directmode_);
+    GstElement *elem = IsDecoderAvailable(decoder_t::DTSX_PRO);
+    if (elem != NULL) {
+        if (dtsdecprops_.directmode_ == TRUE) {
+            g_object_set(G_OBJECT(elem), "enabledirectmode", TRUE, NULL);
+        } else {
+            g_object_set(G_OBJECT(elem), "disabledirectmode", TRUE, NULL);
+        }
+    } else {
+        *r = -1;
+        ADK_LOG_INFO("%s, " LOGTAG "%s DTSX Pro Decoder is not present\n",
+            app_name_.c_str(), __func__);
+    }
+    return;
+}
+
+void MediaPlayerPrivate::GetPcmSamplingRate(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+
+    if (cur_stream_type_ == GST_STREAM_TYPE_ENCODED
+        || cur_stream_type_ == GST_STREAM_TYPE_DTS_CD) {
+        /* Don't call PCM plugin as these are valid only when PCM stream is running */
+        *r = -1;
+        ADK_LOG_INFO("%s, " LOGTAG " %s No valid PCM running", app_name_.c_str(), __func__);
+        return;
+    }
+
+    GstElement *elem = IsDecoderAvailable(decoder_t::PCM);
+    if (elem != NULL) {
+        gint value_gint;
+        g_object_get(G_OBJECT(elem), "SamplingRate", &value_gint, NULL );
+        *(static_cast<int32_t *>(value)) = value_gint;
+    } else {
+        *r = -1;
+        ADK_LOG_INFO("%s, " LOGTAG "%s pcmstreamdetect is not present\n",
+            app_name_.c_str(), __func__);
+    }
+
+    return;
+}
+
+void MediaPlayerPrivate::GetPcmChConfig(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+
+    //check if the curren
+    if (cur_stream_type_ == GST_STREAM_TYPE_ENCODED
+        || cur_stream_type_ == GST_STREAM_TYPE_DTS_CD) {
+        /* Don't call PCM plugin as these are valid only when PCM stream is running */
+        *r = -1;
+        ADK_LOG_INFO("%s, " LOGTAG " %s No valid PCM running", app_name_.c_str(), __func__);
+        return;
+    }
+
+    GstElement *elem = IsDecoderAvailable(decoder_t::PCM);
+    if (elem != NULL) {
+        gchar *st = NULL;
+        g_object_get(G_OBJECT(elem), "ChConfig", &st, NULL );
+        if (st) {
+            std::string s(st);
+            *static_cast<std::string *>(value) = s;
+        }
+    } else {
+        *r = -1;
+        ADK_LOG_INFO("%s, " LOGTAG "%s pcmstreamdetect is not present\n",
+            app_name_.c_str(), __func__);
+    }
+
+    return;
 }
 
 bool dlb_dap_get_channel_format_ar_mask (uint64_t speakers, dlb_dap_channel_format_t *fmt)

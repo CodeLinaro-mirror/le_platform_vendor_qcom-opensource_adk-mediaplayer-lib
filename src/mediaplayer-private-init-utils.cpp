@@ -367,6 +367,12 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
     DTable dtsx_prop_match = {
     };
 
+    DTable dtsx_pro_prop_match = {
+    };
+
+    DTable pcm_prop_match = {
+    };
+
     DTable dsd_prop_match = {
     };
 
@@ -376,11 +382,11 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::bind(&MediaPlayerPrivate::GetIDECDecSamplFreq, this, _1, _2),
             nullptr)
         },
-        /*{"OutputSamplingFrequency",
+        {"OutputSamplingFrequency",
             std::make_tuple("OutputSamplingFrequency", Types::kUint32,
             std::bind(&MediaPlayerPrivate::GetIDECOutputSamplingFrequency, this, _1, _2),
             nullptr)
-        },*/
+        },
         {"DecChConfig",
             std::make_tuple("DecChConfig", Types::kInt32,
             std::bind(&MediaPlayerPrivate::GetIDECDecChConfig, this, _1, _2),
@@ -390,6 +396,11 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::make_tuple("DolbyDirectDecodingEn", Types::kInt32,
             std::bind(&MediaPlayerPrivate::GetIDECDolbyDirectDecodingEn, this, _1, _2),
             std::bind(&MediaPlayerPrivate::SetIDECDolbyDirectDecodingEn, this, _1, _2))
+        },
+        {"DetectedFormat",
+            std::make_tuple("DetectedFormat", Types::kStr,
+            std::bind(&MediaPlayerPrivate::GetDetectedFormat, this, _1, _2),
+            nullptr)
         },
         {"SamplingRate",
             std::make_tuple("SamplingRate", Types::kUint32,
@@ -405,6 +416,46 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::make_tuple("DsdType", Types::kUint32,
             std::bind(&MediaPlayerPrivate::GetIDECDsdType, this, _1, _2),
             nullptr)
+        },
+        {"DtsxProblindparma",
+            std::make_tuple("DtsxProblindparma", Types::kBool,
+            std::bind(&MediaPlayerPrivate::GetDtsxProblindparma, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetDtsxProblindparma, this, _1, _2))
+        },
+        {"DtsxProdirectmode",
+            std::make_tuple("DtsxProdirectmode", Types::kBool,
+            std::bind(&MediaPlayerPrivate::GetDtsxProdirectmode, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetDtsxProdirectmode, this, _1, _2))
+        },
+        {"PcmSamplingRate",
+            std::make_tuple("PcmSamplingRate", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetPcmSamplingRate, this, _1, _2),
+            nullptr)
+        },
+        {"PcmChConfig",
+            std::make_tuple("PcmChConfig", Types::kStr,
+            std::bind(&MediaPlayerPrivate::GetPcmChConfig, this, _1, _2),
+            nullptr)
+        },
+        {"EnforcePCM",
+            std::make_tuple("EnforcePCM", Types::kBool,
+            std::bind(&MediaPlayerPrivate::GetIDECEnforcePCM, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetIDECEnforcePCM, this, _1, _2))
+        },
+        {"UnknownPCMSampleCount",
+            std::make_tuple("UnknownPCMSampleCount", Types::kUint32,
+            nullptr,
+            std::bind(&MediaPlayerPrivate::SetUnknownPCMSampleCount, this, _1, _2))
+        },
+        {"DecRestart",
+            std::make_tuple("DecRestart", Types::kStr,
+            nullptr,
+            std::bind(&MediaPlayerPrivate::IDECDecRestart, this, _1, _2))
+        },
+        {"DSDPath",
+            std::make_tuple("DSDPath", Types::kStr,
+            nullptr,
+            std::bind(&MediaPlayerPrivate::IDECDSDPath, this, _1, _2))
         }
     };
 
@@ -412,6 +463,8 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
     dec_prop_match[decoder_t::MAT] = mat_prop_match;
     dec_prop_match[decoder_t::THD] = thd_prop_match;
     dec_prop_match[decoder_t::DTSX] = dtsx_prop_match;
+    dec_prop_match[decoder_t::DTSX_PRO] = dtsx_pro_prop_match;
+    dec_prop_match[decoder_t::PCM] = pcm_prop_match;
     dec_prop_match[decoder_t::DSD] = dsd_prop_match;
     dec_prop_match[decoder_t::IDEC] = idec_prop_match;
 }

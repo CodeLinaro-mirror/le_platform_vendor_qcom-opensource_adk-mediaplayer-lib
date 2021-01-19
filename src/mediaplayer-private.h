@@ -217,6 +217,8 @@ struct PPTopology {
 #define GST_DTS_EXTPP_DYNAMICS 0.3
 #define GST_DTS_EXTPP_SPEAKERSIZE 3
 #define GST_DTS_TBHDX_SMALL_SPKR_MASK 7
+#define GST_DTSX_PRO_ENABLEDIRECTMODE 1
+#define GST_DTSX_PRO_ENABLEBLINDPARMA 1
 #define GST_DTSX_PRO_NODIALNORM 0
 #define GST_DTS_DISABLE_IMAX 0
 #define GST_DTS_ENABLE_PRO 0
@@ -806,6 +808,8 @@ struct DTSDecoderProperty {
     gint extpp_speakersize_ = GST_DTS_EXTPP_SPEAKERSIZE;
     gint dts_disable_imax_ = GST_DTS_DISABLE_IMAX;
     gint dts_enable_pro_ = GST_DTS_ENABLE_PRO;
+    gboolean directmode_ = GST_DTSX_PRO_ENABLEDIRECTMODE;
+    gboolean blindparma_ = GST_DTSX_PRO_ENABLEBLINDPARMA;
     gint nodialnorm_ = GST_DTSX_PRO_NODIALNORM;
 };
 
@@ -1047,8 +1051,8 @@ typedef struct dap_param {
 /*structure to store dsd properties*/
 struct dsd_props {
     int32_t channels;
-    uint32_t sample_rate;
-    uint32_t dsd_type;
+    int32_t sample_rate;
+    int32_t dsd_type;
 };
 
 /* structure representing information about each PP plugin */
@@ -1245,6 +1249,7 @@ class MediaPlayerPrivate {
     gboolean chosen_dsd_path_ = DSD_PATH_NATIVE;
     gst_stream_type_t cur_stream_type_;
     gst_device_status_t device_status_;
+    bool enforce_pcm_ = false;
 
     GstElement *uridecodebin_ = NULL;
     GstAppSrc *appsrc_ = NULL;
@@ -1716,6 +1721,18 @@ class MediaPlayerPrivate {
     void SetIDECDecChConfig(void *value, int *r);
     void GetIDECDolbyDirectDecodingEn(void *value, int *r);
     void SetIDECDolbyDirectDecodingEn(void *value, int *r);
+    void GetDetectedFormat(void *value, int *r);
+    void GetIDECEnforcePCM(void *value, int *r);
+    void SetIDECEnforcePCM(void *value, int *r);
+    void IDECDecRestart(void *value, int *r);
+    void IDECDSDPath(void *value, int *r);
+    void SetUnknownPCMSampleCount (void *value, int *r);
+    void GetDtsxProblindparma(void *value, int *r);
+    void SetDtsxProblindparma(void *value, int *r);
+    void GetDtsxProdirectmode(void *value, int *r);
+    void SetDtsxProdirectmode(void *value, int *r);
+    void GetPcmSamplingRate(void *value, int *r);
+    void GetPcmChConfig (void *value, int *r);
     dsd_props dsd_props_;
 
     // SD Bus method handlers.
