@@ -27,6 +27,9 @@
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+#include <cinttypes>
+#include <cmath>
+
 #include "mediaplayer-private.h"
 
 namespace adk {
@@ -225,61 +228,139 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
     pp_prop_match = {
 #ifdef BASEMACHINE_qcs40x
         {std::string(adk::mediaplayerlib::kMelodBin), melod_prop_match},
-        {std::string(adk::mediaplayerlib::kMelodDrc), melodmultibanddrc_prop_match},
+        {std::string(adk::mediaplayerlib::kMelodMultibandDrc), melodmultibanddrc_prop_match},
+        {std::string(adk::mediaplayerlib::kOar), oar_prop_match},
 #endif
         {std::string(adk::mediaplayerlib::kDap), dap_prop_match},
         {std::string(adk::mediaplayerlib::kSoundx), soundx_prop_match},
-        {std::string(adk::mediaplayerlib::kMcdyn), mcdyn_prop_match},
-        {std::string(adk::mediaplayerlib::kOar), oar_prop_match}};
+        {std::string(adk::mediaplayerlib::kMcdyn), mcdyn_prop_match}};
+}
+
+static uint64_t delayFunctionPulseDirectSrc([[maybe_unused]] GstElement* element) {
+    return 1000;
+}
+
+static uint64_t delayFunctionIec([[maybe_unused]] GstElement* element) {
+    // TODO(jbing): need to have that value for the parser
+    // Because of alignement and size difference between IEC and audio frames,
+    // the parser must buffer some amount of the packet, i.e. add some amount
+    // of delay. Can the amount of buffering/delay fixed?
+    // The chosen value assumes that:
+    //   1. the IEC frame are 5ms or less
+    //   2. and that at most one extra IEC frame is needed to get the full
+    //      audio packet, i.e. that the delay is at most one IEC frame.
+    return 5000;
+}
+
+static uint64_t delayFunctionDdp([[maybe_unused]] GstElement* element) {
+    return 8000;
+}
+
+static uint64_t delayFunctionDsd([[maybe_unused]] GstElement* element) {
+    return 60000;
+}
+
+static uint64_t delayFunctionMat([[maybe_unused]] GstElement* element) {
+    return 600;
+}
+
+static uint64_t delayFunctionThd([[maybe_unused]] GstElement* element) {
+    guint latency_ms;
+    g_object_get(G_OBJECT(element), "system-latency", &latency_ms, nullptr);
+    // TODO(jbing): use reported latency once we get the correct latency data
+    ADK_LOG_DEBUG("THD reported latency (won't be used): %ums", latency_ms);
+    //return latency_ms * 1000;
+    return 62878;  // given everything else, this gives 118ms, to match LE1.2 KPI
+}
+
+static uint64_t delayFunctionDtsx([[maybe_unused]] GstElement* element) {
+    gdouble dts_latency;
+    g_object_get(G_OBJECT(element), "get-dts-decoder-latency", &dts_latency, nullptr);
+
+    dts_latency *= 1000 * 1000;  // Convert from sec to usec
+
+    // TODO(jbing): use reported latency once we get the correct latency data
+    // For now, use a min value to gives us 70ms, to match LE1.3 target KPI
+    uint64_t latency = std::ceil(std::max(35739.0, dts_latency));
+    ADK_LOG_DEBUG("DTS latency: got %g, using %" PRIu64, dts_latency, latency);
+    return latency;
+}
+
+static uint64_t delayFunctionAac([[maybe_unused]] GstElement* element) {
+    return 5000;
+}
+
+static uint64_t delayFunctionMp3([[maybe_unused]] GstElement* element) {
+    return 5000;
+}
+
+static uint64_t delayFunctionDap([[maybe_unused]] GstElement* element) {
+    // From experiment, it looks like DAP has ~10.5ms of back buffer (TODO(jbing)
+    // measured with Dolby DDP demo clip, so need to check with other formats
+    // (both encoding and sample rate/size) and ~1ms of processing).
+    return 12000;
+}
+
+static uint64_t delayFunctionSoundx([[maybe_unused]] GstElement* element) {
+    return 2000;
+}
+
+static uint64_t delayFunctionMcdynamics([[maybe_unused]] GstElement* element) {
+    return 6000;
+}
+
+static uint64_t delayFunctionOar([[maybe_unused]] GstElement* element) {
+    // TODO(jbing): input and output timestamps don't match, so this is a
+    // manual rough estimation. Re-investigate once we have a better "relative
+    // latency" graph
+    return 2000;
 }
 
 void MediaPlayerPrivate::InitDelayTables() {
-    DecoderDelayTable ddp_delay_table = {
-        {{48000, 8, ""}, 100000},
-        {{48000, 2, ""}, 100000}};
-    DecoderDelayTable dsd_delay_table = {
-        {{48000, 8, ""}, 60000}};
-    DecoderDelayTable mat_delay_table = {
-        {{48000, 8, ""}, 50000}};
-    DecoderDelayTable thd_delay_table = {
-        {{126000, 12, ""}, 50000}};
-    DecoderDelayTable dtsx_delay_table = {
-        {{48000, 8, ""}, 100000}};
-    DecoderDelayTable aac_delay_table = {
-        {{48000, 2, ""}, 100000},
-        {{44100, 2, ""}, 100000},
-        {{24000, 2, ""}, 100000}};
-    DecoderDelayTable mp3_delay_table = {
-        {{48000, 2, ""}, 100000},
-        {{44100, 2, ""}, 100000}};
-    decode_bin_delay_map_ = {
-        {std::string(adk::mediaplayerlib::kDsd), dsd_delay_table},
-        {std::string(adk::mediaplayerlib::kDdp), ddp_delay_table},
-        {std::string(adk::mediaplayerlib::kMat), mat_delay_table},
-        {std::string(adk::mediaplayerlib::kTrueHd), thd_delay_table},
-        {std::string(adk::mediaplayerlib::kDts), dtsx_delay_table},
-        {std::string(adk::mediaplayerlib::kAac), aac_delay_table},
-        {std::string(adk::mediaplayerlib::kMp3), mp3_delay_table}};
+    delay_map_ = {
+        {mediaplayerlib::kDsd, delayFunctionDsd},
+        {mediaplayerlib::kDdp, delayFunctionDdp},
+        {mediaplayerlib::kMat, delayFunctionMat},
+        {mediaplayerlib::kTrueHd, delayFunctionThd},
+        {mediaplayerlib::kDts, delayFunctionDtsx},
+        {mediaplayerlib::kAac, delayFunctionAac},
+        {mediaplayerlib::kMp3, delayFunctionMp3},
+
+        // Plugins delay functions
+        // src and sink strings
+        {mediaplayerlib::kPulseSrc, {}},
+        {mediaplayerlib::kPulseDirectSrc, delayFunctionPulseDirectSrc},
+        {mediaplayerlib::kPulseSink, {}},
+        {mediaplayerlib::kPulseDirectSink, {}},
+        // Miscellaneous plugins
+        {mediaplayerlib::kIecParser, delayFunctionIec},
+        {mediaplayerlib::kPcmDetector, {}},
+        {mediaplayerlib::kIdentitySrc, {}},
+        {mediaplayerlib::kIdentitySink, {}},
+        {mediaplayerlib::kCapsFilter, {}},      // <350-400us
+        {mediaplayerlib::kTppOffsetAdder, {}},  // <400-450us
+        // Decoder bin element strings
+        {mediaplayerlib::kAvdecDsd, delayFunctionDsd},
+        {mediaplayerlib::kDdpDecoder, delayFunctionDdp},
+        {mediaplayerlib::kMatDecoder, delayFunctionMat},
+        {mediaplayerlib::kTrueHdDecoder, delayFunctionThd},
+        {mediaplayerlib::kDtsxDecoder, delayFunctionDtsx},
+        {mediaplayerlib::kOar, delayFunctionOar},
+        {mediaplayerlib::kAacDecoder, delayFunctionAac},
+        {mediaplayerlib::kMp3Decoder, delayFunctionMp3},
+        {mediaplayerlib::kDap, delayFunctionDap},
+        {mediaplayerlib::kDatDownmix, {}},      // no latency to speak of
+        {mediaplayerlib::kAudioResampler, {}},  // no latency to speak of
+        {mediaplayerlib::kDatDownmixPassthrough, {}},
+        {mediaplayerlib::kAudioResamplerPassthrough, {}},
+        {mediaplayerlib::kSoundx, delayFunctionSoundx},
+        {mediaplayerlib::kMcdynamics, delayFunctionMcdynamics},
+        {mediaplayerlib::kMcdyn, {}},  // <450us
 #ifdef BASEMACHINE_qcs40x
-    PPDelayTable melod_delay_table = {
-        {{48000, 8}, 6}};
+        {mediaplayerlib::kMelodMultibandDrc, {}},  // <100us
+        {mediaplayerlib::kMelodAudioConvDrc, {}},  // <400us
 #endif
-    PPDelayTable dap_delay_table = {
-        {{48000, 8}, 6}};
-    PPDelayTable soundx_delay_table = {
-        {{48000, 8}, 6}};
-    PPDelayTable mcdynamics_delay_table = {
-        {{48000, 8}, 6}};
-    PPDelayTable oar_delay_table = {
-        {{48000, 8}, 6}};
-    pp_bin_delay_map_ = {
-#ifdef BASEMACHINE_qcs40x
-        {std::string(adk::mediaplayerlib::kMelodBin), melod_delay_table},
-#endif
-        {std::string(adk::mediaplayerlib::kDap), dap_delay_table},
-        {std::string(adk::mediaplayerlib::kOar), oar_delay_table},
-        {std::string(adk::mediaplayerlib::kSoundx), soundx_delay_table},
-        {std::string(adk::mediaplayerlib::kMcdynamics), mcdynamics_delay_table}};
+    };
 }
 
 void MediaPlayerPrivate::DapPropInitialize() {

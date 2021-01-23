@@ -31,6 +31,7 @@
 
 #include <adk/mediaplayer.h>
 
+#include <cinttypes>
 #include <cmath>
 #include <iostream>
 
@@ -43,8 +44,8 @@
 /* WakeLock macros*/
 #define MAX_WAKE_LOCK_COMMAND_STRING 100
 #define WAKELOCK_NO_TIMEOUT 0
-#define AMDELAY_FOR_PCM 50000
 #define WAKELOCK_RELEASE_AFTER_3_SEC 3000000000
+#define LATENCY_MARGIN 0.15  // Margin (percent) to handle scheduling jitter and elements with negligible latency
 
 GST_DEBUG_CATEGORY(mediaplayerlib_debug);
 #define GST_CAT_DEFAULT mediaplayerlib_debug
@@ -927,6 +928,10 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
             // And minreq doesn't matter since we work with whole packets.
             g_object_set(pulsesink_, "timestamp", TRUE, "tlength", 1, "minreq",
                 1, "prebuf", 1, NULL);
+
+            // Add probe to PA sink to compute the latency
+            SetupDelayProbe(pulsesink_);
+
         } else if (compressed_offload_flag_
             && (type == MediaPlayer::StreamType::Music)) {
             pulsesink_ =
@@ -1733,9 +1738,6 @@ bool MediaPlayerPrivate::SetSource(MediaPlayer::MediaInfo info,
     std::function<void(void)> enoughDataCb) {
     if (is_live_src_)
         return false;
-    DecodeBinDelayParams params;
-    params.sampling_rate = 0;
-    params.channels = 0;
     if (!StopActivePlayers()) {
         ADK_LOG_ERROR(LOGTAG " %s Unable to stop current running player",__func__);
         return false;
@@ -1745,28 +1747,6 @@ bool MediaPlayerPrivate::SetSource(MediaPlayer::MediaInfo info,
         is_raw_format_ = true;
         if (!caps_)
             return false;
-        std::vector<std::string> decoder_bin_elements;
-        decoder_bin_elements.push_back("appsrc");
-        decoder_bin_elements.push_back(info.format);
-
-        const GValue *val = gst_structure_get_value(
-            gst_caps_get_structure(caps_, 0), "channels");
-        if (G_VALUE_HOLDS_INT(val)) {
-            params.channels = g_value_get_int(val);
-        }
-
-        val = gst_structure_get_value(
-            gst_caps_get_structure(caps_, 0), "rate");
-        if (G_VALUE_HOLDS_INT(val)) {
-            params.sampling_rate = g_value_get_int(val);
-        }
-
-        UpdateDelayOnDecoderBinChange(decoder_bin_elements, params);
-    } else {
-        std::vector<std::string> decoder_bin_elements;
-        decoder_bin_elements.push_back("appsrc");
-        decoder_bin_elements.push_back("UNKNOWN");
-        UpdateDelayOnDecoderBinChange(decoder_bin_elements, params);
     }
 
     set_source_buffer_ = true;
@@ -2817,6 +2797,7 @@ int MediaPlayerPrivate::InitElements() {
         ADK_LOG_ERROR(LOGTAG "Couldn't create ttpoffsetadder plugin\n");
         return -1;
     }
+    SetupDelayProbe(ttpoffsetadder_);
 
     if (is_ttp_enabled_) {
         sink_props_ = gst_structure_from_string("sink_props,media.role=music", NULL);
@@ -3082,8 +3063,6 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     const gchar *pp_name;
     const gchar *decoder_name;
     GstStateChangeReturn state;
-    std::vector<std::string> decode_bin_formats;
-    decode_bin_formats.push_back(std::string(adk::mediaplayerlib::kLiveSourceBin));
 
     if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_DATA(info))
         == GST_EVENT_CUSTOM_DOWNSTREAM) {
@@ -3188,7 +3167,6 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         decoder = priv->livesrc_decoders_.ddpdec;
         priv->current_codec_ = "x-ac3";
         ADK_LOG_INFO(LOGTAG "iec61937parser got new caps - %s\n", priv->current_codec_.c_str());
-        decode_bin_formats.push_back(std::string(adk::mediaplayerlib::kDdp));
 
     } else if (strcmp(name, "audio/x-eac3") == 0) {
         ADK_LOG_INFO(LOGTAG "DDP content is detected");
@@ -3197,7 +3175,6 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         decoder = priv->livesrc_decoders_.ddpdec;
         priv->current_codec_ = "x-eac3";
         ADK_LOG_INFO(LOGTAG "iec61937parser got new caps - %s\n", priv->current_codec_.c_str());
-        decode_bin_formats.push_back(std::string(adk::mediaplayerlib::kDdp));
 
     } else if (strcmp(name, "audio/x-mat") == 0) {
         ADK_LOG_INFO(LOGTAG "MAT content is detected");
@@ -3206,8 +3183,6 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         decoder = priv->livesrc_decoders_.matdec;
         priv->current_codec_ = "x-mat";
         ADK_LOG_INFO(LOGTAG "iec61937parser got new caps - %s\n", priv->current_codec_.c_str());
-        decode_bin_formats.push_back(std::string(adk::mediaplayerlib::kMat));
-        decode_bin_formats.push_back(std::string(adk::mediaplayerlib::kTrueHd));
 
     } else if (strcmp(name, "audio/x-dts") == 0) {
         ADK_LOG_INFO(LOGTAG "DTS content is detected");
@@ -3216,7 +3191,6 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         decoder = priv->livesrc_decoders_.dtsxdec;
         priv->current_codec_ = "x-dts";
         ADK_LOG_INFO(LOGTAG "iec61937parser got new caps - %s\n", priv->current_codec_.c_str());
-        decode_bin_formats.push_back(std::string(adk::mediaplayerlib::kDts));
 
     } else if (strcmp(name, "audio/mpeg") == 0) {
         int version = 0;
@@ -3225,13 +3199,11 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
             priv->cur_codec_type_ = GST_CODEC_TYPE_MP3;
             ADK_LOG_INFO(LOGTAG "MP3 content is detected");
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "MP3 content is detected");
-            decode_bin_formats.push_back(std::string(adk::mediaplayerlib::kMp3));
         } else {
             ADK_LOG_INFO(LOGTAG "AAC content is detected");
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "AAC content is detected");
             priv->cur_codec_type_ = GST_CODEC_TYPE_AAC;
             priv->current_codec_ = "Others";
-            decode_bin_formats.push_back(std::string(adk::mediaplayerlib::kAac));
         }
         decoder = priv->livesrc_decoders_.decbin;
 
@@ -3266,12 +3238,6 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         priv->bin_ele_stacks_.pipeline_stack.push(decoder);
         ADK_LOG_INFO(LOGTAG "added %s to pipeline\n", decoder_name);
     }
-    priv->UpdateDelayOnDecoderBinChange(decode_bin_formats, priv->params_);
-    ADK_LOG_INFO(LOGTAG " Delay reported by Pipeline:%lu", priv->GetTotalDelay());
-    uint64_t amdelay = priv->ReadTotalDelayFromAm(priv->GetTotalDelay());
-    //uint64_t amdelay = priv->GetTotalDelay();
-    ADK_LOG_INFO(LOGTAG " Delay reported by AM:%lu", amdelay);
-    g_object_set(G_OBJECT(priv->ttpoffsetadder_), "ts-offset", amdelay, NULL);
     if (!gst_bin_add(GST_BIN(priv->pipeline_), priv->ttpoffsetadder_)) {
         ADK_LOG_ERROR(LOGTAG "ttpoffsetadder is not added\n");
         return GST_PAD_PROBE_DROP;
@@ -3531,6 +3497,43 @@ exit:
     return GST_PAD_PROBE_PASS;
 }
 
+void MediaPlayerPrivate::SetupDelayProbe(GstElement *element) {
+    ADK_LOG_DEBUG(LOGTAG " Installing delay probe on %s", gst_element_get_name(element));
+    GstPad *pad = gst_element_get_static_pad(element, "sink");
+    gulong id = gst_pad_add_probe(pad,
+        (GstPadProbeType)(GST_PAD_PROBE_TYPE_DATA_DOWNSTREAM),
+        DelayPadProbeCallback, this, NULL);
+    gst_object_unref(pad);
+
+    ADK_LOG_DEBUG(LOGTAG " Installed delay probe #%lx", id);
+}
+
+GstPadProbeReturn MediaPlayerPrivate::DelayPadProbeCallback(
+    [[maybe_unused]] GstPad *pad, [[maybe_unused]] GstPadProbeInfo *info, gpointer user_data) {
+    auto priv = static_cast<MediaPlayerPrivate *>(user_data);
+
+    if ((GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM) != 0) {
+        if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_DATA(info)) == GST_EVENT_CAPS) {
+            // Format change, install a full probe and remove ourselves
+            ADK_LOG_DEBUG(LOGTAG " Caps received, delay computation needed");
+            priv->delay_fields.pipeline_delay_valid = false;
+        }
+    } else if (!priv->delay_fields.pipeline_delay_valid) {
+        // Packet => update the delay/latency then install a partial probe
+        // to only monitor for format changes
+        priv->UpdatePipelineDelay();
+        priv->delay_fields.pipeline_delay_valid = true;
+
+        uint64_t total_delay = priv->GetTotalDelay();
+        ADK_LOG_DEBUG(LOGTAG " Delay reported by Pipeline+Source: %" PRIu64, total_delay);
+        uint64_t amdelay = priv->ReadTotalDelayFromAm(total_delay);
+        ADK_LOG_DEBUG(LOGTAG " Delay reported by AM: %" PRIu64, amdelay);
+        g_object_set(G_OBJECT(priv->ttpoffsetadder_), "ts-offset", amdelay, NULL);
+    }
+
+    return GST_PAD_PROBE_OK;
+}
+
 int MediaPlayerPrivate::AddDecoderToDecoderBin(
     GstElement *stream_parser, GstElement *element) {
     GstPad *srcpad;
@@ -3737,10 +3740,6 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
     GstElement *pp_element = NULL;
     g_object_get(G_OBJECT(element), "name", &name, NULL);
 
-    //TBD
-    g_print("The AM delay for PCM is %d\n", AMDELAY_FOR_PCM);
-    uint64_t amdelay = ReadTotalDelayFromAm(AMDELAY_FOR_PCM);
-    g_object_set(G_OBJECT(ttpoffsetadder_), "ts-offset", amdelay, NULL);
     if (!gst_bin_add(GST_BIN(pipeline_), ttpoffsetadder_)) {
         ADK_LOG_ERROR(LOGTAG "ttpoffsetadder is not added\n");
         return -1;
@@ -3999,7 +3998,7 @@ bool MediaPlayerPrivate::MakePPPlugins() {
         GST_CAT_ERROR(GST_CAT_DEFAULT, "melodDrc is not created\n");
     } else {
         ADK_LOG_INFO(LOGTAG " Created melodDrc\n");
-        PluginNameToElement.insert({adk::mediaplayerlib::kMelodDrc, melod_drc_});
+        PluginNameToElement.insert({adk::mediaplayerlib::kMelodMultibandDrc, melod_drc_});
     }
     return true;
 }
@@ -4269,11 +4268,11 @@ GstElement *MediaPlayerPrivate::IsPPElementPresent(std::string name) {
         ADK_LOG_INFO("%s, " LOGTAG " %s , name value is - %s\n",
             app_name_.c_str(), __func__, st);
         g_free(st);
-    } else if (name == adk::mediaplayerlib::kMelodDrc) {
+    } else if (name == adk::mediaplayerlib::kMelodMultibandDrc) {
         //elem = melod_drc_;
         gchar *st;
         g_object_get(G_OBJECT(elem), "name", &st, NULL);
-        if (std::string(st) != adk::mediaplayerlib::kMelodDrc)
+        if (std::string(st) != adk::mediaplayerlib::kMelodMultibandDrc)
             elem = NULL;
         else
             g_print(" melod_drc is present in map\n");
@@ -5085,38 +5084,75 @@ uint64_t MediaPlayerPrivate::GetTotalDelay() {
     return delay_fields.gst_pipeline_delay + delay_fields.src_delay;
 }
 
-void MediaPlayerPrivate::UpdateDelayOnDecoderBinChange(std::vector<std::string> decode_bin_formats, DecodeBinDelayParams params) {
-    uint64_t decode_bin_delay = 0;
-    if (decode_bin_formats.size() < 2) {
-        return;
-    }
-    if (decode_bin_formats[0] == std::string(adk::mediaplayerlib::kAppSrc) || decode_bin_formats[0] == std::string(adk::mediaplayerlib::kUridecodeBin)) {
-        if (decode_bin_formats[1] == adk::mediaplayerlib::kPcm) {
-            decode_bin_delay = params.channels;
-        } else {
-            decode_bin_delay = delay_fields.kDecDelayDefault;
+uint64_t MediaPlayerPrivate::WalkPipeline(GstElement *elt, std::string indent) {
+    uint64_t latency = 0;
+
+    std::string name = gst_element_get_name(elt);
+    std::string element_name = name + "/" + G_OBJECT_TYPE_NAME(elt);
+
+    // Compute upstream latency
+    GstIterator *iter = gst_element_iterate_sink_pads(elt);
+    GValue item = G_VALUE_INIT;
+    while (gst_iterator_next(iter, &item) == GST_ITERATOR_OK) {
+        GstPad *sink_pad = GST_PAD(g_value_get_object(&item));
+
+        GstPad *src_pad = gst_pad_get_peer(sink_pad);
+        if (src_pad == nullptr) {
+            ADK_LOG_DEBUG(LOGTAG "  %s # %s: sink pad not linked", indent.c_str(), element_name.c_str());
+            continue;
         }
-    } else if (decode_bin_formats[0] == std::string(adk::mediaplayerlib::kLiveSourceBin)) {
-        for (std::size_t i = 1; i < decode_bin_formats.size(); i++) {
-            std::string elem_name = decode_bin_formats[i];
-            if (elem_name == std::string(adk::mediaplayerlib::kPcm)) {
-                decode_bin_delay += params.channels;
-            } else if (decode_bin_delay_map_.find(elem_name) != decode_bin_delay_map_.end()) {
-                DecoderDelayTable delay_table = decode_bin_delay_map_[elem_name];
-                if (delay_table.find(params) != delay_table.end()) {
-                    decode_bin_delay += delay_table[params];
-                } else {
-                    decode_bin_delay += delay_fields.kPluginDelayDefault;
-                }
-            } else {
-                decode_bin_delay += delay_fields.kPluginDelayDefault;
-            }
+
+        GstElement *upstream = gst_pad_get_parent_element(src_pad);
+        gst_object_unref(src_pad);
+        if (upstream == nullptr) {
+            ADK_LOG_DEBUG(LOGTAG "  %s # %s: source pad without parent", indent.c_str(), element_name.c_str());
+            continue;
         }
+
+        latency = std::max(latency, WalkPipeline(upstream, indent + "  "));
+
+        gst_object_unref(upstream);
     }
-    if (decode_bin_delay != delay_fields.decode_bin_delay) {
-        delay_fields.gst_pipeline_delay -= delay_fields.decode_bin_delay;
-        delay_fields.decode_bin_delay = decode_bin_delay;
-        delay_fields.gst_pipeline_delay += delay_fields.decode_bin_delay;
+
+    // Add this element latency
+    auto delay_iter = delay_map_.find(name);
+    if (delay_iter == delay_map_.end()) {
+        ADK_LOG_DEBUG(LOGTAG "  %s - %s: delay = %" PRIu64 " (no delay function)", indent.c_str(), element_name.c_str(), latency);
+    } else if (!delay_iter->second) {
+        // No delay function => assume 0
+        ADK_LOG_DEBUG(LOGTAG "  %s - %s: delay = %" PRIu64 " (+0)", indent.c_str(), element_name.c_str(), latency);
+    } else {
+        uint64_t element_delay = delay_iter->second(elt);
+        latency += element_delay;
+        ADK_LOG_DEBUG(LOGTAG "  %s - %s: delay = %" PRIu64 " (+%" PRIu64 ")", indent.c_str(), element_name.c_str(), latency, element_delay);
+    }
+
+    return latency;
+}
+
+void MediaPlayerPrivate::UpdatePipelineDelay() {
+    uint64_t pipeline_delay = 0;
+
+    ADK_LOG_DEBUG(LOGTAG " Computing pipeline latency:");
+
+    // TODO(jbing): need to clean up the code so that it's easy to know which
+    // PA sink is used
+    GstElement *pa_sink;
+    if (is_live_src_ && (bin_ele_stacks_.pipeline_stack.size() > 0)) {
+        // Livesource
+        pa_sink = bin_ele_stacks_.pipeline_stack.top();
+    } else {
+        // Non-livesource (pulsesink is either PulseSink or PulseDirectSink)
+        pa_sink = pulsesink_;
+    }
+    g_assert(pa_sink != nullptr);
+
+    pipeline_delay = WalkPipeline(pa_sink, "");
+    pipeline_delay += std::ceil(pipeline_delay * LATENCY_MARGIN);
+
+    if (pipeline_delay != delay_fields.gst_pipeline_delay) {
+        ADK_LOG_INFO(LOGTAG " Pipeline latency (changed): %" PRIu64, pipeline_delay);
+        delay_fields.gst_pipeline_delay = pipeline_delay;
 
 #if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
         EmitPropertyChangeSignal("GSTPipelineDelay");
@@ -5124,34 +5160,9 @@ void MediaPlayerPrivate::UpdateDelayOnDecoderBinChange(std::vector<std::string> 
         // if (onTotalPipelineDelayChange) {
         //     onTotalPipelineDelayChange(GetTotalDelay());
         // }
+    } else {
+        ADK_LOG_INFO(LOGTAG " Decode latency (unchanged): %" PRIu64, pipeline_delay);
     }
-}
-
-void MediaPlayerPrivate::UpdateDelayOnPPBinChange(std::vector<std::string> pp_bin_elements, PPBinDelayParams params) {
-    //     uint64_t pp_bin_delay = 0;
-    //     for (auto &elem_name : pp_bin_elements) {
-    //         if (pp_bin_delay_map_.find(elem_name) != pp_bin_delay_map_.end()) {
-    //             PPDelayTable delay_table = pp_bin_delay_map_[elem_name];
-    //             if (delay_table.find(params) != delay_table.end()) {
-    //                 pp_bin_delay += delay_table[params];
-    //             } else {
-    //                 pp_bin_delay += delay_fields.kPluginDelayDefault;
-    //             }
-    //         } else {
-    //             pp_bin_delay += delay_fields.kPluginDelayDefault;
-    //         }
-    //     }
-    //     if (pp_bin_delay != delay_fields.pp_bin_delay) {
-    //         delay_fields.gst_pipeline_delay -= delay_fields.pp_bin_delay;
-    //         delay_fields.pp_bin_delay = pp_bin_delay;
-    //         delay_fields.gst_pipeline_delay += delay_fields.pp_bin_delay;
-    //#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
-    //         EmitPropertyChangeSignal("GSTPipelineDelay");
-    //#endif
-    //         if (onTotalPipelineDelayChange) {
-    //             onTotalPipelineDelayChange(GetTotalDelay());
-    //         }
-    //     }
 }
 
 MediaPlayerPrivate::DTable MediaPlayerPrivate::GetDecPropMatchTable(decoder_t decoder) {

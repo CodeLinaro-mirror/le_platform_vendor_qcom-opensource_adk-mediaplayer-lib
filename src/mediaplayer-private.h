@@ -1156,49 +1156,16 @@ class MediaPlayerPrivate {
         kPointer
     };
 
-    // structs to create hash functions for delay tables
     struct DecodeBinDelayParams {
         uint32_t sampling_rate;
         uint8_t channels;
         std::string bit_depth;
     };
-
-    struct DecodeBinDelayHash {
-        std::size_t operator()(DecodeBinDelayParams const &params) const noexcept {
-            std::size_t h1 = std::hash<uint32_t>{}(params.sampling_rate);
-            std::size_t h2 = std::hash<uint8_t>{}(params.channels);
-            std::size_t h3 = std::hash<std::string>{}(params.bit_depth);
-            return ((h1 ^ (h2 << 1)) >> 1) ^ (h3 << 1);
-        }
-    };
-
-    struct DecodeBinDelayParamsEqual {
-        bool operator()(const DecodeBinDelayParams &lhs, const DecodeBinDelayParams &rhs) const {
-            // TODO: Match bitdepth as well when the right values are available
-            return (lhs.sampling_rate == rhs.sampling_rate && lhs.channels == rhs.channels);
-        }
-    };
-
-    struct PPBinDelayParams {
-        uint32_t sampling_rate;
-        uint8_t channels;
-    };
-
-    struct PPBinDelayHash {
-        std::size_t operator()(PPBinDelayParams const &params) const noexcept {
-            std::size_t h1 = std::hash<uint32_t>{}(params.sampling_rate);
-            std::size_t h2 = std::hash<uint8_t>{}(params.channels);
-            return (h1 ^ (h2 << 1));
-        }
-    };
-
-    struct PPBinDelayParamsEqual {
-        bool operator()(const PPBinDelayParams &lhs, const PPBinDelayParams &rhs) const {
-            return (lhs.sampling_rate == rhs.sampling_rate && lhs.channels == rhs.channels);
-        }
-    };
-
     struct DelayFields {
+        // False if the pipeline delay must be recomputed at the first
+        // opportunity
+        bool pipeline_delay_valid = false;
+
         uint64_t src_delay = 10000;
         uint64_t gst_pipeline_delay = 0;
         uint64_t pp_bin_delay = 0;
@@ -1215,13 +1182,11 @@ class MediaPlayerPrivate {
     std::unordered_map<std::string, PPTable> pp_prop_match;
 
     // Delay Table with custom hash
-    typedef std::unordered_map<DecodeBinDelayParams, uint64_t, DecodeBinDelayHash, DecodeBinDelayParamsEqual> DecoderDelayTable;
-    typedef std::unordered_map<PPBinDelayParams, uint64_t, PPBinDelayHash, PPBinDelayParamsEqual> PPDelayTable;
+    using DelayFunction = std::function<uint64_t(GstElement *element)>;
 
     // Delay Variables
     DelayFields delay_fields;
-    std::unordered_map<std::string, DecoderDelayTable> decode_bin_delay_map_;
-    std::unordered_map<std::string, PPDelayTable> pp_bin_delay_map_;
+    std::unordered_map<std::string, DelayFunction> delay_map_;
 
     //type defined to hold the properties of decoder exposed by mediaplayer-lib that
     //    are not the properties exposed by the gstreamer element
@@ -1617,6 +1582,10 @@ class MediaPlayerPrivate {
     int LinkDrc(GstElement *element);
     int AddDecoderToDecoderBin(GstElement *stream_parser, GstElement *element);
 
+    void SetupDelayProbe(GstElement *element);
+    static GstPadProbeReturn DelayPadProbeCallback(
+        GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
+
     static void ElementSetupCb(GstElement *pipeline, GstElement *element, gpointer user_data);
     static void DecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer data);
     void DBusDeinit();
@@ -1788,8 +1757,8 @@ class MediaPlayerPrivate {
 
     // Delay Calculation functions
     void InitDelayTables();
-    void UpdateDelayOnDecoderBinChange(std::vector<std::string> decode_bin_formats, DecodeBinDelayParams params);
-    void UpdateDelayOnPPBinChange(std::vector<std::string> pp_bin_elements, PPBinDelayParams params);
+    void UpdatePipelineDelay();
+    uint64_t WalkPipeline(GstElement *elt, std::string indent);
 
     // Returns only the Gstreamer pipeline delay
     uint64_t GetGSTPipelineDelay();

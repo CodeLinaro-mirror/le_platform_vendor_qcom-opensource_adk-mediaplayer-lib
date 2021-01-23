@@ -42,6 +42,8 @@ const char kIecParser[] = "iec61937parser";
 const char kPcmDetector[] = "pcmdetector";
 const char kIdentitySrc[] = "identity_src";
 const char kIdentitySink[] = "identity_sink";
+const char kCapsFilter[] = "capsfilter";
+const char kTppOffsetAdder[] = "mpl-ttpoffsetadder";
 
 // Decoder bin element strings
 const char kAvdecDsd[] = "avdec_dsd";
@@ -87,7 +89,8 @@ const char kSoundx[] = "soundx";
 const char kMcdynamics[] = "mcdynamics";
 const char kMcdyn[] = "mcdyn";
 const char kMelod[] = "melod";
-const char kMelodDrc[] = "melodmultibanddrc";
+const char kMelodAudioConvDrc[] = "melodaudioconvertdrc";
+const char kMelodMultibandDrc[] = "melodmultibanddrc";
 const char kMelodBin[] = "melod_postproc_bin";
 const char kNeuralx[] = "neuralx";
 
