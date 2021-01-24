@@ -75,6 +75,8 @@
 #define LOGTAG "MEDIAPLAYER_PRIVATE"
 
 #define PA_MAX_CHANNEL_POSITION 25
+#define MPRIS_NAME "org.mpris.MediaPlayer2"
+#define MPRIS_PLAYER_NAME_POS_START 23
 
 #ifdef PP_CONFIG_ENABLED
 #include <list>
@@ -1309,8 +1311,8 @@ class MediaPlayerPrivate {
 
     // Gst Elements
     std::thread thread_;
-    std::mutex mutex_;
-    std::condition_variable cond_;
+    std::mutex mutex_, mutex_playing_;
+    std::condition_variable cond_, cond_playing_;
     volatile bool thread_running_ = false;
     std::unique_lock<std::mutex> lock_;
 
@@ -1369,6 +1371,8 @@ class MediaPlayerPrivate {
     /* Blocksize and capture-interval for pulsedirectsrc */
     int blocksize_ = 0;
     guint64 capture_interval_ = 0;
+    std::string active_player_;
+    std::map<std::string, std::string> player_list_;
 
 #ifdef BASEMACHINE_qcs40x
     int hw_channel_count_ = 0;
@@ -1551,6 +1555,12 @@ class MediaPlayerPrivate {
     static void FillMetadata(
         const GstTagList *list, const gchar *tag, gpointer user_data);
     void ClearMetadata();
+    void GetActivePlayers();
+    bool StopActivePlayers();
+    void UpdatePlaybackStatus(std::string name);
+    void UpdatePlayerList(std::string old_owner, std::string name);
+    void RemovePlayerFromList(std::string unique_name);
+    void CurrentPlayers();
     void InitGlobalSetting();
     void InitialiseMuteStatus();
     void InitialiseVolumeStatus();
@@ -1811,6 +1821,8 @@ class MediaPlayerPrivate {
     static int InitMuteCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int InitVolumeCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *err);
+    static int MprisPropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *err);
+    static int NameOwnerChangedCb(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *err G_GNUC_UNUSED);
     static int MethodHandlerCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     int HandlePropertyUpdateOnGstElement(std::string elem_name, sd_bus_message *m);
     int HandleEffectsPropertyUpdate(sd_bus_message *m);
