@@ -3185,17 +3185,50 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
             } else if (!g_strcmp0(name, "audio/x-raw")) {
                 GST_CAT_DEBUG(GST_CAT_DEFAULT, "PCM type detected, No need of any decoders");
                 ADK_LOG_INFO(LOGTAG "PCM type detected, No need of any decoders");
-
                 priv->cur_stream_type_ = GST_STREAM_TYPE_PCM;
                 priv->current_codec_ = "Others";
                 if (priv->LinkSink(priv->livesrc_parsers_.pcm_stream_detect) < 0) {
                     ADK_LOG_ERROR(LOGTAG "Could not link sink to the pipeline");
                     return GST_PAD_PROBE_DROP;
                 }
-                GST_CAT_DEBUG(GST_CAT_DEFAULT, "unblocking pcmdetector blocked pad");
                 ADK_LOG_INFO(LOGTAG "unblocking pcmdetector blocked pad");
-                state = gst_element_set_state(
-                    GST_ELEMENT(priv->pipeline_), GST_STATE_PLAYING);
+                if(priv->plugin_vector_.size() == 0){
+                    if(priv->melod_drc_audioconvert_dev_)
+                       state = gst_element_set_state(GST_ELEMENT(priv->melod_drc_audioconvert_dev_), GST_STATE_PLAYING);
+                    if(state == GST_STATE_CHANGE_FAILURE){
+                        ADK_LOG_ERROR(LOGTAG " Setting to playing state failed \n");
+                        return GST_PAD_PROBE_DROP;
+                }
+                if(priv->melod_drc_)
+                    state = gst_element_set_state(GST_ELEMENT(priv->melod_drc_), GST_STATE_PLAYING);
+                    if(state == GST_STATE_CHANGE_FAILURE){
+                        ADK_LOG_ERROR(LOGTAG " Setting to playing state failed \n");
+                        return GST_PAD_PROBE_DROP;
+                    }
+                } else {
+                    state = gst_element_set_state(GST_ELEMENT(priv->oar_), GST_STATE_PLAYING);
+                    if(state == GST_STATE_CHANGE_FAILURE){
+                        ADK_LOG_ERROR(LOGTAG " Setting to playing state failed \n");
+                        return GST_PAD_PROBE_DROP;
+                    }
+                    for(auto it = priv->plugin_vector_.begin(); it != priv->plugin_vector_.end(); ++it){
+                        state = gst_element_set_state(*it, GST_STATE_PLAYING);
+                        if(state == GST_STATE_CHANGE_FAILURE){
+                            ADK_LOG_ERROR(LOGTAG " Setting to playing state failed \n");
+                            return GST_PAD_PROBE_DROP;
+                        }
+                    }
+                }
+                state = gst_element_set_state(GST_ELEMENT(priv->ttpoffsetadder_), GST_STATE_PLAYING);
+                if(state == GST_STATE_CHANGE_FAILURE){
+                    ADK_LOG_ERROR(LOGTAG " Setting to playing state failed \n");
+                    return GST_PAD_PROBE_DROP;
+                }
+                gst_element_set_state(GST_ELEMENT(priv->pulsedirectsink_), GST_STATE_PLAYING);
+                if(state == GST_STATE_CHANGE_FAILURE){
+                    ADK_LOG_ERROR(LOGTAG " Setting to playing state failed \n");
+                    return GST_PAD_PROBE_DROP;
+                }
                 goto exit;
             }
 
@@ -5507,7 +5540,7 @@ uint64_t MediaPlayerPrivate::dlb_dap_update_static (struct dap_dbus_handle *u, G
     if (NULL == dap) {
         ADK_LOG_ERROR("%s dap element is not present", __func__);
         return 0; //TBD ensure '0' is not a valid output_spkr_mask
-	}
+    }
 
     /* All dynamic properties will be handled as they are set, hence removed from this function */
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "Enter dlb_dap_update_static\n");
@@ -5638,7 +5671,7 @@ void MediaPlayerPrivate::dlb_dap_update_dynamic (struct dap_dbus_handle *u, GstE
     if (NULL == dap) {
         ADK_LOG_ERROR("%s dap element is not present", __func__);
         return;
-	}
+    }
 
     dap_params_t dap_params;
     int idx = 0;
