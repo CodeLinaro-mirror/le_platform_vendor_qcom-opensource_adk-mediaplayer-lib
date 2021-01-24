@@ -917,6 +917,154 @@ void MediaPlayerPrivate::MPRISInit() {
     return;
 }
 
+void MediaPlayerPrivate::RemovePlayerFromList(std::string unique_name) {
+    const auto &iter = player_list_.find(unique_name);
+    if (iter != std::end(player_list_)) {
+        player_list_.erase(iter);
+    }
+    if( unique_name.compare(active_player_) == 0) {
+        active_player_ = "";
+    }
+}
+
+void MediaPlayerPrivate::UpdatePlayerList(std::string old_owner, std::string name) {
+    ADK_LOG_DEBUG(LOGTAG "%s, old_owner: %s name %s", __func__,old_owner.c_str(), name.c_str());
+    player_list_[old_owner] = name;
+}
+
+void MediaPlayerPrivate::CurrentPlayers() {
+    ADK_LOG_DEBUG(LOGTAG "%s Current player list is:",__func__);
+    for (auto iter = player_list_.begin(); iter != player_list_.end(); ++iter) {
+        ADK_LOG_DEBUG(LOGTAG " owner: %s, name: %s", iter->first.c_str(), iter->second.c_str());
+    }
+
+}
+
+int MediaPlayerPrivate::NameOwnerChangedCb(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *err G_GNUC_UNUSED) {
+    //ADK_LOG_DEBUG(LOGTAG "%s", __func__);
+    const char *name = "", *new_owner = "", *old_owner = "";
+    auto priv = (MediaPlayerPrivate *)userdata;
+
+    int ret = sd_bus_message_read(m, "sss", &name, &new_owner, &old_owner);
+    //ADK_LOG_DEBUG(LOGTAG "\nname: %s \nnew_owner: %s \nold_owner: %s\n", name, new_owner, old_owner);
+
+    std::string mpris_name(name), refname(MPRIS_NAME);
+    if (mpris_name.compare(0, 22, refname) == 0) {
+        if (strlen(old_owner)) {
+            ADK_LOG_INFO(LOGTAG "MPRIS player service %s Added\n", name);
+            std::string player_name = name;
+            // Add the service to the player list
+            priv->UpdatePlayerList(old_owner,
+                player_name.substr(MPRIS_PLAYER_NAME_POS_START, player_name.length() - MPRIS_PLAYER_NAME_POS_START));
+            //priv->AddPlayerToList(mpris_name, true);
+        } else {
+            ADK_LOG_INFO(LOGTAG "MPRIS player service %s Removed\n", name);
+            priv->RemovePlayerFromList(std::string(new_owner));
+        }
+        priv->CurrentPlayers();
+    }
+    return 0;
+}
+
+int MediaPlayerPrivate::MprisPropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *err G_GNUC_UNUSED) {
+    ADK_LOG_DEBUG(LOGTAG "%s", __func__);
+    auto priv = (MediaPlayerPrivate *)userdata;
+
+    const char *name = sd_bus_message_get_sender(m);
+
+    std::string unique_name(name);
+
+    //ADK_LOG_NOTICE(LOGTAG "!!!Property Changed for dbus_name = %s member = %s\n",
+      //  name, sd_bus_message_get_member(m));
+
+    const char *object;
+    int r = sd_bus_message_read_basic(m, 's', &object);
+
+    if (strcmp(object, "org.mpris.MediaPlayer2.Player") == 0) {
+        const char *contents = NULL;
+        char type;
+        r = sd_bus_message_peek_type(m, &type, &contents);  // has to be a{sv}as
+
+        if (SD_BUS_TYPE_ARRAY == type) {
+            r = sd_bus_message_enter_container(m, type, contents);
+            if (r < 0) {
+                ADK_LOG_ERROR(LOGTAG "Failed to parse response message %s\n", strerror(-r));
+                return 0;
+            }
+            for (;;) {
+                r = sd_bus_message_peek_type(m, &type, &contents);  // has to be sv
+                if (r < 0)
+                    break;
+                r = sd_bus_message_enter_container(m, type, contents);
+                if (r < 0)
+                    break;
+                {
+                    r = sd_bus_message_read_basic(m, 's', &contents);
+                    if (r == 0 || r < 0)
+                        break;
+                    // Check if the service name matches the mpris format and add to the
+                    // player list
+                    std::string name(contents);
+                    if (name.compare("PlaybackStatus") == 0) {
+                        ADK_LOG_DEBUG(LOGTAG "Got PlaybackStatus Property %s\n", contents);
+                        r = sd_bus_message_peek_type(m, &type, &contents);  // has to be variant type s
+                        if (r < 0)
+                            break;
+                        r = sd_bus_message_enter_container(m, type, contents);
+                        if (r < 0)
+                            break;
+                        r = sd_bus_message_read_basic(m, 's', &contents);
+                        if (r < 0)
+                            break;
+                        auto it = priv->player_list_.find(unique_name);
+                        std::string player_name;
+                        if(it != priv->player_list_.end())
+                            player_name = it->second;
+                        std::unique_lock<std::mutex> lck(priv->mutex_playing_);
+                        if (strcmp(contents, "Playing") == 0) {
+                            priv->active_player_ = unique_name;
+                        }
+                        else if(priv->active_player_ == unique_name) {
+                            priv->active_player_ = "";
+                        }
+                        priv->cond_playing_.notify_all();
+                        ADK_LOG_DEBUG(LOGTAG "Player: %s State: %s, Active Player: <%s>",player_name.c_str(), contents,priv->active_player_.c_str());
+                        r = sd_bus_message_exit_container(m);
+
+                        if (r < 0)
+                            break;
+                    } else if (name.compare("Metadata") == 0) {
+                        ADK_LOG_DEBUG(LOGTAG "Got Metadata Property: %s for owner %s\n", contents,unique_name.c_str());
+                    } else if (name.compare("Rate") == 0) {
+                        ADK_LOG_DEBUG(LOGTAG "Got %s Property change for owner %s\n", name.c_str(),unique_name.c_str());
+                    } else if (name.compare("GSTPipelineDelay") == 0) {
+                        ADK_LOG_DEBUG(LOGTAG "Got %s Property change for owner %s\n", name.c_str(),unique_name.c_str());
+
+                        // update the pipeline delay of the player
+                        uint64_t delay;
+                        r = sd_bus_message_peek_type(m, &type, &contents);
+                        if (r < 0)
+                            break;
+                        r = sd_bus_message_enter_container(m, type, contents);
+                        if (r < 0)
+                            break;
+                        r = sd_bus_message_read_basic(m, 't', &delay);
+                        if (r < 0)
+                            break;
+                        r = sd_bus_message_exit_container(m);
+                    }
+                    // Skip Processing of the rest of the containers data of variant
+                    // type
+                    r = sd_bus_message_skip(m, "v");
+                }
+                r = sd_bus_message_exit_container(m);
+            }
+            r = sd_bus_message_exit_container(m);
+        }
+    }
+    return 0;
+}
+
 int MediaPlayerPrivate::PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *err G_GNUC_UNUSED) {
     auto priv = (MediaPlayerPrivate *)userdata;
     const char *iface_name;
@@ -2208,7 +2356,7 @@ int MediaPlayerPrivate::DBusInit() {
         }
 #endif /* PP_CONFIG_ENABLED */
     }
-
+    GetActivePlayers();
     if ((stream_type_ == MediaPlayer::StreamType::Music) || (stream_type_ == MediaPlayer::StreamType::ControlOnly)) {
         MPRISInit();
     }
@@ -3340,4 +3488,171 @@ void MediaPlayerPrivate::GetPPTopologyList() {
 }
 #endif /* PP_CONFIG_ENABLED */
 
+void MediaPlayerPrivate::UpdatePlaybackStatus(std::string player_name) {
+    int ret;
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *m = NULL;
+    do {
+        if (d_bus) {    
+            
+            if (player_name.find(app_name_) != std::string::npos) {
+                //ADK_LOG_INFO("%s" LOGTAG " %s Not sending get PlaybackStatus to self",app_name_.c_str(),__func__);
+                break;
+            }
+            //ADK_LOG_INFO("%s " LOGTAG" %s going call playback status for %s",app_name_.c_str(),__func__,player_name.c_str());
+            ret = sd_bus_call_method(
+                d_bus, player_name.c_str(), "/org/mpris/MediaPlayer2",
+                "org.freedesktop.DBus.Properties", "Get", &error, &m, "ss",
+                "org.mpris.MediaPlayer2.Player", "PlaybackStatus");
+            if (ret < 0) {
+                ADK_LOG_ERROR(LOGTAG "Failed to issue PlaybackStatus method call %s\n", error.message);
+                break;
+            }
+
+            // Parse the response message to get the status
+            std::string unique_name(sd_bus_message_get_sender(m));
+            const char *playback_status;
+
+            ret = sd_bus_message_enter_container(m, 'v', "s");
+            if (ret < 0) {
+                ADK_LOG_ERROR(LOGTAG "Failed to parse response message %s\n", strerror(-ret));
+                break;
+            }
+
+            ret = sd_bus_message_read_basic(m, 's', &playback_status);
+            if (ret < 0) {
+                ADK_LOG_ERROR(LOGTAG "Failed to parse response message %s\n", strerror(-ret));
+                break;
+            }
+
+            ADK_LOG_INFO(LOGTAG "player status %s\n", playback_status);
+
+            ret = sd_bus_message_exit_container(m);
+            if (ret < 0) {
+                ADK_LOG_ERROR(LOGTAG "Failed to parse response message %s\n", strerror(-ret));
+                break;
+            }
+            UpdatePlayerList(unique_name,
+            player_name.substr(MPRIS_PLAYER_NAME_POS_START, player_name.length() - MPRIS_PLAYER_NAME_POS_START));
+
+            // If the player status is playing, set the player as the current player
+            if (strcmp(playback_status, "Playing") == 0) {
+                active_player_ = unique_name;
+            }
+        }
+    } while (0);
+
+    sd_bus_error_free(&error);
+    sd_bus_message_unref(m);
+}
+
+void MediaPlayerPrivate::GetActivePlayers() {
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *m = NULL;
+    const char *contents = NULL;
+    do {
+        if (d_bus == NULL) {
+            ADK_LOG_ERROR(LOGTAG "Failed to get user bus: \n");
+            break;
+        }
+        // Get already available player services on the session bus
+        std::lock_guard<std::mutex> bus_lock(dbus_mutex_);
+        int ret = sd_bus_call_method(d_bus, "org.freedesktop.DBus",
+            "/org/freedesktop/DBus", "org.freedesktop.DBus",
+            "ListNames", &error, &m, NULL);
+        if (ret < 0) {
+            ADK_LOG_ERROR(LOGTAG "Failed to issue ListNames method call: %s\n", error.message);
+            break;
+        }
+
+        ret = sd_bus_message_enter_container(m, 'a', "s");
+        if (ret < 0) {
+            ADK_LOG_ERROR(LOGTAG "Failed to parse response message %s\n", strerror(-ret));
+            break;
+        }
+        for (;;) {
+            ret = sd_bus_message_read_basic(m, 's', &contents);
+            if (ret == 0 || ret < 0)
+                break;
+            // Check if the service name matches the mpris format and add to the
+            // player list
+            std::string name(contents), refname(MPRIS_NAME);
+            if (name.compare(0, 22, refname) == 0) {
+                ADK_LOG_INFO(LOGTAG "Got a MPRIS player service %s\n", contents);
+                // Add the service to the player list
+                UpdatePlaybackStatus(name);
+            }
+        }
+        CurrentPlayers();
+
+        ADK_LOG_INFO(LOGTAG " %s Active player is %s", __func__, player_list_[active_player_].c_str());
+
+        ret = sd_bus_message_exit_container(m);
+        if (ret < 0) {
+            ADK_LOG_ERROR(LOGTAG "Failed to parse response message %s\n", strerror(-ret));
+            break;
+        }
+
+        std::string prop_rule = "type='signal',path='/org/mpris/MediaPlayer2',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'";
+
+        // Add match for the property change sinal on the bus name to handle event changes
+        ret = sd_bus_add_match(d_bus, NULL, prop_rule.c_str(), MprisPropertiesChangedCb, this);
+        if (ret < 0) {
+            ADK_LOG_ERROR(LOGTAG "Failed to add match for PropertiesChanged\n");
+            break;
+        }
+
+        std::string owner_rule = "type='signal',sender='org.freedesktop.DBus',path='/org/freedesktop/DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged'";
+
+        // Add match for the name owner change sinal on the bus name to handle event changes
+        ret = sd_bus_add_match(d_bus, NULL, owner_rule.c_str(), NameOwnerChangedCb, this);
+        if (ret < 0) {
+            ADK_LOG_ERROR(LOGTAG "Failed to add match for NameOwnerChanged\n");
+            break;
+        }
+    } while (0);
+    sd_bus_error_free(&error);
+    sd_bus_message_unref(m);
+}
+
+
+bool MediaPlayerPrivate::StopActivePlayers() {
+    int ret = 0;
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *m = NULL;
+    if(active_player_.length()){
+
+        if (!d_bus) {
+            ADK_LOG_ERROR(LOGTAG "%s no active dbus connection",__func__);
+            return false;
+        }
+        ret = sd_bus_call_method_async(d_bus, NULL, active_player_.c_str(), "/org/mpris/MediaPlayer2",
+                "org.mpris.MediaPlayer2.Player", "Stop", MethodHandlerCb, this, nullptr);
+        if (ret < 0) {
+            ADK_LOG_ERROR(LOGTAG "Failed to issue method call for Stop. %s\n",error.message);
+            return false;
+        }
+        std::unique_lock<std::mutex> lock(mutex_playing_);
+        std::uint8_t time_sec = 10;
+        std::cv_status ret;
+        do{
+            std::cv_status status = cond_playing_.wait_for(lock,std::chrono::seconds(time_sec));
+            if (active_player_.length() == 0) {
+                //no active player
+                break;
+            }
+            else if (status == std::cv_status::timeout) {
+                //timed out
+                ADK_LOG_ERROR(LOGTAG "%s Timedout before stopping active player");
+                return false;
+            }
+            else {
+                //spurious wake up. 
+                ADK_LOG_ERROR(LOGTAG " %s Unexpected wake up from cond wait. return - %u",status);
+                continue;
+            }
+        } while(true);
+    }
+    return true;
+}//StopActivePlayers
 }  // namespace adk

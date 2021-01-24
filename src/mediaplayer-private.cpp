@@ -1484,9 +1484,13 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
     GST_CAT_DEBUG(GST_CAT_DEFAULT,
         "SetSource sem_wait exit \n");
     ADK_LOG_INFO(LOGTAG "SetSource sem_wait exit \n");
+    player_info_ = info;
+    if (!StopActivePlayers()) {
+        ADK_LOG_ERROR(LOGTAG " %s Unable to stop current running player",__func__);
+        return false;
+    }
     /* Set device name to source, caps to capsfilter and
         add source and capsfilter to pipeline */
-    player_info_ = info;
     if (CreateSourceBin(info) < 0) {
         ADK_LOG_ERROR(LOGTAG "%s:%d, Error in CreateSourceBin", __func__, __LINE__);
         return false;
@@ -1643,6 +1647,11 @@ bool MediaPlayerPrivate::SetSource(std::string uri) {
     if (!gst_uri_is_valid(uri.c_str()))
         return false;
 
+    if(!StopActivePlayers()) {
+        ADK_LOG_ERROR(LOGTAG " %s Unable to stop current running player",__func__);
+        return false;
+    }
+
     auto ret = gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_READY);
 
     if (ret == GST_STATE_CHANGE_SUCCESS) {
@@ -1666,7 +1675,10 @@ bool MediaPlayerPrivate::SetSource(MediaPlayer::MediaInfo info,
     DecodeBinDelayParams params;
     params.sampling_rate = 0;
     params.channels = 0;
-
+    if (!StopActivePlayers()) {
+        ADK_LOG_ERROR(LOGTAG " %s Unable to stop current running player",__func__);
+        return false;
+    }
     if (!info.format.empty()) {
         caps_ = gst_caps_from_string(info.format.c_str());
         is_raw_format_ = true;
@@ -1840,12 +1852,14 @@ MediaPlayer::Result MediaPlayerPrivate::Pause() {
 }
 
 MediaPlayer::Result MediaPlayerPrivate::Stop() {
+    ADK_LOG_ERROR(LOGTAG " %s",__func__);
     if (stream_type_ == MediaPlayer::StreamType::ControlOnly) {
         PlaybackStatusChanged(MediaPlayer::State::Stopped);
         return MediaPlayer::Result::Success;
     }
 
     auto ret = gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_NULL);
+    ADK_LOG_ERROR(LOGTAG " %s: Successfully set pipeline to NULL",__func__);
 
     StateChanged(MediaPlayer::State::Stopped);
     ClearMetadata();
