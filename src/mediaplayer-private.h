@@ -1239,6 +1239,7 @@ class MediaPlayerPrivate {
     gst_codec_type_t cur_codec_type_;
     std::string current_codec_;
     gchar *sink_name_ = "splitter_music";
+    setup_info_t player_info_;
 
     guint64 spkr_mask_ = 1039;
 
@@ -1747,6 +1748,9 @@ class MediaPlayerPrivate {
     void GetPcmSamplingRate(void *value, int *r);
     void GetPcmChConfig (void *value, int *r);
     dsd_props dsd_props_;
+
+    const char *codec_type_to_string(gst_codec_type_t codec_type);
+    gboolean is_decoder_restart_valid(gst_codec_type_t codec_type, const char *decoder);
 
     // SD Bus method handlers.
 #ifdef BASEMACHINE_qcs40x

@@ -1412,6 +1412,7 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
 
     /* Set device name to source, caps to capsfilter and
         add source and capsfilter to pipeline */
+    player_info_ = info;
     if (CreateSourceBin(info) < 0) {
         ADK_LOG_ERROR(LOGTAG "%s:%d, Error in CreateSourceBin", __func__, __LINE__);
         return false;
@@ -5308,15 +5309,6 @@ void MediaPlayerPrivate::SetIDECEnforcePCM(void *value, int *r) {
     }
 }
 
-void MediaPlayerPrivate::IDECDecRestart(void *value, int *r) {
-    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
-
-    std::string decoder = *static_cast<std::string *>(value);
-    ADK_LOG_INFO("%s, " LOGTAG " %s %s", app_name_.c_str(), __func__, decoder.c_str());
-    //TODO : call the function being implemented by sameer for DecoderRestart
-    return;
-}
-
 void MediaPlayerPrivate::IDECDSDPath(void *value, int *r) {
     ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
 
@@ -6568,6 +6560,73 @@ void MediaPlayerPrivate::GetIDECDolbyDirectDecodingEn(void *value, int *r){
     ADK_LOG_INFO(LOGTAG  " The current value of DolbyDirectDecodingEn is %d\n",
         is_doldy_direct_decoding_enabled_);
     *(static_cast<int32_t *>(value)) = static_cast<int32_t>(is_doldy_direct_decoding_enabled_);
+    return;
+}
+
+const char * MediaPlayerPrivate::codec_type_to_string(gst_codec_type_t codec_type) {
+    switch (codec_type) {
+        case GST_CODEC_TYPE_DDP:
+            return "DDP";
+        case GST_CODEC_TYPE_DD:
+            return "DD";
+        case GST_CODEC_TYPE_MAT:
+            return "MAT";
+        case GST_CODEC_TYPE_THD:
+            return "THD";
+        case GST_CODEC_TYPE_DTSX:
+        case GST_CODEC_TYPE_DTS_CD:
+            return "DTS";
+        case GST_CODEC_TYPE_MP3:
+            return "MP3";
+        case GST_CODEC_TYPE_AAC:
+            return "AAC";
+        case GST_CODEC_TYPE_WMA:
+            return "WMA";
+        case GST_CODEC_TYPE_ALS:
+            return "ALS";
+        default:
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: Invalid codec type", __func__);
+    }
+
+    return NULL;
+}
+
+gboolean MediaPlayerPrivate::is_decoder_restart_valid(gst_codec_type_t codec_type, const char *decoder) {
+    const char *codec_string = codec_type_to_string(codec_type);
+
+    if (!g_strcmp0(decoder, codec_string)) {
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "Restarting %s decoder", decoder);
+        return TRUE;
+    }
+    if(codec_type == GST_CODEC_TYPE_MAT && (g_strcmp0(decoder, "THD") == 0)){
+        return TRUE;
+    }
+    return FALSE;
+}
+
+void MediaPlayerPrivate::IDECDecRestart(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    std::string decoder = *static_cast<std::string *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s: The decoder to restart is %s\n",
+        app_name_.c_str(), __func__, decoder.c_str());
+
+    if(cur_stream_type_ == GST_STREAM_TYPE_PCM){
+        ADK_LOG_ERROR(LOGTAG " Current stream is PCM, No decoder is found to restart\n");
+        *r = -1;
+        return;
+    }
+
+    if(!is_decoder_restart_valid(cur_codec_type_, decoder.c_str())){
+        ADK_LOG_ERROR(LOGTAG " Restart requested for invalid decoder\n");
+        *r = -1;
+        return ;
+    }
+    DeviceRemoved();
+    if(!SetSource(player_info_)){
+        ADK_LOG_ERROR(LOGTAG " Unable to restart decoder\n");
+        *r = -1;
+        return;
+    }
     return;
 }
 
