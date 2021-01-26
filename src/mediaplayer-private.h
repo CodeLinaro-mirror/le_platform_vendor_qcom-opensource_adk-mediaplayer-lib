@@ -35,6 +35,9 @@
 #include <gst/audio/audio-channels.h>
 #include <gst/gst.h>
 #include <stdint.h>
+#include <semaphore.h>
+#include <unistd.h>
+
 
 #ifdef BASEMACHINE_qcs40x
 #include <systemdq/sd-bus.h>
@@ -1308,6 +1311,7 @@ class MediaPlayerPrivate {
     bool set_source_buffer_ = false;
     bool is_raw_format_ = false;
     bool is_wake_lock_ = false;
+    sem_t pipeline_sem_;
     bool is_live_src_ = false;
     bool is_ttp_enabled_ = true;
     bool is_stream_pcm_ = false;

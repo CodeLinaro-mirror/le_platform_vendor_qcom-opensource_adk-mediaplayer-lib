@@ -222,6 +222,7 @@ gboolean MediaPlayerPrivate::BusCallback(
                     GST_CAT_DEBUG(
                         GST_CAT_DEFAULT, "Disconnected: Entity killed");
                     format_changed = TRUE;
+                    ADK_LOG_ERROR(LOGTAG "Disconnected: Entity killed\n");
                 } else if (!g_strcmp0(error->message,
                                "Failed to connect stream: Timeout")) {
                     GST_CAT_DEBUG(
@@ -325,6 +326,12 @@ gboolean MediaPlayerPrivate::BusCallback(
                     GST_CAT_ERROR(GST_CAT_DEFAULT, "error %s from %s",
                         error->message, GST_OBJECT_NAME(msg->src));
                 }
+#if 0
+                gst_element_set_state(priv->pipeline_, GST_STATE_NULL);
+                priv->device_status = GST_DEVICE_INACTIVE;
+#endif
+                ADK_LOG_ERROR(LOGTAG "MPL error clean up\n");
+                //priv->DeviceRemoved();
             }
             if (priv->onError)
                 priv->onError(
@@ -363,6 +370,8 @@ gboolean MediaPlayerPrivate::BusCallback(
                 priv->is_wake_lock_ = false;
                 priv->SystemWakeLockToggle(priv->is_wake_lock_);
             }
+            //sem_post(&(priv->pipeline_sem_));
+            ADK_LOG_ERROR(LOGTAG "EOS sem_post\n");
             break;
         }
 
@@ -371,7 +380,6 @@ gboolean MediaPlayerPrivate::BusCallback(
                 GstState new_state, pending_state, old_state;
                 gst_message_parse_state_changed(
                     msg, &old_state, &new_state, &pending_state);
-
                 /// Aquire the wake lock.
                 if ((pending_state == GST_STATE_PLAYING
                         || new_state == GST_STATE_PLAYING)
@@ -379,13 +387,11 @@ gboolean MediaPlayerPrivate::BusCallback(
                     priv->is_wake_lock_ = true;
                     priv->SystemWakeLockToggle(priv->is_wake_lock_);
                 }
-
                 /// Release the wake lock.
                 if ((old_state == GST_STATE_PLAYING) && (priv->is_wake_lock_)) {
                     priv->is_wake_lock_ = false;
                     priv->SystemWakeLockToggle(priv->is_wake_lock_);
                 }
-
                 if (new_state == GST_STATE_PAUSED
                     && pending_state == GST_STATE_PLAYING) {
                     auto start = priv->seek_offset_.count();
@@ -396,7 +402,6 @@ gboolean MediaPlayerPrivate::BusCallback(
                                 GST_CLOCK_TIME_NONE)) {
                             priv->skip_async_ = true;
                         }
-
                         priv->seek_offset_ = std::chrono::nanoseconds(0);
                     }
                 }
@@ -405,6 +410,9 @@ gboolean MediaPlayerPrivate::BusCallback(
                     switch (new_state) {
                         case GST_STATE_PLAYING:
                             priv->StateChanged(MediaPlayer::State::Playing);
+                            //sem_post(&(priv->pipeline_sem_));
+                            ADK_LOG_ERROR(LOGTAG "GST_STATE_PLAYING sem_post\n");
+
                             if (priv->is_live_src_)
                                 /*TBD handle streamtype change in
                                     livesource usecase */
@@ -873,6 +881,7 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
         config_->Read(&melod_flag_, "mediaplayer.melod");
 #endif
     }
+    sem_init(&pipeline_sem_, 0, 1);
     if (type != MediaPlayer::StreamType::ControlOnly) {
         // Technically this needs to be called just once, but repeated calls
         // will have no effect
@@ -1470,7 +1479,11 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "device is already active\n");
         return true;
     }
+    //sem_wait(&pipeline_sem_);
 
+    GST_CAT_DEBUG(GST_CAT_DEFAULT,
+        "SetSource sem_wait exit \n");
+    ADK_LOG_INFO(LOGTAG "SetSource sem_wait exit \n");
     /* Set device name to source, caps to capsfilter and
         add source and capsfilter to pipeline */
     player_info_ = info;
@@ -3926,7 +3939,7 @@ int MediaPlayerPrivate::RemoveElementsFromBin(GstElement *element,
         }
     }
 
-    while (!bin_stack.empty()) {
+    while (GST_BIN_NUMCHILDREN(GST_BIN(element)) > 0) {
         auto ele = bin_stack.top();
         g_object_get(G_OBJECT(ele), "name", &name, NULL);
         g_object_get(G_OBJECT(element), "name", &bin_name, NULL);
@@ -3952,6 +3965,12 @@ int MediaPlayerPrivate::RemoveElementsFromBin(GstElement *element,
 
 void MediaPlayerPrivate::DeviceRemoved() {
     ADK_LOG_INFO(LOGTAG " Device got Removed");
+    //sem_wait(&pipeline_sem_);
+    GstState curState;
+    GstState pending;
+    GST_CAT_DEBUG(GST_CAT_DEFAULT,
+        "DeviceRemoved sem_wait exit \n");
+    ADK_LOG_INFO(LOGTAG "DeviceRemoved sem_wait exit \n");
     if (device_status_ == GST_DEVICE_INACTIVE) {
         GST_CAT_WARNING(GST_CAT_DEFAULT, "device is already inactive");
         ADK_LOG_WARNING(LOGTAG "device is already inactive\n");
@@ -3964,13 +3983,34 @@ void MediaPlayerPrivate::DeviceRemoved() {
     ADK_LOG_INFO(LOGTAG "The number of elements in pipeline before removal are %d\n",
         GST_BIN_NUMCHILDREN(GST_BIN(pipeline_)));
 
-    gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_NULL);
+    auto stateChangeRet = gst_element_get_state(GST_ELEMENT(pipeline_), &curState, &pending, GST_CLOCK_TIME_NONE);
+    ADK_LOG_INFO(LOGTAG "DeviceRemoved gst_element_get_state %d,  %d  %d\n", stateChangeRet, curState, pending);
+    if (GST_STATE_CHANGE_FAILURE == stateChangeRet) {
+       ADK_LOG_INFO(LOGTAG "DeviceRemoved GST_STATE_CHANGE_FAILURE \n");
+       goto cleanup;
+    }
+
+    // Only stop if currently not stopped.
+    if (curState == GST_STATE_NULL) {
+       ADK_LOG_INFO(LOGTAG "DeviceRemoved State pending NULL \n");
+       goto cleanup;
+
+    }
+
+    if (pending == GST_STATE_NULL) {
+       ADK_LOG_INFO(LOGTAG "DeviceRemoved State pending NULL \n");
+       goto cleanup;
+    }
+
+
+
+    stateChangeRet = gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_NULL);
     device_status_ = GST_DEVICE_INACTIVE;
     ADK_LOG_INFO(LOGTAG
         "Pipeline is set to NULL state...removing elements from pipeline\n");
     GST_CAT_DEBUG(GST_CAT_DEFAULT,
         "Pipeline is set to NULL state...removing elements from pipeline\n");
-
+cleanup:
     ADK_LOG_INFO(LOGTAG " size of PP plugin vector before removal is %d\n", plugin_vector_.size());
     auto it = plugin_vector_.begin();
     while (it != plugin_vector_.end()) {
@@ -3981,6 +4021,9 @@ void MediaPlayerPrivate::DeviceRemoved() {
     if (RemoveElementsFromBin(GST_ELEMENT(pipeline_), bin_ele_stacks_.pipeline_stack) < 0) {
         ADK_LOG_ERROR(LOGTAG "All the elements can't be removed from pipeline");
         g_printerr("All the elements can't be removed from pipeline");
+        //sem_post(&pipeline_sem_);
+        ADK_LOG_ERROR(LOGTAG "DeviceRemoved sem_post\n");
+        ADK_LOG_ERROR(LOGTAG "All the elements can't be removed from pipeline");
         return;
     }
     ADK_LOG_INFO(LOGTAG "The number of elements in pipeline after removal are %d\n",
@@ -3988,6 +4031,8 @@ void MediaPlayerPrivate::DeviceRemoved() {
     GST_CAT_DEBUG(GST_CAT_DEFAULT,
         "The number of elements in pipeline after removal are %d\n",
         GST_BIN_NUMCHILDREN(GST_BIN(pipeline_)));
+    //sem_post(&pipeline_sem_);
+    ADK_LOG_ERROR(LOGTAG "DeviceRemoved sem_post\n");
 }
 
 GstCaps *MediaPlayerPrivate::SetDSDNonNativeCaps(GstCaps *caps) {
