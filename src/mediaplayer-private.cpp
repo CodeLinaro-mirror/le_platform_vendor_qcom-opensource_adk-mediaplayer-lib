@@ -260,6 +260,9 @@ gboolean MediaPlayerPrivate::BusCallback(
                                  * detector */
                                 g_object_set(G_OBJECT(priv->livesrc_parsers_.stream_detect),
                                     property, TRUE, NULL);
+                                /* Raise Unknown stream type signal */
+                                priv->stream_type_changed(GST_STREAM_TYPE_ERROR,
+                                    priv->cur_codec_type_);
                             }
 
                         } else if (GST_ELEMENT_CAST(msg->src)
@@ -275,6 +278,8 @@ gboolean MediaPlayerPrivate::BusCallback(
                                     property, TRUE, NULL);
 
                                 /* Raise Unknown stream type signal */
+                                priv->stream_type_changed(GST_STREAM_TYPE_ERROR,
+                                    priv->cur_codec_type_);
                             }
                         } else {
                             /* TODO: for MAT/THD, we are seeing unexpected
@@ -284,8 +289,8 @@ gboolean MediaPlayerPrivate::BusCallback(
                                 "match");
 
                             /* Raise Unknown stream type signal */
-                            // stream_type_changed(GST_STREAM_TYPE_ERROR,
-                            // comp_holder->new_codec_type, priv);
+                            priv->stream_type_changed(GST_STREAM_TYPE_ERROR,
+                                priv->cur_codec_type_);
                         }
                     } else if (priv->cur_stream_type_ == GST_STREAM_TYPE_PCM) {
                         /* PCM detector is linked in pipeline */
@@ -303,6 +308,8 @@ gboolean MediaPlayerPrivate::BusCallback(
                                     property, TRUE, NULL);
 
                                 /* Raise Unknown stream type signal */
+                                priv->stream_type_changed(GST_STREAM_TYPE_ERROR,
+                                    priv->cur_codec_type_);
                             }
                         } else {
                             GST_CAT_ERROR(GST_CAT_DEFAULT,
@@ -310,6 +317,8 @@ gboolean MediaPlayerPrivate::BusCallback(
                                 "match");
 
                             /* Raise Unknown stream type signal */
+                            priv->stream_type_changed(GST_STREAM_TYPE_ERROR,
+                                priv->cur_codec_type_);
                         }
                     }
 
@@ -443,6 +452,19 @@ gboolean MediaPlayerPrivate::BusCallback(
                 }
             }
 #endif /* DUALMONO_ENABLED */
+            else if (GST_MESSAGE_SRC(msg) == GST_OBJECT(priv->pulsedirectsink_)) {
+                GstState new_state, pending_state, old_state;
+                gst_message_parse_state_changed(
+                    msg, &old_state, &new_state, &pending_state);
+                if (new_state == GST_STATE_PLAYING) {
+                    ADK_LOG_INFO("%s pulsedirectsink in playing\n", __func__);
+                    if (priv->is_live_src_) {
+                        /* stream type change in livesource usecase */
+                        priv->stream_type_changed(priv->cur_stream_type_,
+                                priv->cur_codec_type_);
+                    }
+                }
+            }
             break;
         }
 
@@ -1473,6 +1495,8 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
         ADK_LOG_ERROR(LOGTAG "Not a LiveSource");
         return false;
     }
+    /* During stream switch, initialize current stream format to UNKNOWN */
+    current_stream_format_ = STREAM_FORMAT_UNKNOWN;
 
     if (device_status_ == GST_DEVICE_ACTIVE) {
         ADK_LOG_WARNING(LOGTAG "device is already active\n");
@@ -2985,7 +3009,7 @@ void MediaPlayerPrivate::EncodedStreamDecodebinPadAddedCb(
      * Dual Mono FR. */
     if ((DUAL_MONO_CHANNEL_CONF_SUPPORT == priv->channel_count_)
             && (TRUE == priv->dual_mono_info_.is_current_stream_dual_mono)) {
-        priv->SendMessageSignal(MediaPlayer::MessageSignal::DUALMONO, TRUE);
+        priv->SendMessageSignal(MediaPlayer::MessageSignal::DUALMONO, TRUE, "INVALID");
     } else {
         /* Resetting the flag so that the Get/Set for Channel configuration
          * should not be supported if stream being played is not a Dual Mono. */
@@ -3057,7 +3081,7 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         if (gst_structure_has_name(structure, "pauseframes")
             && priv->pause_frames_ == FALSE) {
             /* send signal to client on pause frames first time */
-            RaisePauseBurstSignal();
+            priv->SendMessageSignal(MediaPlayer::MessageSignal::PAUSE_BURST, FALSE, "INVALID");
             priv->pause_frames_ = TRUE;
         }
         if (gst_structure_has_name(structure, "unknown")
@@ -3401,6 +3425,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 GST_CAT_DEBUG(GST_CAT_DEFAULT, "PCM type detected, No need of any decoders");
                 ADK_LOG_INFO(LOGTAG "PCM type detected, No need of any decoders");
                 priv->cur_stream_type_ = GST_STREAM_TYPE_PCM;
+                priv->current_stream_format_ = STREAM_FORMAT_PCM;
                 priv->current_codec_ = "Others";
                 if (priv->LinkSink(priv->livesrc_parsers_.pcm_stream_detect) < 0) {
                     ADK_LOG_ERROR(LOGTAG "Could not link sink to the pipeline");
@@ -3456,12 +3481,14 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                     ADK_LOG_INFO(LOGTAG "PCM-Zero");
                     priv->cur_stream_type_ = GST_STREAM_TYPE_PCM_ZERO;
                     // TBD call format change
+                    priv->stream_type_changed(priv->cur_stream_type_, priv->cur_codec_type_);
 
                 } else if (gst_structure_has_name(event_structure, "PCM")) {
                     GST_CAT_DEBUG(GST_CAT_DEFAULT, "PCM");
                     ADK_LOG_INFO(LOGTAG "PCM");
                     priv->cur_stream_type_ = GST_STREAM_TYPE_PCM;
                     // TBD call format change
+                    priv->stream_type_changed(priv->cur_stream_type_, priv->cur_codec_type_);
 
                 } else if (gst_structure_has_name(event_structure, "unknown")) {
                     /* DTS CD decoder unable to recover. Switch back to PCM */
@@ -3471,6 +3498,8 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                     /* No need to relink the pipeline, as PCM detector will set caps in the next frame */
                     priv->cur_stream_type_ = GST_STREAM_TYPE_PCM;
                     // TBD call format change
+                    priv->stream_type_changed(priv->cur_stream_type_, priv->cur_codec_type_);
+
                 } else if (gst_structure_has_name(event_structure, "encoded")) {
                     /* DTS CD decoder recovered. Continue the current pipeline */
                     GST_CAT_DEBUG(GST_CAT_DEFAULT, "UNKNOWN --> DTS CD");
@@ -3907,10 +3936,6 @@ bool MediaPlayerPrivate::SetDefaultPPElements() {
     return false;
 }
 
-void MediaPlayerPrivate::RaisePauseBurstSignal() {
-    // priv->SendMessageSignal(MediaPlayer::MessageSignal::PAUSEBURST, TRUE);
-}
-
 gboolean MediaPlayerPrivate::IsNonDolbyCodec(gst_codec_type_t codec_type) {
     gboolean ret = FALSE;
 
@@ -4020,6 +4045,7 @@ void MediaPlayerPrivate::DeviceRemoved() {
 
     stateChangeRet = gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_NULL);
     device_status_ = GST_DEVICE_INACTIVE;
+    current_stream_format_ = STREAM_FORMAT_UNKNOWN;
     ADK_LOG_INFO(LOGTAG
         "Pipeline is set to NULL state...removing elements from pipeline\n");
     GST_CAT_DEBUG(GST_CAT_DEFAULT,
@@ -5299,40 +5325,35 @@ void MediaPlayerPrivate::GetIDECDecSamplFreq(void *value, int *r) {
 }
 
 void MediaPlayerPrivate::GetIDECOutputSamplingFrequency(void* value, int* r) {
-    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
-
-    //TODO : return member variable providing the output sampling frequency once the variable is provided by MPL.
-    //*(static_cast<uint32_t *>(value)) = ;
-
-/*    //handling in case of DSD (as no post processing incase of DSD)
-    if (cur_stream_type_ == GST_STREAM_TYPE_DSD) {
-        if (dsd_path_ == DSD_PATH_NON_NATIVE) {
-            *(static_cast<uint32_t *>(value)) = ((dsd_props_.sample_rate)*(dsd_props_.dsd_type))/8;
-            ADK_LOG_INFO("%s, " LOGTAG " property OutputSamplingFrequency value in DSD is : %d\n",
-                app_name_.c_str(), *(static_cast<uint32_t *>(value)));
+    ADK_LOG_INFO("%s Enter\n", __func__);
+    uint32_t sample_freq = 0;
+    if (NULL != pulsedirectsink_) {
+        /* check if pulsedirect sink is in running state or not */
+        GstState current_state = GST_STATE_NULL;
+        gst_element_get_state(
+                GST_ELEMENT(pulsedirectsink_), &current_state, NULL, GST_CLOCK_TIME_NONE);
+        if (GST_STATE_PLAYING == current_state) {
+            GstPad *sink_pad = gst_element_get_static_pad(pulsedirectsink_, "sink");
+            GstCaps *sink_caps = gst_pad_get_current_caps(sink_pad);
+            const GValue *val = gst_structure_get_value(
+                    gst_caps_get_structure(sink_caps, 0), "rate");
+            if (G_VALUE_HOLDS_INT(val)) {
+                sample_freq = g_value_get_int(val);
+            } else {
+                ADK_LOG_WARNING(" %s pulsedirect sink rate found as non-int\n", __func__);
+            }
+            gst_object_unref(GST_OBJECT(sink_pad));
+            gst_caps_unref(sink_caps);
         } else {
-            *r = -1;
-            ADK_LOG_ERROR("%s, " LOGTAG "DSD path is Native\n", app_name_.c_str());
+            ADK_LOG_WARNING(" %s pulsedirect sink found in non-playing state %d\n",
+                __func__, current_state);
         }
-        return;
+    } else{
+        ADK_LOG_WARNING(" %s pulsedirect sink not found\n", __func__);
     }
 
-    //check if the current stream is encoded,
-    if (cur_stream_type_ == GST_STREAM_TYPE_ENCODED
-        || pcm_decoded_stream_type == GST_STREAM_TYPE_DTS_CD) {
-        //check if there is no post processing, if yes, fall back to GetIDECDecSamplFreq
-        if(((dap == NULL) || (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_ONLY))&&
-            ((soundx == NULL) || (mcdyn == NULL)||(dts_graph_ == GST_GRAPH_TYPE_DTSX_ONLY))&&
-            ((dap == NULL) || (pcm_postproc_path_ == PCM_NO_POSTPROC))){
-            GetIDECDecSamplFreq(value, r);
-        } else {
-            //TODO : handling in case of post processing available
-            //generally "out-sample-freq" of the pp element is returned, as per loopback app
-        }
-    } else {
-        *r = -1;
-        ADK_LOG_ERROR("%s, " LOGTAG "No Active Decoder\n", app_name_.c_str());
-    }*/
+    *(static_cast<uint32_t *>(value)) = sample_freq;
+    ADK_LOG_INFO("%s Exit %d\n", __func__, sample_freq);
 }
 
 void MediaPlayerPrivate::GetIDECDecChConfig(void *value, int *r) {
@@ -5455,10 +5476,194 @@ void MediaPlayerPrivate::SetIDECDecChConfig(void *value, int *r) {
     }
 }
 
+static const char *stream_type_to_string(gst_stream_type_t stream_type, gst_codec_type_t codec_type) {
+    switch (stream_type) {
+        case GST_STREAM_TYPE_ENCODED:
+            switch (codec_type) {
+                case GST_CODEC_TYPE_DD:
+                    return "DD";
+                case GST_CODEC_TYPE_DDP:
+                    return "DDP";
+                case GST_CODEC_TYPE_MAT:
+                    return "MAT";
+                case GST_CODEC_TYPE_THD:
+                    return "TrueHD";
+                case GST_CODEC_TYPE_DTSX:
+                    return "DTS";
+                case GST_CODEC_TYPE_MP3:
+                    return "MP3";
+                case GST_CODEC_TYPE_AAC:
+                    return "AAC";
+                case GST_CODEC_TYPE_WMA:
+                    return "WMA";
+                case GST_CODEC_TYPE_ALS:
+                    return "ALS";
+                default:
+                    return "ENCODED";
+            }
+        case GST_STREAM_TYPE_PCM:
+            return "PCM";
+        case GST_STREAM_TYPE_PCM_ZERO:
+            return "PCM Zero";
+        case GST_STREAM_TYPE_DTS_CD:
+            return "DTS CD";
+        case GST_STREAM_TYPE_DSD:
+            return "DSD";
+        case GST_STREAM_TYPE_ERROR:
+            return "Unknown";
+        default:
+            return "INVALID";
+    }
+}
+
+static int get_string_format_from_stream_type(const char * stream_type) {
+   if ( !g_strcmp0(stream_type,"MAT ATMOS"))
+       return STREAM_FORMAT_MAT_ATMOS;
+   else if ( !g_strcmp0(stream_type,"MAT CH"))
+       return STREAM_FORMAT_MAT_CH;
+   else if ( !g_strcmp0(stream_type,"THD CH"))
+       return STREAM_FORMAT_THD_CH;
+   else if ( !g_strcmp0(stream_type,"THD ATMOS"))
+       return STREAM_FORMAT_THD_ATMOS;
+   else if ( !g_strcmp0(stream_type,"DDP ATMOS"))
+       return STREAM_FORMAT_DDP_ATMOS;
+   else if ( !g_strcmp0(stream_type,"DDP CH"))
+       return STREAM_FORMAT_DDP_CH;
+   else if ( !g_strcmp0(stream_type,"DD ATMOS"))
+       return STREAM_FORMAT_DD_ATMOS;
+   else if ( !g_strcmp0(stream_type,"DD CH"))
+       return STREAM_FORMAT_DD_CH;
+   else if ( !g_strcmp0(stream_type,"DTSX"))
+       return STREAM_FORMAT_DTSX;
+   else if ( !g_strcmp0(stream_type,"DTS CD"))
+       return STREAM_FORMAT_DTS_CD;
+   else if ( !g_strcmp0(stream_type,"DSD"))
+       return STREAM_FORMAT_DSD;
+    else if ( !g_strcmp0(stream_type,"PCM"))
+       return STREAM_FORMAT_PCM;
+    else if ( !g_strcmp0(stream_type,"PCM Zero"))
+       return STREAM_FORMAT_PCM_ZERO;
+    else if ( !g_strcmp0(stream_type,"AAC"))
+       return STREAM_FORMAT_AAC;
+    else if ( !g_strcmp0(stream_type,"WMA"))
+       return STREAM_FORMAT_WMA;
+    else if ( !g_strcmp0(stream_type,"MP3"))
+       return STREAM_FORMAT_MP3;
+    else if ( !g_strcmp0(stream_type,"ALS"))
+       return STREAM_FORMAT_ALS;
+   else
+       return STREAM_FORMAT_UNKNOWN;
+}
+
+void MediaPlayerPrivate::stream_type_changed(gst_stream_type_t new_stream_type,
+    gst_codec_type_t codec_type)
+{
+    const char *stream_type_string = NULL;
+    gst_stream_type_t stream_type;
+
+    stream_type_string = stream_type_to_string(new_stream_type, codec_type);
+    ADK_LOG_INFO("%s Enter stream_type %d code_type %d stream type string %s "
+        "current_stream_format_ %d\n", __func__, new_stream_type, codec_type,
+        stream_type_string, current_stream_format_);
+
+    if (new_stream_type == GST_STREAM_TYPE_ENCODED) {
+        if ((codec_type == GST_CODEC_TYPE_MAT) || (codec_type == GST_CODEC_TYPE_THD)) {
+            int32_t mat_val = 0;
+            int32_t thd_val = 0;
+            g_object_get(G_OBJECT(livesrc_decoders_.thdec), "stream-type", &thd_val, NULL);
+            g_object_get(G_OBJECT(livesrc_decoders_.matdec), "stream-type", &mat_val, NULL);
+
+            if (mat_val == 2) {
+                stream_type_string = "MAT ATMOS";
+            } else if (mat_val == 3) {
+                stream_type_string = "MAT CH";
+            } else if (mat_val == 1) {
+                if (thd_val == 0)
+                    stream_type_string = "THD CH";
+                else if (thd_val == 1)
+                    stream_type_string = "THD ATMOS";
+            }
+        } else if ((codec_type == GST_CODEC_TYPE_DD) || (codec_type == GST_CODEC_TYPE_DDP)) {
+            int32_t obj_val = 0;
+            int32_t media_type = 0;
+            g_object_get(G_OBJECT(livesrc_decoders_.ddpdec), "object-audio", &obj_val, NULL);
+            g_object_get(G_OBJECT(livesrc_decoders_.ddpdec), "media-type", &media_type, NULL);
+
+            if (media_type == 3) {
+                if (obj_val == 1)
+                    stream_type_string = "DD ATMOS";
+                else if (obj_val == 0)
+                    stream_type_string = "DD CH";
+            } else if ( media_type == 4) {
+                if (obj_val == 1)
+                    stream_type_string = "DDP ATMOS";
+                else if (obj_val == 0)
+                    stream_type_string = "DDP CH";
+            }
+        } else if ( codec_type == GST_CODEC_TYPE_DTSX )
+             stream_type_string = "DTSX";
+    } else if (new_stream_type == GST_STREAM_TYPE_PCM) {
+        if (cur_stream_type_ == GST_STREAM_TYPE_DTS_CD)
+            stream_type_string = "DTS CD";
+    }
+
+    current_stream_format_ = get_string_format_from_stream_type(stream_type_string);
+    //trigger DetectedFormat Signal
+    SendMessageSignal(MediaPlayer::MessageSignal::DETECTED_FORMAT, FALSE,
+        get_current_stream_format());
+    ADK_LOG_INFO("%s Exit stream_type %d code_type %d stream type string %s "
+        "current_stream_format_ %d\n", __func__, new_stream_type, codec_type,
+        stream_type_string, current_stream_format_);
+}
+
+std::string MediaPlayerPrivate::get_current_stream_format( ) {
+   switch ( current_stream_format_ )
+    {
+      case STREAM_FORMAT_DD_CH :
+             return "DD-CH";
+      case STREAM_FORMAT_DD_ATMOS:
+             return "DD-ATMOS";
+      case STREAM_FORMAT_DDP_CH:
+             return "DDP-CH";
+      case STREAM_FORMAT_DDP_ATMOS:
+             return "DDP-ATMOS";
+      case STREAM_FORMAT_MAT_CH:
+             return "MAT-CH";
+      case STREAM_FORMAT_MAT_ATMOS:
+             return "MAT-ATMOS";
+      case STREAM_FORMAT_THD_CH:
+             return "THD-CH";
+      case STREAM_FORMAT_THD_ATMOS:
+             return "THD-ATMOS";
+      case STREAM_FORMAT_DTSX:
+             return "DTSX";
+      case STREAM_FORMAT_DTS_CD:
+             return "DTS-CD";
+      case STREAM_FORMAT_DSD:
+             return "DSD";
+      case STREAM_FORMAT_PCM:
+             return "PCM";
+      case STREAM_FORMAT_PCM_ZERO:
+             return "PCM Zero";
+      case STREAM_FORMAT_AAC:
+             return "AAC";
+      case STREAM_FORMAT_WMA:
+             return "WMA";
+      case STREAM_FORMAT_MP3:
+             return "MP3";
+      case STREAM_FORMAT_ALS:
+             return "ALS";
+      case STREAM_FORMAT_UNKNOWN:
+      default:
+             return "UNKNOWN";
+    }
+}
+
 void MediaPlayerPrivate::GetDetectedFormat(void *value, int *r) {
-    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
-    //TODO : call the get_current_stream_format equivalent function in MPL
-    //*static_cast<std::string *>(value) = ;
+    std::string detected_format = get_current_stream_format();
+    ADK_LOG_INFO("%s, " LOGTAG " %s detected format is : %s", app_name_.c_str(),
+        __func__, detected_format.c_str());
+    *static_cast<std::string *>(value) = detected_format;
 }
 
 void MediaPlayerPrivate::GetDtsxProblindparma(void *value, int *r) {
@@ -6814,13 +7019,14 @@ void MediaPlayerPrivate::IDECDecRestart(void *value, int *r) {
     }
     return;
 }
-void MediaPlayerPrivate::RegisterMessageSignalCallback(std::function<void(MediaPlayer::MessageSignal msg_signal, bool status)> onMessageSignalCb) {
+void MediaPlayerPrivate::RegisterMessageSignalCallback(std::function<void(MediaPlayer::MessageSignal msg_signal, bool status, std::string detected_format)> onMessageSignalCb) {
     onMessageSignalCb_ = onMessageSignalCb;
 }
 
-void MediaPlayerPrivate::SendMessageSignal(MediaPlayer::MessageSignal msg_signal, bool status) {
+void MediaPlayerPrivate::SendMessageSignal(MediaPlayer::MessageSignal msg_signal, bool status,
+    std::string detected_format) {
     if (onMessageSignalCb_) {
-        onMessageSignalCb_(msg_signal, status);
+        onMessageSignalCb_(msg_signal, status, detected_format);
     }
 }
 
