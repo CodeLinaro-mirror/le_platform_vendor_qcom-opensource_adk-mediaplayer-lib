@@ -3833,6 +3833,10 @@ bool MediaPlayerPrivate::MakePPPlugins() {
                             InitDolbyRelated();
                             dlb_dap_update_dynamic (&dap_props, dap_);
                         }
+                        if ((k->plugin_name.compare("soundx")) == 0) {
+                            ADK_LOG_INFO(LOGTAG "setting soundx-out-mode to 4");
+                            g_object_set(G_OBJECT(temp), "soundx-out-mode", 4, NULL);
+                        }
                         g_print("created %s\n", k->plugin_name.c_str());
                         itr->second = temp;
                         k->element = temp;
