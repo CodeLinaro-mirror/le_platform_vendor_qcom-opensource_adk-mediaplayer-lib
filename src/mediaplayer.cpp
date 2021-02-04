@@ -321,7 +321,7 @@ int MediaPlayer::HandleDecoderGetProp(decoder_t decoder, std::string property_na
 }
 
 void MediaPlayer::RegisterMessageSignalCallback(
-        std::function<void(MediaPlayer::MessageSignal msg_signal, bool status)> onMessageSignalCb) {
+        std::function<void(MediaPlayer::MessageSignal msg_signal, bool status, std::string detected_format)> onMessageSignalCb) {
     priv_->RegisterMessageSignalCallback(onMessageSignalCb);
 }
 
