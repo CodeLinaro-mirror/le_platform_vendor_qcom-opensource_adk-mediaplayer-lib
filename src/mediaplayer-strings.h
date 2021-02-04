@@ -89,6 +89,7 @@ const char kMcdyn[] = "mcdyn";
 const char kMelod[] = "melod";
 const char kMelodDrc[] = "melodmultibanddrc";
 const char kMelodBin[] = "melod_postproc_bin";
+const char kNeuralx[] = "neuralx";
 
 // AudioManager Dbus strings
 const char kAMGlobalControllerIface[] = "com.qualcomm.qti.adk.audiomanager.global_controller";

@@ -1297,6 +1297,7 @@ class MediaPlayerPrivate {
         {adk::mediaplayerlib::kDap, NULL},
         {adk::mediaplayerlib::kSoundx, NULL},
         {adk::mediaplayerlib::kMcdyn, NULL},
+        {adk::mediaplayerlib::kNeuralx, NULL},
     };
 
     bool disable_ddp_force_timeslice_decoding_ = false;
