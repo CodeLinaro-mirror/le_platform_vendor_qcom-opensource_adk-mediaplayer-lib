@@ -1313,19 +1313,37 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
             channel_mask = GetChannelMaskFromChannelMap(dsd_prop.channels, dsd_prop.channel_map);
             ADK_LOG_INFO(LOGTAG "New channel mask for DSD 0x%x", channel_mask);
             GST_CAT_DEBUG(GST_CAT_DEFAULT, " Its PCM !!! enumerating as DSD !!!");
-            encoding_format = "audio/x-dsd";
-            caps = gst_caps_new_simple(encoding_format,
-                "rate", G_TYPE_INT, (dsd_prop.dsd_type * dsd_prop.capture_frequency / 8),
-                "format", G_TYPE_STRING, "U8",
-                "channels", G_TYPE_INT, dsd_prop.channels,
-                "lsbf", G_TYPE_BOOLEAN, false,
-                "planar", G_TYPE_BOOLEAN, true,
-                "dsd-type", G_TYPE_INT, dsd_prop.dsd_type,
-                "non-native", G_TYPE_BOOLEAN, true,
-                "capture-frequency", G_TYPE_INT, dsd_prop.capture_frequency,
-                "capture-channels", G_TYPE_INT, dsd_prop.capture_channels,
-                "capture-format", G_TYPE_STRING, dsd_prop.capture_format,
-                NULL);
+            if (dsd_path_ == DSD_PATH_NON_NATIVE) {
+                ADK_LOG_INFO(LOGTAG " filling caps for the non-native DSD path");
+                encoding_format = "audio/x-dsd";
+                caps = gst_caps_new_simple(encoding_format,
+                    "rate", G_TYPE_INT, (dsd_prop.dsd_type * dsd_prop.capture_frequency / 8),
+                    "format", G_TYPE_STRING, "U8",
+                    "channels", G_TYPE_INT, dsd_prop.channels,
+                    "lsbf", G_TYPE_BOOLEAN, false,
+                    "planar", G_TYPE_BOOLEAN, true,
+                    "dsd-type", G_TYPE_INT, dsd_prop.dsd_type,
+                    "non-native", G_TYPE_BOOLEAN, true,
+                    "capture-frequency", G_TYPE_INT, dsd_prop.capture_frequency,
+                    "capture-channels", G_TYPE_INT, dsd_prop.capture_channels,
+                    "capture-format", G_TYPE_STRING, dsd_prop.capture_format,
+                    NULL);
+            } else if (dsd_path_ == DSD_PATH_NATIVE) {
+                ADK_LOG_INFO(LOGTAG " filling caps for native DSD path");
+                encoding_format = "audio/x-dsd";
+                caps = gst_caps_new_simple(encoding_format,
+                    "rate", G_TYPE_INT, dsd_prop.capture_frequency,
+                    "channels", G_TYPE_INT, dsd_prop.channels,
+                    "dsd-type", G_TYPE_INT, dsd_prop.dsd_type,
+                    "non-native", G_TYPE_BOOLEAN, false,
+                    "capture-frequency", G_TYPE_INT, dsd_prop.capture_frequency,
+                    "capture-channels", G_TYPE_INT, dsd_prop.capture_channels,
+                    "capture-format", G_TYPE_STRING, dsd_prop.capture_format,
+                    NULL);
+            } else {
+                ADK_LOG_ERROR(LOGTAG " incorrect DSD path");
+                return NULL;
+            }
         } else {
             GST_CAT_DEBUG(GST_CAT_DEFAULT, " Its PCM !!!");
             encoding_format = "audio/x-raw";
@@ -1615,17 +1633,30 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
             gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_PLAYING);
             cur_stream_type_ = GST_STREAM_TYPE_DSD;
         } else if (dsd_path_ == DSD_PATH_NATIVE) {
+            g_object_set (G_OBJECT(accumulator_), "do-accumulate", TRUE, "do-timestamp", TRUE, "out-buf-size", blocksize_, NULL);
+            if (!gst_bin_add(GST_BIN(pipeline_), accumulator_)) {
+                ADK_LOG_ERROR(LOGTAG "accumulator is not added\n");
+                return false;
+            }
+            bin_ele_stacks_.pipeline_stack.push(accumulator_);
+
+            GST_DEBUG_OBJECT(pipeline_, "linking..capsfilter->accumulator");
+            ADK_LOG_INFO(LOGTAG "linking... capsfilter->accumulator");
+            if (!gst_element_link(livesrc_parsers_.capsfilter, accumulator_)) {
+                g_printerr("Could not link capsfilter->accumulator\n");
+                ADK_LOG_ERROR(LOGTAG "Could not link capsfilter->accumulator");
+                return false;
+            }
             GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, pulsedirectsink_);
             ADK_LOG_INFO(LOGTAG "adding pulsedirectsink to pipeline");
             gst_bin_add(GST_BIN(pipeline_), pulsedirectsink_);
             bin_ele_stacks_.pipeline_stack.push(pulsedirectsink_);
 
-            GST_DEBUG_OBJECT(pipeline_, "linking..capsfilter->pulsedirectsink");
-            ADK_LOG_INFO(LOGTAG "linking..capsfilter->pulsedirectsink");
-            if (!gst_element_link(livesrc_parsers_.capsfilter,
-                    pulsedirectsink_)) {
-                g_printerr("Could not link capsfilter->pulsedirectsink\n");
-                ADK_LOG_ERROR(LOGTAG "Could not link capsfilter->pulsedirectsink");
+            GST_DEBUG_OBJECT(pipeline_, "linking..accumulator->pulsedirectsink");
+            ADK_LOG_INFO(LOGTAG "linking..accumulator->pulsedirectsink");
+            if (!gst_element_link(accumulator_, pulsedirectsink_)) {
+                g_printerr("Could not link accumulator->pulsedirectsink\n");
+                ADK_LOG_ERROR(LOGTAG "Could not link accumulator->pulsedirectsink");
                 return false;
             }
             device_status_ = GST_DEVICE_ACTIVE;
