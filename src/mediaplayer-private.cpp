@@ -1647,6 +1647,7 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
                 ADK_LOG_ERROR(LOGTAG "Could not link capsfilter->accumulator");
                 return false;
             }
+            g_object_set(G_OBJECT(pulsedirectsink_), "device", "offload0", NULL );
             GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, pulsedirectsink_);
             ADK_LOG_INFO(LOGTAG "adding pulsedirectsink to pipeline");
             gst_bin_add(GST_BIN(pipeline_), pulsedirectsink_);
