@@ -932,8 +932,13 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
             pulsesink_ =
                 gst_element_factory_make("pulsedirectsink", "audiosink");
             g_object_set(pulsesink_, "device", SINKOFFLOAD0, NULL);
-        } else {
-            // Use standard pulsesink for other cases
+        } else if (compressed_offload_flag_
+            && (type != MediaPlayer::StreamType::Music)){
+            pulsesink_ = gst_element_factory_make("pulsesink", "audiosink");
+            g_object_set(pulsesink_, "device", "offload1", NULL);
+        }
+        else {
+            // Use standard pulsedirectsink for other cases
             pulsesink_ = gst_element_factory_make("pulsedirectsink", "audiosink");
 
             g_object_set(G_OBJECT(pulsesink_), "timestamp", FALSE, NULL);
