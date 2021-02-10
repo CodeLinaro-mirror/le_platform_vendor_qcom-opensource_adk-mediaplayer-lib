@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018-2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2018-2021, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -1613,9 +1613,11 @@ uint16_t MediaPlayerPrivate::PositionToCHIDMatrix(GstAudioChannelPosition positi
             chid = MATRIX_PAR_CHMAP_ID_RIGHT_BACK;
             break;
         case GST_AUDIO_CHANNEL_POSITION_SURROUND_LEFT:
+        case GST_AUDIO_CHANNEL_POSITION_SIDE_LEFT:
             chid = MATRIX_PAR_CHMAP_ID_LEFT_SURROUND;
             break;
         case GST_AUDIO_CHANNEL_POSITION_SURROUND_RIGHT:
+        case GST_AUDIO_CHANNEL_POSITION_SIDE_RIGHT:
             chid = MATRIX_PAR_CHMAP_ID_RIGHT_SURROUND;
             break;
         case GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_LEFT:
@@ -1652,9 +1654,11 @@ uint16_t MediaPlayerPrivate::PositionToCHIDAround(GstAudioChannelPosition positi
             chid = AROUND_PAR_CHMAP_ID_RIGHT_BACK;
             break;
         case GST_AUDIO_CHANNEL_POSITION_SURROUND_LEFT:
+        case GST_AUDIO_CHANNEL_POSITION_SIDE_LEFT:
             chid = AROUND_PAR_CHMAP_ID_LEFT_SURROUND;
             break;
         case GST_AUDIO_CHANNEL_POSITION_SURROUND_RIGHT:
+        case GST_AUDIO_CHANNEL_POSITION_SIDE_RIGHT:
             chid = AROUND_PAR_CHMAP_ID_RIGHT_SURROUND;
             break;
         case GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_LEFT:
@@ -3616,6 +3620,11 @@ bool MediaPlayerPrivate::StopActivePlayers() {
     int ret = 0;
     sd_bus_error error = SD_BUS_ERROR_NULL;
     sd_bus_message *m = NULL;
+    ADK_LOG_INFO(LOGTAG " %s Stream type is %d",__func__, stream_type_);
+    if (stream_type_ != MediaPlayer::StreamType::Music) {
+        ADK_LOG_INFO(LOGTAG " Current player stream is not Music, not stopping active player");
+        return true;
+    }
     if(active_player_.length()){
 
         if (!d_bus) {

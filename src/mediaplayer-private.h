@@ -134,6 +134,27 @@ typedef enum {
     GST_STREAM_TYPE_ERROR
 } gst_stream_type_t;
 
+typedef enum stream_formats {
+    STREAM_FORMAT_UNKNOWN = -1,
+    STREAM_FORMAT_DD_CH,
+    STREAM_FORMAT_DD_ATMOS,
+    STREAM_FORMAT_DDP_CH,
+    STREAM_FORMAT_DDP_ATMOS,
+    STREAM_FORMAT_MAT_CH,
+    STREAM_FORMAT_MAT_ATMOS,
+    STREAM_FORMAT_THD_CH,
+    STREAM_FORMAT_THD_ATMOS,
+    STREAM_FORMAT_DTSX,
+    STREAM_FORMAT_DTS_CD,
+    STREAM_FORMAT_DSD,
+    STREAM_FORMAT_PCM,
+    STREAM_FORMAT_PCM_ZERO,
+    STREAM_FORMAT_AAC,
+    STREAM_FORMAT_WMA,
+    STREAM_FORMAT_MP3,
+    STREAM_FORMAT_ALS,
+};
+
 typedef enum {
     GST_SOURCE_FORMAT_PCM,
     GST_SOURCE_FORMAT_IEC61937,
@@ -1276,6 +1297,7 @@ class MediaPlayerPrivate {
         {adk::mediaplayerlib::kDap, NULL},
         {adk::mediaplayerlib::kSoundx, NULL},
         {adk::mediaplayerlib::kMcdyn, NULL},
+        {adk::mediaplayerlib::kNeuralx, NULL},
     };
 
     bool disable_ddp_force_timeslice_decoding_ = false;
@@ -1431,7 +1453,6 @@ class MediaPlayerPrivate {
     std::string get_prop_from_list(std::string prop_list, std::string key);
     void get_dsd_props_from_proplist (std::vector<format_info_t> supported_formats_, dsd_prop_t *dsd_prop);
     GstCaps *GetGstCaps(PASourceDeviceInfo_t info);
-    static void RaisePauseBurstSignal();
     static gboolean IsNonDolbyCodec(gst_codec_type_t codec_type);
     char *StreamTypeToString(gst_stream_type_t stream_type, gst_codec_type_t codec_type);
     guint64 GetChannelMaskFromChannelMap(guint8 channels, std::vector<std::string> channel_map);
@@ -1523,9 +1544,10 @@ class MediaPlayerPrivate {
     void SetOnRateChangeRequestCallback(std::function<void(double)> onRateChangeRequestCb);
     void SetOnTotalPipelineDelayChangeCb(std::function<void(uint64_t)> onPipelineDelayChangeCb);
 
-    std::function<void(MediaPlayer::MessageSignal msg_signal, bool status)> onMessageSignalCb_;
-    void SendMessageSignal(MediaPlayer::MessageSignal msg_signal, bool status);
-    void RegisterMessageSignalCallback(std::function<void(MediaPlayer::MessageSignal msg_signal, bool status)> onMessageSignalCb);
+    std::function<void(MediaPlayer::MessageSignal msg_signal, bool status, std::string detected_format)> onMessageSignalCb_;
+    void SendMessageSignal(MediaPlayer::MessageSignal msg_signal, bool status,
+        std::string detected_format);
+    void RegisterMessageSignalCallback(std::function<void(MediaPlayer::MessageSignal msg_signal, bool status, std::string detected_format)> onMessageSignalCb);
 
     void SystemWakeLockToggle(bool lock);
     MediaPlayer::State StateToEnum(GstState state);
@@ -1791,6 +1813,9 @@ class MediaPlayerPrivate {
     void SetIDECDecChConfig(void *value, int *r);
     void GetIDECDolbyDirectDecodingEn(void *value, int *r);
     void SetIDECDolbyDirectDecodingEn(void *value, int *r);
+    int current_stream_format_ = STREAM_FORMAT_UNKNOWN;
+    std::string get_current_stream_format();
+    void stream_type_changed(gst_stream_type_t new_stream_type, gst_codec_type_t codec_type);
     void GetDetectedFormat(void *value, int *r);
     void GetIDECEnforcePCM(void *value, int *r);
     void SetIDECEnforcePCM(void *value, int *r);

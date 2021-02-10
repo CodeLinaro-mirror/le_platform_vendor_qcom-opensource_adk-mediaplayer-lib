@@ -425,11 +425,15 @@ class MediaPlayer {
 #ifdef DUALMONO_ENABLED
         DUALMONO = 1,
 #endif
+        PAUSE_BURST = 2,
+        DETECTED_FORMAT = 3,
     };
 
     /** Sets the callback to be called when <MessageSignal> happens.
+     * Better to optimize with a input structure for callback's parameters.
      */
-    void RegisterMessageSignalCallback(std::function<void(MediaPlayer::MessageSignal msg_signal, bool status)> onMessageSignalCb);
+    void RegisterMessageSignalCallback(std::function<void(MediaPlayer::MessageSignal msg_signal,
+        bool status, std::string detected_format)> onMessageSignalCb);
 
  private:
     MediaPlayer();
