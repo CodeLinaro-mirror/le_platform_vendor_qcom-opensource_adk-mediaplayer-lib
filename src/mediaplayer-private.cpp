@@ -1883,6 +1883,12 @@ MediaPlayer::Result MediaPlayerPrivate::Stop() {
         return MediaPlayer::Result::Success;
     }
 
+    if (is_live_src_) {
+        ADK_LOG_DEBUG("%s, "LOGTAG "LiveSource type of MediaPlayer instance", app_name_.c_str());
+        DeviceRemoved();
+        return MediaPlayer::Result::Success;
+    }
+
     auto ret = gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_NULL);
     ADK_LOG_ERROR(LOGTAG " %s: Successfully set pipeline to NULL",__func__);
 
@@ -4120,6 +4126,7 @@ void MediaPlayerPrivate::DeviceRemoved() {
     stateChangeRet = gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_NULL);
     device_status_ = GST_DEVICE_INACTIVE;
     current_stream_format_ = STREAM_FORMAT_UNKNOWN;
+    StateChanged(MediaPlayer::State::Stopped);
     ADK_LOG_INFO(LOGTAG
         "Pipeline is set to NULL state...removing elements from pipeline\n");
     GST_CAT_DEBUG(GST_CAT_DEFAULT,
