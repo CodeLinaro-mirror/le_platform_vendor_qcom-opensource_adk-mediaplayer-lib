@@ -1194,7 +1194,7 @@ int MediaPlayerPrivate::PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, voi
     } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMMelodIface)) {
         //return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kMelodBin, m);
         ADK_LOG_INFO("%s, " LOGTAG " received propertieschanged signal for melodDrc\n", priv->app_name_.c_str());
-        return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kMelodDrc, m);
+        return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kMelodMultibandDrc, m);
     }
     return 0;
 }
