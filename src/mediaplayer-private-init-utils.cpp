@@ -36,6 +36,7 @@ namespace adk {
 
 void MediaPlayerPrivate::InitPPPropMatchTables() {
     using std::placeholders::_1;
+#ifdef MELOD_DOLBY_PP_PLUGINS
     PPTable dap_prop_match = {
         {"Mode", std::make_tuple(GstElemPropType::kDirect, "dap-profile", Types::kInt32, std::bind(&MediaPlayerPrivate::SetDapMode, this, _1))},
         {"SpeakerPresenceMask", std::make_tuple(GstElemPropType::kDirect, "output-speaker-mask", Types::kUint64, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "SpeakerPresenceMask", _1))},
@@ -242,6 +243,7 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {std::string(adk::mediaplayerlib::kSoundx), soundx_prop_match},
         {std::string(adk::mediaplayerlib::kMcdyn), mcdyn_prop_match},
         {std::string(adk::mediaplayerlib::kADspPostProc), adsppostproc_prop_match}};
+#endif // MELOD_DOLBY_PP_PLUGINS
 }
 
 static uint64_t delayFunctionPulseDirectSrc([[maybe_unused]] GstElement* element) {
@@ -260,6 +262,11 @@ static uint64_t delayFunctionIec([[maybe_unused]] GstElement* element) {
     return 5000;
 }
 
+static uint64_t delayFunctionDsd([[maybe_unused]] GstElement* element) {
+    return 60000;
+}
+
+#ifdef MELOD_DOLBY_PP_PLUGINS
 static uint64_t delayFunctionADspPostProc([[maybe_unused]] GstElement* element) {
     guint latency_us = 0;
     g_object_get(G_OBJECT(element), "latency", &latency_us, nullptr);
@@ -270,10 +277,6 @@ static uint64_t delayFunctionADspPostProc([[maybe_unused]] GstElement* element) 
 static uint64_t delayFunctionDdp([[maybe_unused]] GstElement* element,
     MediaPlayerPrivate *priv) {
     return priv->ddp_delay_;
-}
-
-static uint64_t delayFunctionDsd([[maybe_unused]] GstElement* element) {
-    return 60000;
 }
 
 static uint64_t delayFunctionMat([[maybe_unused]] GstElement* element) {
@@ -302,6 +305,7 @@ static uint64_t delayFunctionDtsx([[maybe_unused]] GstElement* element,
     ADK_LOG_DEBUG("DTS latency: got %g, using %" PRIu64, dts_latency, latency);
     return latency;
 }
+#endif
 
 static uint64_t delayFunctionAac([[maybe_unused]] GstElement* element) {
     return 5000;
@@ -311,6 +315,7 @@ static uint64_t delayFunctionMp3([[maybe_unused]] GstElement* element) {
     return 5000;
 }
 
+#ifdef MELOD_DOLBY_PP_PLUGINS
 static uint64_t delayFunctionDap([[maybe_unused]] GstElement* element) {
     // From experiment, it looks like DAP has ~10.5ms of back buffer (TODO(jbing)
     // measured with Dolby DDP demo clip, so need to check with other formats
@@ -332,10 +337,12 @@ static uint64_t delayFunctionOar([[maybe_unused]] GstElement* element) {
     // latency" graph
     return 2000;
 }
+#endif
 
 void MediaPlayerPrivate::InitDelayTables() {
     delay_map_ = {
         {mediaplayerlib::kDsd, delayFunctionDsd},
+#ifdef MELOD_DOLBY_PP_PLUGINS
         {mediaplayerlib::kDdp, [this](GstElement* element) {
             return delayFunctionDdp(element, this);
         }},
@@ -344,6 +351,7 @@ void MediaPlayerPrivate::InitDelayTables() {
         {mediaplayerlib::kDts, [this](GstElement* element) {
             return delayFunctionDtsx(element, this);
         }},
+#endif
         {mediaplayerlib::kAac, delayFunctionAac},
         {mediaplayerlib::kMp3, delayFunctionMp3},
 
@@ -360,9 +368,10 @@ void MediaPlayerPrivate::InitDelayTables() {
         {mediaplayerlib::kIdentitySink, {}},
         {mediaplayerlib::kCapsFilter, {}},      // <350-400us
         {mediaplayerlib::kTppOffsetAdder, {}},  // <400-450us
-        {mediaplayerlib::kADspPostProc, delayFunctionADspPostProc},
         // Decoder bin element strings
         {mediaplayerlib::kAvdecDsd, delayFunctionDsd},
+#ifdef MELOD_DOLBY_PP_PLUGINS
+        {mediaplayerlib::kADspPostProc, delayFunctionADspPostProc},
         {mediaplayerlib::kDdpDecoder, [this](GstElement* element) {
             return delayFunctionDdp(element, this);
         }},
@@ -372,13 +381,15 @@ void MediaPlayerPrivate::InitDelayTables() {
             return delayFunctionDtsx(element, this);
         }},
         {mediaplayerlib::kOar, delayFunctionOar},
+#endif
         {mediaplayerlib::kAacDecoder, delayFunctionAac},
         {mediaplayerlib::kMp3Decoder, delayFunctionMp3},
+        {mediaplayerlib::kAudioResampler, {}},  // no latency to speak of
+        {mediaplayerlib::kAudioResamplerPassthrough, {}},
+#ifdef MELOD_DOLBY_PP_PLUGINS
         {mediaplayerlib::kDap, delayFunctionDap},
         {mediaplayerlib::kDatDownmix, {}},      // no latency to speak of
-        {mediaplayerlib::kAudioResampler, {}},  // no latency to speak of
         {mediaplayerlib::kDatDownmixPassthrough, {}},
-        {mediaplayerlib::kAudioResamplerPassthrough, {}},
         {mediaplayerlib::kSoundx, delayFunctionSoundx},
         {mediaplayerlib::kMcdynamics, delayFunctionMcdynamics},
         {mediaplayerlib::kMcdyn, {}},  // <450us
@@ -386,9 +397,11 @@ void MediaPlayerPrivate::InitDelayTables() {
         {mediaplayerlib::kMelodMultibandDrc, {}},  // <100us
         {mediaplayerlib::kMelodAudioConvDrc, {}},  // <400us
 #endif
+#endif //MELOD_DOLBY_PP_PLUGINS
     };
 }
 
+#ifdef MELOD_DOLBY_PP_PLUGINS
 void MediaPlayerPrivate::DapPropInitialize() {
      /* initialize everything to '0' */
      memset(&dap_props, 0, sizeof(dap_dbus_handle));
@@ -481,6 +494,7 @@ void MediaPlayerPrivate::MelodPropInitialize() {
     am_melod_props_.around_pro.effect = 66;
     am_melod_props_.around_pro.mode = "movie";
 }
+#endif
 
 void MediaPlayerPrivate::InitDecPropMatchTables() {
     using std::placeholders::_1;
@@ -527,11 +541,13 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::bind(&MediaPlayerPrivate::GetIDECDecChConfig, this, _1, _2),
             std::bind(&MediaPlayerPrivate::SetIDECDecChConfig, this, _1, _2))
         },
+#ifdef MELOD_DOLBY_PP_PLUGINS
         {"DolbyDirectDecodingEn",
             std::make_tuple("DolbyDirectDecodingEn", Types::kInt32,
             std::bind(&MediaPlayerPrivate::GetIDECDolbyDirectDecodingEn, this, _1, _2),
             std::bind(&MediaPlayerPrivate::SetIDECDolbyDirectDecodingEn, this, _1, _2))
         },
+#endif
         {"DetectedFormat",
             std::make_tuple("DetectedFormat", Types::kStr,
             std::bind(&MediaPlayerPrivate::GetDetectedFormat, this, _1, _2),
@@ -552,6 +568,7 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::bind(&MediaPlayerPrivate::GetIDECDsdType, this, _1, _2),
             nullptr)
         },
+#ifdef MELOD_DOLBY_PP_PLUGINS
         {"DtsxProblindparma",
             std::make_tuple("DtsxProblindparma", Types::kBool,
             std::bind(&MediaPlayerPrivate::GetDtsxProblindparma, this, _1, _2),
@@ -562,6 +579,7 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::bind(&MediaPlayerPrivate::GetDtsxProdirectmode, this, _1, _2),
             std::bind(&MediaPlayerPrivate::SetDtsxProdirectmode, this, _1, _2))
         },
+#endif
         {"PcmSamplingRate",
             std::make_tuple("PcmSamplingRate", Types::kInt32,
             std::bind(&MediaPlayerPrivate::GetPcmSamplingRate, this, _1, _2),
@@ -600,12 +618,13 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
         }
 #endif /* DUALMONO_ENABLED */
     };
-
+#ifdef MELOD_DOLBY_PP_PLUGINS
     dec_prop_match[decoder_t::DDP] = ddp_prop_match;
     dec_prop_match[decoder_t::MAT] = mat_prop_match;
     dec_prop_match[decoder_t::THD] = thd_prop_match;
     dec_prop_match[decoder_t::DTSX] = dtsx_prop_match;
     dec_prop_match[decoder_t::DTSX_PRO] = dtsx_pro_prop_match;
+#endif
     dec_prop_match[decoder_t::PCM] = pcm_prop_match;
     dec_prop_match[decoder_t::DSD] = dsd_prop_match;
     dec_prop_match[decoder_t::IDEC] = idec_prop_match;
@@ -613,7 +632,7 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
 
 void MediaPlayerPrivate::SetPropertiesFromDB() {
     ADK_LOG_INFO(LOGTAG " %s", __func__);
-
+#ifdef MELOD_DOLBY_PP_PLUGINS
     bool value_bool;
 
     // Get dtsx imax disabled flag
@@ -651,6 +670,6 @@ void MediaPlayerPrivate::SetPropertiesFromDB() {
         ADK_LOG_ERROR(LOGTAG " Unable to read dts delay (key - %s) from DB, value is : %" PRIu64,
             adk::mediaplayerlib::kDtsDelay, dts_delay_);
     }
+#endif
 }
-
 }  // namespace adk

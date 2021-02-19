@@ -221,10 +221,12 @@ class MediaPlayer {
     /**Set the live source pipeline to NULL state.
     */
     void DeviceRemoved();
+#ifdef MELOD_DOLBY_PP_PLUGINS
     /** TBD needs to be removed with new PP apis*/
     void SetDolbyGraph(std::string graph);
     /** TBD needs to be removed with new PP apis*/
     void SetVirtualXGraph(std::string graph);
+#endif
     /** Requests that the next track be played. Note that this will just
      * trigger a callback (see SetNextCb()) as the library does not implement
      * support for playlists. */
