@@ -1328,6 +1328,11 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
             channel_mask = GetChannelMaskFromChannelMap(dsd_prop.channels, dsd_prop.channel_map);
             ADK_LOG_INFO(LOGTAG "New channel mask for DSD 0x%x", channel_mask);
             GST_CAT_DEBUG(GST_CAT_DEFAULT, " Its PCM !!! enumerating as DSD !!!");
+            ADK_LOG_INFO(LOGTAG " checking DSD path");
+            if (chosen_dsd_path_ != dsd_path_) {
+                dsd_path_ = chosen_dsd_path_;
+                ADK_LOG_INFO(LOGTAG " %s: DSD path set to %d (%s)", __func__, dsd_path_, (dsd_path_ == 0)? "Native" : "Non-Native");
+            }
             if (dsd_path_ == DSD_PATH_NON_NATIVE) {
                 ADK_LOG_INFO(LOGTAG " filling caps for the non-native DSD path");
                 encoding_format = "audio/x-dsd";
@@ -1587,6 +1592,7 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
 
         if (dsd_path_ == DSD_PATH_NON_NATIVE) {
             uint64_t offset_us;
+            ADK_LOG_INFO(LOGTAG " forming pipeline for non-native DSD");
             g_object_set (G_OBJECT(accumulator_), "do-accumulate", TRUE, "do-timestamp", TRUE, "out-buf-size", blocksize_, NULL);
             if (!gst_bin_add(GST_BIN(pipeline_), accumulator_)) {
                 ADK_LOG_ERROR(LOGTAG "accumulator is not added\n");
@@ -1632,6 +1638,7 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
             gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_PLAYING);
             cur_stream_type_ = GST_STREAM_TYPE_DSD;
         } else if (dsd_path_ == DSD_PATH_NATIVE) {
+            ADK_LOG_INFO(LOGTAG " forming pipeline for native DSD");
             g_object_set (G_OBJECT(accumulator_), "do-accumulate", TRUE, "do-timestamp", TRUE, "out-buf-size", blocksize_, NULL);
             if (!gst_bin_add(GST_BIN(pipeline_), accumulator_)) {
                 ADK_LOG_ERROR(LOGTAG "accumulator is not added\n");
