@@ -3070,6 +3070,7 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     GstElement *decoder;
     GstElement *element;
     const gchar *name;
+    const gchar *ele_name;
     const gchar *pp_name;
     const gchar *decoder_name;
     GstStateChangeReturn state;
@@ -3173,7 +3174,7 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     if (strcmp(name, "audio/x-ac3") == 0) {
         ADK_LOG_INFO(LOGTAG "DD content is detected");
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "DD content is detected");
-        priv->cur_codec_type_ = GST_CODEC_TYPE_DD;
+        priv->new_codec_type_ = GST_CODEC_TYPE_DDP;
         decoder = priv->livesrc_decoders_.ddpdec;
         priv->current_codec_ = "x-ac3";
         ADK_LOG_INFO(LOGTAG "iec61937parser got new caps - %s\n", priv->current_codec_.c_str());
@@ -3181,7 +3182,7 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     } else if (strcmp(name, "audio/x-eac3") == 0) {
         ADK_LOG_INFO(LOGTAG "DDP content is detected");
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "DDP content is detected");
-        priv->cur_codec_type_ = GST_CODEC_TYPE_DDP;
+        priv->new_codec_type_ = GST_CODEC_TYPE_DDP;
         decoder = priv->livesrc_decoders_.ddpdec;
         priv->current_codec_ = "x-eac3";
         ADK_LOG_INFO(LOGTAG "iec61937parser got new caps - %s\n", priv->current_codec_.c_str());
@@ -3189,7 +3190,7 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     } else if (strcmp(name, "audio/x-mat") == 0) {
         ADK_LOG_INFO(LOGTAG "MAT content is detected");
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "MAT content is detected");
-        priv->cur_codec_type_ = GST_CODEC_TYPE_MAT;
+        priv->new_codec_type_ = GST_CODEC_TYPE_MAT;
         decoder = priv->livesrc_decoders_.matdec;
         priv->current_codec_ = "x-mat";
         ADK_LOG_INFO(LOGTAG "iec61937parser got new caps - %s\n", priv->current_codec_.c_str());
@@ -3197,7 +3198,7 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     } else if (strcmp(name, "audio/x-dts") == 0) {
         ADK_LOG_INFO(LOGTAG "DTS content is detected");
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "DTS content is detected");
-        priv->cur_codec_type_ = GST_CODEC_TYPE_DTSX;
+        priv->new_codec_type_ = GST_CODEC_TYPE_DTSX;
         decoder = priv->livesrc_decoders_.dtsxdec;
         priv->current_codec_ = "x-dts";
         ADK_LOG_INFO(LOGTAG "iec61937parser got new caps - %s\n", priv->current_codec_.c_str());
@@ -3206,13 +3207,13 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         int version = 0;
         gst_structure_get_int(s, "mpegversion", &version);
         if (version == 1) {
-            priv->cur_codec_type_ = GST_CODEC_TYPE_MP3;
+            priv->new_codec_type_ = GST_CODEC_TYPE_MP3;
             ADK_LOG_INFO(LOGTAG "MP3 content is detected");
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "MP3 content is detected");
         } else {
             ADK_LOG_INFO(LOGTAG "AAC content is detected");
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "AAC content is detected");
-            priv->cur_codec_type_ = GST_CODEC_TYPE_AAC;
+            priv->new_codec_type_ = GST_CODEC_TYPE_AAC;
             priv->current_codec_ = "Others";
         }
         decoder = priv->livesrc_decoders_.decbin;
@@ -3220,15 +3221,51 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     } else if (strcmp(name, "audio/x-wma") == 0) {
         ADK_LOG_INFO(LOGTAG "WMA content is detected");
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "WMA content is detected");
-        priv->cur_codec_type_ = GST_CODEC_TYPE_WMA;
+        priv->new_codec_type_ = GST_CODEC_TYPE_WMA;
         decoder = priv->livesrc_decoders_.decbin;
 
     } else if (strcmp(name, "audio/x-raw") == 0) {
-        priv->cur_codec_type_ = GST_CODEC_TYPE_ALS;
+        priv->new_codec_type_ = GST_CODEC_TYPE_ALS;
         ADK_LOG_INFO(LOGTAG "ALS content is detected");
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "ALS content is detected");
         decoder = priv->livesrc_decoders_.decbin;
     }
+
+    if((priv->cur_codec_type_  != priv->new_codec_type_) && (priv->cur_codec_type_ != GST_CODEC_TYPE_UNKNOWN)){
+        ADK_LOG_DEBUG(LOGTAG " The codec has been changed now\n");
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, " The codec has been changed now\n");
+        while(!priv->bin_ele_stacks_.pipeline_stack.empty()){
+            auto ele = priv->bin_ele_stacks_.pipeline_stack.top();
+            g_object_get(G_OBJECT(ele), "name", &ele_name, NULL);
+            if(strcmp(ele_name, "iec61937parser") == 0){
+                break;
+            }
+            ADK_LOG_INFO(LOGTAG " size of PP plugin vector before removal is %d\n", priv->plugin_vector_.size());
+                auto it = priv->plugin_vector_.begin();
+                while (it != priv->plugin_vector_.end()) {
+                    it = priv->plugin_vector_.erase(it);
+                }
+            ADK_LOG_INFO(LOGTAG " size of PP plugin vector after removal is %d\n", priv->plugin_vector_.size());
+            state = gst_element_set_state(ele, GST_STATE_NULL);
+            if(state == GST_STATE_CHANGE_FAILURE){
+                ADK_LOG_ERROR(LOGTAG " %s setting to playing state failed \n",ele_name);
+                GST_CAT_ERROR(GST_CAT_DEFAULT, " %s setting to playing state failed \n",ele_name);
+                return GST_PAD_PROBE_DROP;
+            }
+            priv->bin_ele_stacks_.pipeline_stack.pop();
+            gst_object_ref(G_OBJECT(ele));
+            if (!gst_bin_remove(GST_BIN(priv->pipeline_), ele)) {
+                GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't remove %s from pipeline\n", ele_name);
+                ADK_LOG_ERROR(LOGTAG " couldn't remove %s from pipeline\n", ele_name);
+                return GST_PAD_PROBE_DROP;
+            } else {
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, " removed %s from pipeline\n", ele_name);
+                ADK_LOG_INFO(LOGTAG " removed %s from pipeline\n", ele_name);
+            }
+        }
+    }
+    priv->cur_codec_type_ = priv->new_codec_type_;
+
     if (!decoder) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT,
             "Cannot decode the received content. Decoder not available");
@@ -3447,7 +3484,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                         }
                     }
                 }
-                gst_element_set_state(GST_ELEMENT(priv->pulsedirectsink_), GST_STATE_PLAYING);
+                state = gst_element_set_state(GST_ELEMENT(priv->pulsedirectsink_), GST_STATE_PLAYING);
                 if(state == GST_STATE_CHANGE_FAILURE){
                     ADK_LOG_ERROR(LOGTAG " sink Setting to playing state failed \n");
                     return GST_PAD_PROBE_DROP;
@@ -4085,6 +4122,7 @@ int MediaPlayerPrivate::RemoveElementsFromBin(GstElement *element,
         g_object_get(G_OBJECT(element), "name", &bin_name, NULL);
         ADK_LOG_INFO(LOGTAG " Ref count of %s before removal is %d", name,
             GST_OBJECT_REFCOUNT_VALUE(G_OBJECT(ele)));
+        bin_stack.pop();
         gst_object_ref(G_OBJECT(ele));
         if (!gst_bin_remove(GST_BIN(pipeline_), ele)) {
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "couldn't remove %s from %s\n",
@@ -4097,7 +4135,6 @@ int MediaPlayerPrivate::RemoveElementsFromBin(GstElement *element,
                 GST_OBJECT_REFCOUNT_VALUE(G_OBJECT(ele)));
             GST_CAT_DEBUG(GST_CAT_DEFAULT, " removed %s from %s\n", name, bin_name);
             ADK_LOG_INFO(LOGTAG " removed %s from %s\n", name, bin_name);
-            bin_stack.pop();
         }
     }
     return 0;
