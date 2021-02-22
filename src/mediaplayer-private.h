@@ -122,7 +122,8 @@ typedef enum {
     GST_CODEC_TYPE_MP3,
     GST_CODEC_TYPE_AAC,
     GST_CODEC_TYPE_WMA,
-    GST_CODEC_TYPE_ALS
+    GST_CODEC_TYPE_ALS,
+    GST_CODEC_TYPE_UNKNOWN
 } gst_codec_type_t;
 
 typedef enum {
@@ -1268,7 +1269,8 @@ class MediaPlayerPrivate {
     };
 
     bool disable_ddp_force_timeslice_decoding_ = false;
-    gst_codec_type_t cur_codec_type_;
+    gst_codec_type_t cur_codec_type_ = GST_CODEC_TYPE_UNKNOWN;
+    gst_codec_type_t new_codec_type_ = GST_CODEC_TYPE_UNKNOWN;
     std::string current_codec_;
     gchar *sink_name_ = "splitter_music";
     setup_info_t player_info_;
