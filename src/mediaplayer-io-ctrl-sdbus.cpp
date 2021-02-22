@@ -2589,8 +2589,15 @@ uint64_t MediaPlayerPrivate::ComputeTTPOffset(uint64_t mpldelay, bool get_params
         std::lock_guard<std::mutex> bus_lock(dbus_mutex_);
         if (d_bus) {
             /* TODO: audio-manager gets blocked and times out here at time of its own MPL init.
-            need to take care of that
+            So a temporary workaround to not query latencies for it. This needs to be revisited
+            after bt-manager implementation is complete
             */
+#define AUDIO_MANAGER_BT_INSTANCE  "am_a2dp_sink"
+            ADK_LOG_INFO(LOGTAG "%s %s",__func__, app_name_.c_str());
+            if(app_name_ ==  AUDIO_MANAGER_BT_INSTANCE) {
+                ADK_LOG_INFO(LOGTAG "Not querying PADelay and UerLatency for %s", app_name_.c_str());
+                break;
+            }
             r = sd_bus_get_property(d_bus, adk::mediaplayerlib::kAMServiceName,
                 adk::mediaplayerlib::kAMDeviceControllerObjPath, adk::mediaplayerlib::kAMDeviceControllerIface,
                 "PADelay", &error, &m, "t");
