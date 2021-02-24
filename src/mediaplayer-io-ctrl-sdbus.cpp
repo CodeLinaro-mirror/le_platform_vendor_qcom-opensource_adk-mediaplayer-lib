@@ -2772,11 +2772,7 @@ void MediaPlayerPrivate::MelodLink() {
     GstCaps *i_caps_format, *i_caps_matrix, *i_caps_around, *i_caps_bm;
     int input_height_channels = 0;
     // empty the bin
-    //channel_mask_ = 0x0000000000003c0f; //reg
-    //channel_mask_ = 0x00000000f0000c3f; //ext
     EmptyMelodBin();
-    //ADK_LOG_DEBUG(" The channel mask now is %0x\n",  __func__, channel_mask_);
-    //ADK_LOG_DEBUG(" The channel count now is %d\n", __func__, channel_count_);
     g_print("The channel count and channel mask initially in melodlink are %d and %0x respectively\n", channel_count_, channel_mask_);
     std::vector<GstElement *> elements_order;
     GstAudioChannelPosition *position = (GstAudioChannelPosition *)malloc((sizeof(GstAudioChannelPosition) * (channel_count_)));
@@ -2786,15 +2782,11 @@ void MediaPlayerPrivate::MelodLink() {
         return;
     } else {
         g_print("got position from channel mask\n");
-        // for (int i = 0; i < channel_count_; i++) {
-        //     g_print("The position is %d\n", position[i]);
-        // }
     }
 
     for (int i = 0; i < channel_count_; i++) {
         g_print("At %d The input height channels %d\n", i, input_height_channels);
         switch (position[i]) {
-            //g_print("The position of %dth channel is %d", i, position[i]);
             case GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_LEFT:
             case GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_RIGHT:
             case GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_CENTER:
@@ -2838,6 +2830,7 @@ void MediaPlayerPrivate::MelodLink() {
     }
 
     if (melod_drc_) {
+        g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, disable_drc_);
         if (is_live_src_ && disable_drc_) {
             // In Regular Dolby Graph dont use DRC
             // DAP is handling the device volume
@@ -2848,79 +2841,80 @@ void MediaPlayerPrivate::MelodLink() {
             elements_order.push_back(melod_drc_);
         }
     }
+    if(!is_live_src_){
+        if (melod_matrix_ && melod_audioconvert_matrix_ && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ < (hw_channel_count_ - hw_height_channels_))) {
+            g_print("melod matrix is present and channel count is 2, height channels are 0\n");
+            i_caps_matrix = gst_caps_new_simple("audio/x-raw",
+                "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
+                //"channel-mask", G_TYPE_INT,0x1,
+                "format", G_TYPE_STRING, "S32LE",
+                "layout", G_TYPE_STRING, "interleaved",
+                NULL);
+            ADK_LOG_INFO(LOGTAG " %s:%d channels %d", __func__, __LINE__, (hw_channel_count_ - hw_height_channels_));
+            GValue v = G_VALUE_INIT;
+            g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
+            g_object_set_property(G_OBJECT(melod_audioconvert_matrix_), "mix-matrix", &v);
+            g_value_unset(&v);
 
-    // if (melod_matrix_ && melod_audioconvert_matrix_ && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ < (hw_channel_count_ - hw_height_channels_))) {
-    //     g_print("melod matrix is present and channel count is 2, height channels are 0\n");
-    //     i_caps_matrix = gst_caps_new_simple("audio/x-raw",
-    //         "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
-    //         //"channel-mask", G_TYPE_INT,0x1,
-    //         "format", G_TYPE_STRING, "S32LE",
-    //         "layout", G_TYPE_STRING, "interleaved",
-    //         NULL);
-    //     ADK_LOG_INFO(LOGTAG " %s:%d channels %d", __func__, __LINE__, (hw_channel_count_ - hw_height_channels_));
-    //     GValue v = G_VALUE_INIT;
-    //     g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
-    //     g_object_set_property(G_OBJECT(melod_audioconvert_matrix_), "mix-matrix", &v);
-    //     g_value_unset(&v);
+            gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_matrix_);
+            elements_order.push_back(melod_audioconvert_matrix_);
+            gst_bin_add(GST_BIN(melod_postproc_bin_), melod_matrix_);
+            elements_order.push_back(melod_matrix_);
+        } else if (melod_around_ && melod_audioconvert_around_ && (channel_count_ <= 8) && (input_height_channels == 0) && (channel_count_ > (hw_channel_count_ - hw_height_channels_))) {
+            g_print("melod around is present and channel count is <=8, input height channels are 0\n");
+            g_print("Melod around will be added\n");
+            g_print("The inpout height channel is %d, hw channel count is %d and the hw height channels are %d", input_height_channels, hw_channel_count_, hw_height_channels_);
+            i_caps_around = gst_caps_new_simple("audio/x-raw",
+                "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
+                //"channel-mask", G_TYPE_INT,0x1,
+                "format", G_TYPE_STRING, "S32LE",
+                "layout", G_TYPE_STRING, "interleaved",
+                NULL);
+            ADK_LOG_INFO(LOGTAG " channels %d", (hw_channel_count_ - hw_height_channels_));
+            GValue v = G_VALUE_INIT;
+            g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
+            g_object_set_property(G_OBJECT(melod_audioconvert_around_), "mix-matrix", &v);
+            g_value_unset(&v);
 
-    //     gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_matrix_);
-    //     elements_order.push_back(melod_audioconvert_matrix_);
-    //     gst_bin_add(GST_BIN(melod_postproc_bin_), melod_matrix_);
-    //     elements_order.push_back(melod_matrix_);
-    // } else if (melod_around_ && melod_audioconvert_around_ && (channel_count_ <= 8) && (input_height_channels == 0) && (channel_count_ > (hw_channel_count_ - hw_height_channels_))) {
-    //     g_print("melod around is present and channel count is <=8, input height channels are 0\n");
-    //     g_print("Melod around will be added\n");
-    //     g_print("The inpout height channel is %d, hw channel count is %d and the hw height channels are %d", input_height_channels, hw_channel_count_, hw_height_channels_);
-    //     i_caps_around = gst_caps_new_simple("audio/x-raw",
-    //         "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
-    //         //"channel-mask", G_TYPE_INT,0x1,
-    //         "format", G_TYPE_STRING, "S32LE",
-    //         "layout", G_TYPE_STRING, "interleaved",
-    //         NULL);
-    //     ADK_LOG_INFO(LOGTAG " channels %d", (hw_channel_count_ - hw_height_channels_));
-    //     GValue v = G_VALUE_INIT;
-    //     g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
-    //     g_object_set_property(G_OBJECT(melod_audioconvert_around_), "mix-matrix", &v);
-    //     g_value_unset(&v);
+            gst_bin_add(GST_BIN(melod_postproc_bin_), melod_around_);
+            elements_order.push_back(melod_around_);
+            gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_);
+            elements_order.push_back(melod_audioconvert_around_);
+        } else if (melod_matrix_ && melod_audioconvert_matrix_ && melod_around_ && melod_audioconvert_around_ && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ == (hw_channel_count_ - hw_height_channels_))) {
+            g_print("Melod around and melod matrix both will be added\n");
+            i_caps_matrix = gst_caps_new_simple("audio/x-raw",
+                "channels", G_TYPE_INT, 6,
+                //"channel-mask", G_TYPE_INT,0x1,
+                "format", G_TYPE_STRING, "S32LE",
+                "layout", G_TYPE_STRING, "interleaved",
+                NULL);
+            GValue v = G_VALUE_INIT;
+            g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
+            g_object_set_property(G_OBJECT(melod_audioconvert_matrix_), "mix-matrix", &v);
+            g_value_unset(&v);
 
-    //     gst_bin_add(GST_BIN(melod_postproc_bin_), melod_around_);
-    //     elements_order.push_back(melod_around_);
-    //     gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_);
-    //     elements_order.push_back(melod_audioconvert_around_);
-    // } else if (melod_matrix_ && melod_audioconvert_matrix_ && melod_around_ && melod_audioconvert_around_ && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ == (hw_channel_count_ - hw_height_channels_))) {
-    //     g_print("Melod around and melod matrix both will be added\n");
-    //     i_caps_matrix = gst_caps_new_simple("audio/x-raw",
-    //         "channels", G_TYPE_INT, 6,
-    //         //"channel-mask", G_TYPE_INT,0x1,
-    //         "format", G_TYPE_STRING, "S32LE",
-    //         "layout", G_TYPE_STRING, "interleaved",
-    //         NULL);
-    //     GValue v = G_VALUE_INIT;
-    //     g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
-    //     g_object_set_property(G_OBJECT(melod_audioconvert_matrix_), "mix-matrix", &v);
-    //     g_value_unset(&v);
+            gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_matrix_);
+            elements_order.push_back(melod_audioconvert_matrix_);
+            gst_bin_add(GST_BIN(melod_postproc_bin_), melod_matrix_);
+            elements_order.push_back(melod_matrix_);
 
-    //     gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_matrix_);
-    //     elements_order.push_back(melod_audioconvert_matrix_);
-    //     gst_bin_add(GST_BIN(melod_postproc_bin_), melod_matrix_);
-    //     elements_order.push_back(melod_matrix_);
+            i_caps_around = gst_caps_new_simple("audio/x-raw",
+                "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
+                //"channel-mask", G_TYPE_INT,0x1,
+                "format", G_TYPE_STRING, "S32LE",
+                "layout", G_TYPE_STRING, "interleaved",
+                NULL);
+            v = G_VALUE_INIT;
+            g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
+            g_object_set_property(G_OBJECT(melod_audioconvert_around_), "mix-matrix", &v);
+            g_value_unset(&v);
 
-    //     i_caps_around = gst_caps_new_simple("audio/x-raw",
-    //         "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
-    //         //"channel-mask", G_TYPE_INT,0x1,
-    //         "format", G_TYPE_STRING, "S32LE",
-    //         "layout", G_TYPE_STRING, "interleaved",
-    //         NULL);
-    //     v = G_VALUE_INIT;
-    //     g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
-    //     g_object_set_property(G_OBJECT(melod_audioconvert_around_), "mix-matrix", &v);
-    //     g_value_unset(&v);
-
-    //     gst_bin_add(GST_BIN(melod_postproc_bin_), melod_around_);
-    //     elements_order.push_back(melod_around_);
-    //     gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_);
-    //     elements_order.push_back(melod_audioconvert_around_);
-    // }
+            gst_bin_add(GST_BIN(melod_postproc_bin_), melod_around_);
+            elements_order.push_back(melod_around_);
+            gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_);
+            elements_order.push_back(melod_audioconvert_around_);
+        }
+    }
     GstAudioChannelPosition gst_channel_positions[hw_channel_count_];
 
     std::string channel_str, key;
@@ -2931,21 +2925,13 @@ void MediaPlayerPrivate::MelodLink() {
         channel_vector.push_back(channel_str);
     }
 
-    // g_print(" Channal vector from db is:\n");
-    // for (auto i = channel_vector.begin(); i != channel_vector.end(); ++i)
-    //     std::cout << *i << "\t";
-    // g_print("\n");
-
-    //guint64 channel_mask = 0x00000000f0000c3f;  //ext
-    //guint64 channel_mask = 0x0000000000003c0f; //reg
     guint64 channel_mask = GetChannelMaskFromChannelMap(hw_channel_count_, channel_vector);
     ADK_LOG_DEBUG(" The hw channel count at end is %d\n", hw_channel_count_);
     ADK_LOG_DEBUG(" The channel mask from calculation is %0x\n", channel_mask);
-    //GST_CAT_DEBUG(GST_CAT_DEFAULT, "channel mask before returning= %0x", channel_mask);
+    GST_CAT_DEBUG(GST_CAT_DEFAULT, "channel mask before returning= %0x", channel_mask);
 
     if (melod_bassmanagement_ && melod_audioconvert_bm_ && is_melod_bm_present_) {
         g_print("Melod BassManagement will be added\n");
-        //g_print(" HW channel count and channel mask are %d and %0x \n", hw_channel_count_, channel_mask);
         i_caps_bm = gst_caps_new_simple("audio/x-raw",
             "channels", G_TYPE_INT, hw_channel_count_,
             "channel-mask", GST_TYPE_BITMASK, channel_mask,
@@ -2994,6 +2980,7 @@ void MediaPlayerPrivate::MelodLink() {
             }
 
             melod_current = elements_order[i];
+            g_print("%d: CURRENT melod element is %s\n", __LINE__, gst_element_get_name(melod_current));
             gst_caps_unref(i_caps_format);
         } else if (elements_order[i] == melod_matrix_) {
             if (!gst_element_link_pads_filtered(melod_current, "src", melod_matrix_, "sink", i_caps_matrix)) {
@@ -3024,16 +3011,20 @@ void MediaPlayerPrivate::MelodLink() {
                 g_print("%s linked", gst_element_get_name(elements_order[i]));
             }
             melod_current = melod_bassmanagement_;
+            g_print("%d: CURRENT melod element is %s\n", __LINE__, gst_element_get_name(melod_current));
             gst_caps_unref(i_caps_bm);
         } else {
+            g_print("%d: CURRENT melod element is %s\n", __LINE__, gst_element_get_name(melod_current));
+            g_print("%d: MATRIX: element_order[%d]: %s\n", __LINE__, i, gst_element_get_name(elements_order[i]));
             if (!gst_element_link_pads(melod_current, "src", elements_order[i], "sink")) {
                 GST_CAT_ERROR(GST_CAT_DEFAULT, "%s failed in linking", gst_element_get_name(elements_order[i]));
                 ADK_LOG_ERROR(LOGTAG "%s failed in linking", gst_element_get_name(elements_order[i]));
                 return;
             } else{
-                g_print("%s linked\n", gst_element_get_name(elements_order[i]));
+                g_print("%s linked with %s\n", gst_element_get_name(elements_order[i]), gst_element_get_name(melod_current));
             }
             melod_current = elements_order[i];
+            g_print("%d: CURRENT melod element is %s\n", __LINE__, gst_element_get_name(melod_current));
         }
     }
     /* set melod_postproc_bin ghost sink pads to actual element pad */
@@ -3044,7 +3035,7 @@ void MediaPlayerPrivate::MelodLink() {
 
     // initialize melod plugins
     MelodInit();
-    //gst_element_sync_state_with_parent(melod_postproc_bin_);
+    gst_element_sync_state_with_parent(melod_postproc_bin_);
 }
 
 void MediaPlayerPrivate::CreateMelodPostprocBin() {
