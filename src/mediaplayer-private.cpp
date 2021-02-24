@@ -178,6 +178,11 @@ void MediaPlayerPrivate::StateChanged(MediaPlayer::State state) {
 
 #if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     EmitPropertyChangeSignal("PlaybackStatus");
+    if (state == MediaPlayer::State::Playing) {
+        // This may make this player the active player, so we need to tell AM
+        // about our own offset
+        EmitPropertyChangeSignal("TTPOffset");
+    }
 #endif
 }
 
@@ -186,6 +191,11 @@ void MediaPlayerPrivate::PlaybackStatusChanged(MediaPlayer::State state) {
 
 #if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     EmitPropertyChangeSignal("PlaybackStatus");
+    if (state == MediaPlayer::State::Playing) {
+        // This may make this player the active player, so we need to tell AM
+        // about our own offset
+        EmitPropertyChangeSignal("TTPOffset");
+    }
 #endif
 }
 
