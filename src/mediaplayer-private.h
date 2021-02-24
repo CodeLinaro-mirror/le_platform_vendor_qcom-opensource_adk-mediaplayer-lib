@@ -1595,6 +1595,7 @@ class MediaPlayerPrivate {
     int AddDecoderToDecoderBin(GstElement *stream_parser, GstElement *element);
     bool AddMelodBinToPipeline();
     int LinkMelodBin(GstElement *element);
+    void UpdateVolumeLeveler();
 
     void SetupDelayProbe(GstElement *element);
     static GstPadProbeReturn DelayPadProbeCallback(
