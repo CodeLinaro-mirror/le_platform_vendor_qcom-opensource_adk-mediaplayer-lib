@@ -351,7 +351,7 @@ gboolean MediaPlayerPrivate::BusCallback(
                 priv->device_status = GST_DEVICE_INACTIVE;
 #endif
                 ADK_LOG_ERROR(LOGTAG "MPL error clean up\n");
-                //priv->DeviceRemoved();
+                priv->DeviceRemoved();
             }
             if (priv->onError)
                 priv->onError(
@@ -2443,6 +2443,7 @@ int MediaPlayerPrivate::CreateVirtualxPPBin(GstElement *element) {
     }
 
     disable_drc_ = false;
+    g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, disable_drc_);
     g_object_get(G_OBJECT(element), "name", &name, NULL);
 
     if (!SetDefaultPPElements()) {
@@ -2651,6 +2652,7 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
 
     /* Regular dolby graph */
     if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP) {
+        disable_drc_ = true;
         ADK_LOG_DEBUG(LOGTAG " DOLBY GRAPH is regular\n");
         GST_DEBUG_OBJECT(pipeline_, "linking..%s -> oar", name);
         ADK_LOG_INFO(LOGTAG " linking..%s-> oar", name);
@@ -2685,6 +2687,7 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
         temp = melod_postproc_bin_;
     } else if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR) {
         /* Extended dolby graph */
+        disable_drc_ = false;
         ADK_LOG_DEBUG(LOGTAG " DOLBY GRAPH is extended\n");
         GST_DEBUG_OBJECT(pipeline_, "linking..%s -> %s", name, name1);
         ADK_LOG_INFO(LOGTAG " linking..%s-> %s", name, name1);
@@ -2993,13 +2996,15 @@ void MediaPlayerPrivate::SetCallbacks() {
         g_signal_connect(livesrc_decoders_.decbin, "pad-added",
             G_CALLBACK(EncodedStreamDecodebinPadAddedCb), this);
     }
-    /* Attach probe to monitor caps change of Melod post proc sBin*/
-    if (melod_postproc_bin_) {
-        pad = gst_element_get_static_pad(melod_postproc_bin_, "sink");
-        gst_pad_add_probe(pad,
-            (GstPadProbeType)(GST_PAD_PROBE_TYPE_BLOCK | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM),
-            MelodBinPadProbeCallback, this, NULL);
-        gst_object_unref(pad);
+    /* Attach probe to monitor caps change of Melod post proc Bin*/
+    if(is_live_src_){
+        if (melod_postproc_bin_) {
+            pad = gst_element_get_static_pad(melod_postproc_bin_, "sink");
+            gst_pad_add_probe(pad,
+                (GstPadProbeType)(GST_PAD_PROBE_TYPE_BLOCK | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM),
+                MelodBinPadProbeCallback, this, NULL);
+            gst_object_unref(pad);
+        }
     }
 }
 
@@ -3128,13 +3133,13 @@ GstPadProbeReturn MediaPlayerPrivate::MelodBinPadProbeCallback(
             ADK_LOG_DEBUG(" The channel mask  after updation is %0x\n", priv->channel_mask_);
 
             ADK_LOG_DEBUG(" The channel count after updation is %d\n", priv->channel_count_);
-        
-            priv->MelodLink();
+            if(priv->cur_stream_type_ != GST_STREAM_TYPE_PCM)
+                priv->MelodLink();
             //g_print("Unblocking melobin pad probe\n");
             gst_element_sync_state_with_parent(priv->melod_postproc_bin_);
             return GST_PAD_PROBE_PASS;
-        case GST_EVENT_CUSTOM_DOWNSTREAM:
-            return GST_PAD_PROBE_DROP;
+        default:
+            return GST_PAD_PROBE_PASS;
     }
 }
 
@@ -3498,6 +3503,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
 
             ADK_LOG_DEBUG("%s: The channel count after updation is %d\n", __func__, priv->channel_count_);
             ADK_LOG_DEBUG("%s: The channel mask after updation is %0x\n", __func__, priv->channel_mask_);
+            g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, priv->disable_drc_);
 
             GST_CAT_DEBUG(
                 GST_CAT_DEFAULT, "pcmdetector got new caps - %s\n", name);
@@ -3551,9 +3557,10 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 ADK_LOG_INFO(LOGTAG "unblocking pcmdetector blocked pad");
                 state = gst_element_set_state(
                     GST_ELEMENT(priv->pipeline_), GST_STATE_PLAYING);
-                goto exit;
+                return GST_PAD_PROBE_PASS;
 
             } else if (!g_strcmp0(name, "audio/x-raw")) {
+                g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, priv->disable_drc_);
                 GST_CAT_DEBUG(GST_CAT_DEFAULT, "PCM type detected, No need of any decoders");
                 ADK_LOG_INFO(LOGTAG "PCM type detected, No need of any decoders");
                 priv->cur_stream_type_ = GST_STREAM_TYPE_PCM;
@@ -3564,16 +3571,8 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                     return GST_PAD_PROBE_DROP;
                 }
                 ADK_LOG_INFO(LOGTAG "unblocking pcmdetector blocked pad");
-                if(priv->plugin_vector_.size() == 0) {
-                    // if(gst_element_sync_state_with_parent(priv->melod_postproc_bin_))
-                    //     g_print("MelodBin state synced with parent\n");
-                    if (priv->melod_postproc_bin_)
-                        state = gst_element_set_state(GST_ELEMENT(priv->melod_postproc_bin_), GST_STATE_PLAYING);
-                    if (state == GST_STATE_CHANGE_FAILURE) {
-                        ADK_LOG_ERROR(LOGTAG " Setting to playing state failed \n");
-                        return GST_PAD_PROBE_DROP;
-                    }
-                } else {
+                g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, priv->disable_drc_);
+                if(priv->plugin_vector_.size() > 0){
                     for (auto it = priv->plugin_vector_.begin(); it != priv->plugin_vector_.end(); ++it) {
                         g_object_get(*it, "name", &plugin_name, NULL);
                         state = gst_element_set_state(*it, GST_STATE_PLAYING);
@@ -3583,12 +3582,16 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                         }
                     }
                 }
+
+                if(!priv->disable_drc_ || priv->is_melod_bm_present_) {
+                    gst_element_sync_state_with_parent(priv->melod_postproc_bin_);
+                }
                 state = gst_element_set_state(GST_ELEMENT(priv->pulsedirectsink_), GST_STATE_PLAYING);
                 if(state == GST_STATE_CHANGE_FAILURE){
                     ADK_LOG_ERROR(LOGTAG " sink Setting to playing state failed \n");
                     return GST_PAD_PROBE_DROP;
                 }
-                goto exit;
+                return GST_PAD_PROBE_PASS;
             }
 
         case GST_EVENT_CUSTOM_DOWNSTREAM:
@@ -3627,10 +3630,8 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 }
             }
         default:
-            break;
+            return GST_PAD_PROBE_PASS;
     }
-exit:
-    return GST_PAD_PROBE_PASS;
 }
 
 void MediaPlayerPrivate::SetupDelayProbe(GstElement *element) {
@@ -3776,8 +3777,6 @@ int MediaPlayerPrivate::LinkMelodBin(GstElement *element) {
 
     GstElement *sink = NULL;
     gchar *name;
-    disable_drc_ = false;
-    is_melod_bm_present_ = false;
 
     g_object_get(G_OBJECT(element), "name", &name, NULL);
 
@@ -3832,7 +3831,8 @@ int MediaPlayerPrivate::LinkMelodBin(GstElement *element) {
         return -1;
     } else {
         ADK_LOG_INFO(LOGTAG "linked melod to sink\n");
-        //MelodLink();
+        if(cur_stream_type_ == GST_STREAM_TYPE_PCM)
+                MelodLink();
     }
     return 0;
 }
@@ -3845,6 +3845,7 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
     GstStateChangeReturn state;
     GstElement *pp_element = NULL;
     g_object_get(G_OBJECT(element), "name", &name, NULL);
+    g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, disable_drc_);
 
     if (!SetDefaultPPElements()) {
         ADK_LOG_ERROR(LOGTAG " %s: SetDefaultPPElements failed", __func__);
@@ -3857,6 +3858,8 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
 
     pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "dap");
     if(pp_element){
+        disable_drc_ = true;
+        g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, disable_drc_);
         dap_props.static_params.speakers = spkr_mask_;
         dap_props.static_params.is_speakers_updated = false;
         dlb_dap_update_static (&dap_props, dap_, dolby_graph_);
@@ -3895,40 +3898,6 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
         }
         temp = plugin_vector_.back();
     }
-
-        // if (is_ttp_enabled_) {
-        //     ADK_LOG_INFO(LOGTAG "Sink used is pulsedirectsink");
-        //     sink = pulsedirectsink_;
-        // } else {
-        //     ADK_LOG_INFO(LOGTAG "Sink used is pulsesink");
-        //     sink = pulsesink_;
-        // }
-
-        // GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, sink);
-        // ADK_LOG_INFO(LOGTAG " adding sink\n");
-        // if (!gst_bin_add(GST_BIN(pipeline_), sink)) {
-        //     GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add sink to pipeline\n");
-        //     ADK_LOG_ERROR(LOGTAG "couldn't add sink to pipeline\n");
-        //     return GST_PAD_PROBE_DROP;
-        // } else {
-        //     ADK_LOG_INFO(LOGTAG " added sink to pipeline\n");
-        //     bin_ele_stacks_.pipeline_stack.push(sink);
-        //     ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
-        //         bin_ele_stacks_.pipeline_stack.size());
-        // }
-
-        // g_object_get(G_OBJECT(plugin_vector_.back()), "name", &pp_name, NULL);
-        // ADK_LOG_INFO(LOGTAG " linking..%s->sink\n", pp_name);
-        // GST_DEBUG_OBJECT(pipeline_, "linking..%s->sink", pp_name);
-
-        // if (!gst_element_link_many(plugin_vector_.back(), sink, NULL)) {
-        //     g_printerr("Could not link %s to sink\n", pp_name);
-        //     ADK_LOG_ERROR(LOGTAG " Could not link %s to sink\n", pp_name);
-        //     return GST_PAD_PROBE_DROP;
-        // } else {
-        //     ADK_LOG_INFO(LOGTAG "linked %s to sink\n", pp_name);
-        // }
-
 exit:
     if (LinkMelodBin(temp) < 0) {
         ADK_LOG_ERROR(LOGTAG "Couldn't  add and link melodBin\n");
@@ -6888,14 +6857,13 @@ uint64_t set_oar_speaker_bitfield ( gst_dolby_graph_type_t  graph_type , uint64_
 
 void MediaPlayerPrivate::InitDolbyRelated(){
     g_print("CHECK Enter %s", __func__);
+    g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, disable_drc_);
 
     if (!is_doldy_direct_decoding_enabled_) {
         if (-1 == validate_extended_graph_spkr_mask(spkr_mask_)){
             dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP;
-            disable_drc_ = true;
         } else {
             dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR;
-            disable_drc_ = false;
         }
     }
     dap_props.static_params.speakers = spkr_mask_;
