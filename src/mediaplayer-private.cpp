@@ -2544,6 +2544,27 @@ bool MediaPlayerPrivate::AddMelodBinToPipeline() {
     }
     return true;
 }
+void MediaPlayerPrivate::UpdateVolumeLeveler(){
+    ADK_LOG_INFO(LOGTAG " %s: Updating the volume leveler for doly regular graph\n",  __func__);
+    volume_leveler_t vol_leveler = {0};
+
+    vol_leveler.volume_leveler_enable = true;
+    vol_leveler.is_valid_vol_lev_en = 1;
+    vol_leveler.volume_leveler_amount = 7;
+    vol_leveler.is_valid_vol_lev_amt = 1;
+
+    g_object_set(G_OBJECT(dap_), "volume-leveler", &vol_leveler, NULL);
+
+    //checking the value set
+    volume_leveler_t *vol = NULL;
+    g_object_get(G_OBJECT(dap_), "volume-leveler", &vol, NULL);
+    if (!vol)
+        ADK_LOG_INFO(LOGTAG " %s could not extract value", __func__);
+    else{
+        ADK_LOG_INFO(LOGTAG " %s value of volume leveler amount after updating is : %d\n", __func__, vol->volume_leveler_amount);
+        ADK_LOG_INFO(LOGTAG " %s value of volume leveler enable after updating is : %d\n", __func__, vol->volume_leveler_enable);
+    }
+}
 
 int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
     gchar *name;
@@ -2653,6 +2674,7 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
     /* Regular dolby graph */
     if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP) {
         disable_drc_ = true;
+        UpdateVolumeLeveler();
         ADK_LOG_DEBUG(LOGTAG " DOLBY GRAPH is regular\n");
         GST_DEBUG_OBJECT(pipeline_, "linking..%s -> oar", name);
         ADK_LOG_INFO(LOGTAG " linking..%s-> oar", name);
