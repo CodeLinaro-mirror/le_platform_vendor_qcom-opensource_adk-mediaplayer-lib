@@ -4171,23 +4171,20 @@ void MediaPlayerPrivate::DeviceRemoved() {
     ADK_LOG_INFO(LOGTAG "DeviceRemoved gst_element_get_state %d,  %d  %d\n", stateChangeRet, curState, pending);
     if (GST_STATE_CHANGE_FAILURE == stateChangeRet) {
        ADK_LOG_INFO(LOGTAG "DeviceRemoved GST_STATE_CHANGE_FAILURE \n");
-       goto cleanup;
     }
 
     // Only stop if currently not stopped.
     if (curState == GST_STATE_NULL) {
-       ADK_LOG_INFO(LOGTAG "DeviceRemoved State pending NULL \n");
-       goto cleanup;
+       ADK_LOG_INFO(LOGTAG "DeviceRemoved State curState NULL \n");
 
     }
 
     if (pending == GST_STATE_NULL) {
        ADK_LOG_INFO(LOGTAG "DeviceRemoved State pending NULL \n");
-       goto cleanup;
     }
 
 
-
+    ADK_LOG_INFO(LOGTAG " %s - setting pipeline state to NULL", __func__);
     stateChangeRet = gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_NULL);
     device_status_ = GST_DEVICE_INACTIVE;
     current_stream_format_ = STREAM_FORMAT_UNKNOWN;
