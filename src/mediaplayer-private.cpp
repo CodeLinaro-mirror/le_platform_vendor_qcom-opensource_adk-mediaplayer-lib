@@ -6906,7 +6906,7 @@ void MediaPlayerPrivate::InitDolbyRelated(){
      GST_CAT_DEBUG(GST_CAT_DEFAULT," oar speaker bitfield set to %lld",speaker_bitfield);
      g_object_set(G_OBJECT(oar_), "speaker-bitfield", speaker_bitfield, NULL);
      /* Set property only for extended graph.
-        These properties are required to beset when
+        these properties are required to beset when
         the playback is channel based content */
      if ( dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR ) {
         g_object_set(G_OBJECT(oar_), "oamd-encode-enable", true,"upmixenable",true,NULL);
@@ -6950,9 +6950,10 @@ void MediaPlayerPrivate::UpdateVolumeRelatedPropsOnDapModeUpdate(int32_t mode) {
             } else {
                 ADK_LOG_DEBUG("%s, " LOGTAG " %s, playsink_ is null", app_name_.c_str(), __func__);
             }
-
-            int16_t melod_drc_vol = std::get<1>(val);
-            ModifyDrcReferenceLevel(melod_drc_vol);
+            if(is_live_src_){
+                int16_t melod_drc_vol = std::get<1>(val);
+                ModifyDrcReferenceLevel(melod_drc_vol);
+            }
         } else {
             ADK_LOG_DEBUG("%s, " LOGTAG " %s, No entry for mode - %d in the VolumePropMap Table\n",
                 app_name_.c_str(), __func__, mode);

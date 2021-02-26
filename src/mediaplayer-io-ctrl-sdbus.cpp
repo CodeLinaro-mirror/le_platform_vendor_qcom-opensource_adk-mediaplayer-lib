@@ -2028,8 +2028,10 @@ int MediaPlayerPrivate::HandlePropertyUpdateOnGstElement(std::string elem_name, 
         if (r <= 0) {
             break;
         }
-        char *key;
-        r = sd_bus_message_read_basic(m, 's', &key);
+        char *temp;
+        std::string key;
+        r = sd_bus_message_read_basic(m, 's', &temp);
+        key = std::string(temp);
 
         const char *contents = NULL;
         char type;
@@ -2048,57 +2050,61 @@ int MediaPlayerPrivate::HandlePropertyUpdateOnGstElement(std::string elem_name, 
             case SD_BUS_TYPE_INT16:
                 int16_t val_int16;
                 r = sd_bus_message_read_basic(m, 'n', &val_int16);
-                UpdateGstElemPropertyInt(elem_name, std::string(key), val_int16);
+                UpdateGstElemPropertyInt(elem_name, key, val_int16);
                 break;
             case SD_BUS_TYPE_INT32:
                 int32_t val_int32;
                 r = sd_bus_message_read_basic(m, 'i', &val_int32);
                 ADK_LOG_INFO("%s, " LOGTAG " %s, value is : %d", app_name_.c_str(), __func__,
                     val_int32);
-                UpdateGstElemPropertyInt(elem_name, std::string(key), val_int32);
+                UpdateGstElemPropertyInt(elem_name, key, val_int32);
                 break;
             case SD_BUS_TYPE_UINT16:
                 uint16_t val_uint16;
                 r = sd_bus_message_read_basic(m, 'q', &val_uint16);
-                UpdateGstElemPropertyInt(elem_name, std::string(key), val_uint16);
+                UpdateGstElemPropertyInt(elem_name, key, val_uint16);
                 break;
             case SD_BUS_TYPE_UINT32:
                 uint32_t val_uint32;
                 r = sd_bus_message_read_basic(m, 'u', &val_uint32);
-                UpdateGstElemPropertyInt(elem_name, std::string(key), val_uint32);
+                UpdateGstElemPropertyInt(elem_name, key, val_uint32);
                 break;
             case SD_BUS_TYPE_INT64:
                 int64_t val_int64;
                 r = sd_bus_message_read_basic(m, 'x', &val_int64);
-                UpdateGstElemPropertyInt(elem_name, std::string(key), val_int64);
+                UpdateGstElemPropertyInt(elem_name, key, val_int64);
                 break;
             case SD_BUS_TYPE_UINT64:
                 uint64_t val_uint64;
                 r = sd_bus_message_read_basic(m, 't', &val_uint64);
-                UpdateGstElemPropertyInt(elem_name, std::string(key), val_uint64);
+                UpdateGstElemPropertyInt(elem_name, key, val_uint64);
                 break;
             case SD_BUS_TYPE_STRING:
                 char *val_str;
                 r = sd_bus_message_read_basic(m, 's', &val_str);
                 //if (elem_name.compare(adk::mediaplayerlib::kMelodBin) == 0)
-                UpdateGstElemPropertyChar(elem_name, std::string(key), val_str);
+                UpdateGstElemPropertyChar(elem_name, key, val_str);
                 //else
                 //UpdateGstElemPropertyStr(elem_name, std::string(key), val_str);
                 break;
             case SD_BUS_TYPE_DOUBLE:
                 double val_double;
                 r = sd_bus_message_read_basic(m, 'd', &val_double);
-                UpdateGstElemPropertyInt(elem_name, std::string(key), val_double);
+                UpdateGstElemPropertyInt(elem_name, key, val_double);
                 break;
             case SD_BUS_TYPE_BOOLEAN:
                 int32_t val_bool;
                 r = sd_bus_message_read_basic(m, 'b', &val_bool);
-                UpdateGstElemPropertyInt(elem_name, std::string(key), val_bool);
+                UpdateGstElemPropertyInt(elem_name, key, val_bool);
                 break;
             case SD_BUS_TYPE_BYTE:
                 uint8_t val_uint8;
                 r = sd_bus_message_read_basic(m, 'y', &val_uint8);
-                UpdateGstElemPropertyInt(elem_name, std::string(key), val_uint8);
+                if((!is_live_src_) && (elem_name.compare("dap") == 0)  && (key.compare("Mode") == 0)){
+                   ADK_LOG_INFO(LOGTAG " AVS volume will be updated\n");
+                   UpdateVolumeRelatedPropsOnDapModeUpdate((int32_t)val_uint8);
+                }
+                UpdateGstElemPropertyInt(elem_name, key, val_uint8);
                 break;
             default:
                 // skip all messages of range type
