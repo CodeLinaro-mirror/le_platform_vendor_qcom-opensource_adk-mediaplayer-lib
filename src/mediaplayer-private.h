@@ -1272,6 +1272,14 @@ class MediaPlayerPrivate {
         {adk::mediaplayerlib::kNeuralx, NULL},
     };
 
+    std::map<std::string, bool> is_bm_enable{
+        {"x-ac3", false},
+        {"x-eac3", false},
+        {"x-mat", false},
+        {"x-dts", false},
+        {"Others", false},
+    };
+
     bool disable_ddp_force_timeslice_decoding_ = false;
     gst_codec_type_t cur_codec_type_ = GST_CODEC_TYPE_UNKNOWN;
     gst_codec_type_t new_codec_type_ = GST_CODEC_TYPE_UNKNOWN;
