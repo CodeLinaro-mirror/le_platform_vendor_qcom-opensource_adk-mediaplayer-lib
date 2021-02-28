@@ -2515,7 +2515,6 @@ int MediaPlayerPrivate::CreateVirtualxPPBin(GstElement *element) {
         return GST_PAD_PROBE_DROP;
     } else {
         ADK_LOG_INFO(LOGTAG "linked melodBin to sink\n");
-        //MelodLink();
     }
 
     return 0;
@@ -2760,7 +2759,6 @@ ret:
         ADK_LOG_INFO(LOGTAG "linked %s to sink\n", name2);
         if(strcmp(name2, "melod_postproc_bin") == 0){
             ADK_LOG_DEBUG(LOGTAG " linking melodbin internals\n");
-            //MelodLink();
         }
     }
 
@@ -3152,12 +3150,12 @@ GstPadProbeReturn MediaPlayerPrivate::MelodBinPadProbeCallback(
             gst_structure_get (s, "channel-mask", GST_TYPE_BITMASK, &mask, NULL);
             ADK_LOG_INFO(LOGTAG " channel mask from caps is  %0x\n", mask);
             priv->channel_mask_ = mask;
-            ADK_LOG_DEBUG(" The channel mask  after updation is %0x\n", priv->channel_mask_);
+            ADK_LOG_DEBUG(LOGTAG " The channel mask  after updation is %0x\n", priv->channel_mask_);
 
-            ADK_LOG_DEBUG(" The channel count after updation is %d\n", priv->channel_count_);
+            ADK_LOG_DEBUG(LOGTAG " The channel count after updation is %d\n", priv->channel_count_);
             if(priv->cur_stream_type_ != GST_STREAM_TYPE_PCM)
                 priv->MelodLink();
-            //g_print("Unblocking melobin pad probe\n");
+            ADK_LOG_DEBUG(LOGTAG " Unblocking melobin pad probe\n");
             gst_element_sync_state_with_parent(priv->melod_postproc_bin_);
             return GST_PAD_PROBE_PASS;
         default:
@@ -3371,6 +3369,12 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     }
     priv->cur_codec_type_ = priv->new_codec_type_;
 
+    if(priv->is_bm_enable[priv->current_codec_]){
+        g_print("%s: For %s codec bm is enabled\n", __func__, priv->current_codec_.c_str());
+        priv->is_melod_bm_present_ =  true;
+    } else {
+        priv->is_melod_bm_present_ =  false;
+    }
     if (!decoder) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT,
             "Cannot decode the received content. Decoder not available");
@@ -3521,10 +3525,11 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 priv->format_ = g_value_get_string(val);
             }
             gst_structure_get (s, "channel-mask", GST_TYPE_BITMASK, &mask, NULL);
-                priv->channel_mask_ = mask;
+            g_print("Channel mask from caps is %0x\n",mask);
+            priv->channel_mask_ = mask;
 
-            ADK_LOG_DEBUG("%s: The channel count after updation is %d\n", __func__, priv->channel_count_);
             ADK_LOG_DEBUG("%s: The channel mask after updation is %0x\n", __func__, priv->channel_mask_);
+            ADK_LOG_DEBUG("%s: The channel count after updation is %d\n", __func__, priv->channel_count_);
             g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, priv->disable_drc_);
 
             GST_CAT_DEBUG(
@@ -3588,6 +3593,12 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 priv->cur_stream_type_ = GST_STREAM_TYPE_PCM;
                 priv->current_stream_format_ = STREAM_FORMAT_PCM;
                 priv->current_codec_ = "Others";
+                if(priv->is_bm_enable[priv->current_codec_]){
+                    g_print("For %s codec bm is enabled\n", priv->current_codec_.c_str());
+                    priv->is_melod_bm_present_ =  true;
+                } else {
+                    priv->is_melod_bm_present_ =  false;
+                }
                 if (priv->LinkSink(priv->livesrc_parsers_.pcm_stream_detect) < 0) {
                     ADK_LOG_ERROR(LOGTAG "Could not link sink to the pipeline");
                     return GST_PAD_PROBE_DROP;
@@ -4034,8 +4045,15 @@ bool MediaPlayerPrivate::MakePPPlugins() {
         for (auto k = j->PPPluginVector.begin(); k != j->PPPluginVector.end(); k++) {
             GstElement *temp;
             if ((k->plugin_name.compare(adk::mediaplayerlib::kMelodBassManagement)) == 0) {
-                g_print(" bass-management is present in topology \n");
-                is_melod_bm_present_ = true;
+                g_print(" bass-management is present in topology for %s\n", j->codec_name.c_str());
+                is_bm_enable[j->codec_name] = true;
+                // for(auto it = is_bm_enable.begin(); it != is_bm_enable.end(); ++it){
+                //     g_print("FOR\n");
+                //     if(it->first.compare(j->codec_name) == 0){
+                //         g_print("BM is enabled for %s coded\n", j->codec_name.c_str());
+                //         it->second = true;
+                //     }
+                // }
             }
             for (auto itr = PluginNameToElement.begin(); itr != PluginNameToElement.end(); ++itr) {
                 if (itr->first.compare(k->plugin_name) == 0) {

@@ -2788,6 +2788,9 @@ void MediaPlayerPrivate::MelodLink() {
         return;
     } else {
         g_print("got position from channel mask\n");
+        for (int i = 0; i < channel_count_; i++) {
+            g_print("The position is %d\n", position[i]);
+        }
     }
 
     for (int i = 0; i < channel_count_; i++) {
@@ -2847,80 +2850,82 @@ void MediaPlayerPrivate::MelodLink() {
             elements_order.push_back(melod_drc_);
         }
     }
-    if(!is_live_src_){
-        if (melod_matrix_ && melod_audioconvert_matrix_ && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ < (hw_channel_count_ - hw_height_channels_))) {
-            g_print("melod matrix is present and channel count is 2, height channels are 0\n");
-            i_caps_matrix = gst_caps_new_simple("audio/x-raw",
-                "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
-                //"channel-mask", G_TYPE_INT,0x1,
-                "format", G_TYPE_STRING, "S32LE",
-                "layout", G_TYPE_STRING, "interleaved",
-                NULL);
-            ADK_LOG_INFO(LOGTAG " %s:%d channels %d", __func__, __LINE__, (hw_channel_count_ - hw_height_channels_));
-            GValue v = G_VALUE_INIT;
-            g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
-            g_object_set_property(G_OBJECT(melod_audioconvert_matrix_), "mix-matrix", &v);
-            g_value_unset(&v);
+    
+    ADK_LOG_DEBUG(LOGTAG " CHANNEL_COUNT:%d, INPUT_HEIGHT_CHANNELs:%d, HW_CHANNEL_COUNT:%d, HW_HEIGHT_CHANNELS:%d \n", 
+        channel_count_, input_height_channels, hw_channel_count_, hw_height_channels_);
+    if (melod_matrix_ && melod_audioconvert_matrix_ && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ < (hw_channel_count_ - hw_height_channels_))) {
+        g_print("melod matrix is present and channel count is 2, height channels are 0\n");
+        i_caps_matrix = gst_caps_new_simple("audio/x-raw",
+            "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
+            //"channel-mask", G_TYPE_INT,0x1,
+            "format", G_TYPE_STRING, "S32LE",
+            "layout", G_TYPE_STRING, "interleaved",
+            NULL);
+        ADK_LOG_INFO(LOGTAG " %s:%d channels %d", __func__, __LINE__, (hw_channel_count_ - hw_height_channels_));
+        GValue v = G_VALUE_INIT;
+        g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
+        g_object_set_property(G_OBJECT(melod_audioconvert_matrix_), "mix-matrix", &v);
+        g_value_unset(&v);
 
-            gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_matrix_);
-            elements_order.push_back(melod_audioconvert_matrix_);
-            gst_bin_add(GST_BIN(melod_postproc_bin_), melod_matrix_);
-            elements_order.push_back(melod_matrix_);
-        } else if (melod_around_ && melod_audioconvert_around_ && (channel_count_ <= 8) && (input_height_channels == 0) && (channel_count_ > (hw_channel_count_ - hw_height_channels_))) {
-            g_print("melod around is present and channel count is <=8, input height channels are 0\n");
-            g_print("Melod around will be added\n");
-            g_print("The inpout height channel is %d, hw channel count is %d and the hw height channels are %d", input_height_channels, hw_channel_count_, hw_height_channels_);
-            i_caps_around = gst_caps_new_simple("audio/x-raw",
-                "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
-                //"channel-mask", G_TYPE_INT,0x1,
-                "format", G_TYPE_STRING, "S32LE",
-                "layout", G_TYPE_STRING, "interleaved",
-                NULL);
-            ADK_LOG_INFO(LOGTAG " channels %d", (hw_channel_count_ - hw_height_channels_));
-            GValue v = G_VALUE_INIT;
-            g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
-            g_object_set_property(G_OBJECT(melod_audioconvert_around_), "mix-matrix", &v);
-            g_value_unset(&v);
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_matrix_);
+        elements_order.push_back(melod_audioconvert_matrix_);
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_matrix_);
+        elements_order.push_back(melod_matrix_);
+    } else if (melod_around_ && melod_audioconvert_around_ && (channel_count_ <= 8) && (input_height_channels == 0) && (channel_count_ > (hw_channel_count_ - hw_height_channels_))) {
+        g_print("melod around is present and channel count is <=8, input height channels are 0\n");
+        g_print("Melod around will be added\n");
+        g_print("The inpout height channel is %d, hw channel count is %d and the hw height channels are %d", input_height_channels, hw_channel_count_, hw_height_channels_);
+        i_caps_around = gst_caps_new_simple("audio/x-raw",
+            "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
+            //"channel-mask", G_TYPE_INT,0x1,
+            "format", G_TYPE_STRING, "S32LE",
+            "layout", G_TYPE_STRING, "interleaved",
+            NULL);
+        ADK_LOG_INFO(LOGTAG " channels %d", (hw_channel_count_ - hw_height_channels_));
+        GValue v = G_VALUE_INIT;
+        g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
+        g_object_set_property(G_OBJECT(melod_audioconvert_around_), "mix-matrix", &v);
+        g_value_unset(&v);
 
-            gst_bin_add(GST_BIN(melod_postproc_bin_), melod_around_);
-            elements_order.push_back(melod_around_);
-            gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_);
-            elements_order.push_back(melod_audioconvert_around_);
-        } else if (melod_matrix_ && melod_audioconvert_matrix_ && melod_around_ && melod_audioconvert_around_ && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ == (hw_channel_count_ - hw_height_channels_))) {
-            g_print("Melod around and melod matrix both will be added\n");
-            i_caps_matrix = gst_caps_new_simple("audio/x-raw",
-                "channels", G_TYPE_INT, 6,
-                //"channel-mask", G_TYPE_INT,0x1,
-                "format", G_TYPE_STRING, "S32LE",
-                "layout", G_TYPE_STRING, "interleaved",
-                NULL);
-            GValue v = G_VALUE_INIT;
-            g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
-            g_object_set_property(G_OBJECT(melod_audioconvert_matrix_), "mix-matrix", &v);
-            g_value_unset(&v);
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_around_);
+        elements_order.push_back(melod_around_);
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_);
+        elements_order.push_back(melod_audioconvert_around_);
+    } else if (melod_matrix_ && melod_audioconvert_matrix_ && melod_around_ && melod_audioconvert_around_ && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ == (hw_channel_count_ - hw_height_channels_))) {
+        g_print("Melod around and melod matrix both will be added\n");
+        i_caps_matrix = gst_caps_new_simple("audio/x-raw",
+            "channels", G_TYPE_INT, 6,
+            //"channel-mask", G_TYPE_INT,0x1,
+            "format", G_TYPE_STRING, "S32LE",
+            "layout", G_TYPE_STRING, "interleaved",
+            NULL);
+        GValue v = G_VALUE_INIT;
+        g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
+        g_object_set_property(G_OBJECT(melod_audioconvert_matrix_), "mix-matrix", &v);
+        g_value_unset(&v);
 
-            gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_matrix_);
-            elements_order.push_back(melod_audioconvert_matrix_);
-            gst_bin_add(GST_BIN(melod_postproc_bin_), melod_matrix_);
-            elements_order.push_back(melod_matrix_);
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_matrix_);
+        elements_order.push_back(melod_audioconvert_matrix_);
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_matrix_);
+        elements_order.push_back(melod_matrix_);
 
-            i_caps_around = gst_caps_new_simple("audio/x-raw",
-                "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
-                //"channel-mask", G_TYPE_INT,0x1,
-                "format", G_TYPE_STRING, "S32LE",
-                "layout", G_TYPE_STRING, "interleaved",
-                NULL);
-            v = G_VALUE_INIT;
-            g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
-            g_object_set_property(G_OBJECT(melod_audioconvert_around_), "mix-matrix", &v);
-            g_value_unset(&v);
+        i_caps_around = gst_caps_new_simple("audio/x-raw",
+            "channels", G_TYPE_INT, (hw_channel_count_ - hw_height_channels_),
+            //"channel-mask", G_TYPE_INT,0x1,
+            "format", G_TYPE_STRING, "S32LE",
+            "layout", G_TYPE_STRING, "interleaved",
+            NULL);
+        v = G_VALUE_INIT;
+        g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
+        g_object_set_property(G_OBJECT(melod_audioconvert_around_), "mix-matrix", &v);
+        g_value_unset(&v);
 
-            gst_bin_add(GST_BIN(melod_postproc_bin_), melod_around_);
-            elements_order.push_back(melod_around_);
-            gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_);
-            elements_order.push_back(melod_audioconvert_around_);
-        }
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_around_);
+        elements_order.push_back(melod_around_);
+        gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_);
+        elements_order.push_back(melod_audioconvert_around_);
     }
+    //}
     GstAudioChannelPosition gst_channel_positions[hw_channel_count_];
 
     std::string channel_str, key;
@@ -2930,6 +2935,11 @@ void MediaPlayerPrivate::MelodLink() {
         audiomanager_config_->Read(&channel_str, key);
         channel_vector.push_back(channel_str);
     }
+
+    g_print(" Channal vector from db is:\n");
+    for (auto i = channel_vector.begin(); i != channel_vector.end(); ++i)
+        std::cout << *i << "\t";
+    g_print("\n");
 
     guint64 channel_mask = GetChannelMaskFromChannelMap(hw_channel_count_, channel_vector);
     ADK_LOG_DEBUG(" The hw channel count at end is %d\n", hw_channel_count_);
