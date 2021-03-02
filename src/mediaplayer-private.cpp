@@ -5272,6 +5272,7 @@ uint64_t MediaPlayerPrivate::WalkPipeline(GstElement *elt, std::string indent) {
         ADK_LOG_DEBUG(LOGTAG "  %s - %s: delay = %" PRIu64 " (+%" PRIu64 ")", indent.c_str(), element_name.c_str(), latency, element_delay);
     }
 
+    gst_iterator_free(iter);
     return latency;
 }
 
