@@ -2840,7 +2840,7 @@ void MediaPlayerPrivate::MelodLink() {
 
     if (melod_drc_) {
         g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, disable_drc_);
-        if (is_live_src_ && disable_drc_) {
+        if (disable_drc_) {
             // In Regular Dolby Graph dont use DRC
             // DAP is handling the device volume
             ADK_LOG_DEBUG(LOGTAG " melod drc not being added in pipeline");
@@ -2850,7 +2850,7 @@ void MediaPlayerPrivate::MelodLink() {
             elements_order.push_back(melod_drc_);
         }
     }
-    
+
     ADK_LOG_DEBUG(LOGTAG " CHANNEL_COUNT:%d, INPUT_HEIGHT_CHANNELs:%d, HW_CHANNEL_COUNT:%d, HW_HEIGHT_CHANNELS:%d \n", 
         channel_count_, input_height_channels, hw_channel_count_, hw_height_channels_);
     if (melod_matrix_ && melod_audioconvert_matrix_ && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ < (hw_channel_count_ - hw_height_channels_))) {

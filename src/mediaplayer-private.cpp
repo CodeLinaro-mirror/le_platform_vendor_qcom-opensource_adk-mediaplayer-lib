@@ -1086,7 +1086,8 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                         melod_postproc_bin_ = NULL;
                     } else {
                         ADK_LOG_INFO(LOGTAG " linked melod_postproc_bin to playsink\n");
-                        is_melod_bm_present_ = true;
+                        is_melod_bm_present_ = false;
+                        disable_drc_ = true;
                     }
                 }
 #endif
