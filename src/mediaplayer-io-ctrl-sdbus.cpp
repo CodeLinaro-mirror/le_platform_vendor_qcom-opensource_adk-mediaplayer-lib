@@ -2840,7 +2840,7 @@ void MediaPlayerPrivate::MelodLink() {
 
     if (melod_drc_) {
         g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, disable_drc_);
-        if (is_live_src_ && disable_drc_) {
+        if (disable_drc_) {
             // In Regular Dolby Graph dont use DRC
             // DAP is handling the device volume
             ADK_LOG_DEBUG(LOGTAG " melod drc not being added in pipeline");
