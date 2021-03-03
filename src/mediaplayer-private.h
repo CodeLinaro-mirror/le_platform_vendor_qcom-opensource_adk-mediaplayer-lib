@@ -1180,6 +1180,12 @@ class MediaPlayerPrivate {
         const uint64_t kDecDelayDefault = 90000;
         const uint64_t kPluginDelayDefault = 90000;
     };
+    struct gcharFree {
+        void operator()(const gchar* b) {
+            g_free((gchar *)b);
+        }
+    };
+
 
     // map {DbusPropName: Property_type(Basic or Structure), ElementPropertyName, ElementPropertyType, FunctionPointer(in case of struct prop)}
     typedef std::unordered_map<std::string, std::tuple<GstElemPropType, std::string, Types, std::function<void(void *)>>> PPTable;

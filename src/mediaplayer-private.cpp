@@ -1431,8 +1431,10 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
     GST_CAT_DEBUG(GST_CAT_DEFAULT,
         "Capture interval is %" PRIu64 "\n",
         capture_interval_);
-    GST_CAT_DEBUG(GST_CAT_DEFAULT, "caps :%s", gst_caps_to_string(caps));
-    ADK_LOG_INFO(LOGTAG "caps :%s", gst_caps_to_string(caps));
+    gchar *caps_str = gst_caps_to_string(caps);
+    GST_CAT_DEBUG(GST_CAT_DEFAULT, "caps :%s", caps_str);
+    ADK_LOG_INFO(LOGTAG "caps :%s", caps_str);
+    g_free(caps_str);
 
     return caps;
 }
@@ -1471,7 +1473,9 @@ int MediaPlayerPrivate::CreateSourceBin(setup_info_t info) {
     }
 
     ADK_LOG_INFO(LOGTAG "Current device name:%s", cur_device_name_);
-    ADK_LOG_INFO(LOGTAG "Caps:%s", gst_caps_to_string(caps));
+    gchar *caps_str = gst_caps_to_string(caps);
+    ADK_LOG_INFO(LOGTAG "Caps:%s", caps_str);
+    g_free(caps_str);
 
     if (is_ttp_enabled_) {
         ADK_LOG_INFO(LOGTAG "Blocksize while setting is: %d", blocksize_);
@@ -2032,6 +2036,8 @@ bool MediaPlayerPrivate::IsSeekable() {
 
     if (gst_element_query(GST_ELEMENT(pipeline_), query)) {
         gst_query_parse_seeking(query, NULL, &seekable, &start, &end);
+    }
+    if(query) {
         gst_query_unref(query);
     }
     return seekable;
@@ -2411,14 +2417,16 @@ GstElement *MediaPlayerPrivate::CreateDolbyPostprocBin() {
 }
 
 int MediaPlayerPrivate::link_topology_plugins() {
-    gchar *name1;
-    gchar *name2;
+    const gchar *name1;
+    const gchar *name2;
     for (auto ele1 = plugin_vector_.begin(); ele1 != plugin_vector_.end(); ++ele1) {
         g_object_get(G_OBJECT(*ele1), "name", &name1, NULL);
+        std::unique_ptr<const gchar, gcharFree> name1_ptr {name1};
         if (plugin_vector_.end() == (ele1 + 1)) {
             break;
         }
         g_object_get(G_OBJECT(*(ele1 + 1)), "name", &name2, NULL);
+        std::unique_ptr<const gchar, gcharFree> name2_ptr {name2};
         if (!gst_element_link(*ele1, *(ele1 + 1))) {
             ADK_LOG_ERROR(LOGTAG "%s and %s were not linked\n", name1, name2);
             return -1;
@@ -2430,7 +2438,7 @@ int MediaPlayerPrivate::link_topology_plugins() {
 }
 
 int MediaPlayerPrivate::CreateVirtualxPPBin(GstElement *element) {
-    gchar *name;
+    const gchar *name;
     const gchar *name1;
     const gchar *name2;
     GstElement *sink;
@@ -2446,6 +2454,7 @@ int MediaPlayerPrivate::CreateVirtualxPPBin(GstElement *element) {
     disable_drc_ = false;
     g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, disable_drc_);
     g_object_get(G_OBJECT(element), "name", &name, NULL);
+    std::unique_ptr<const gchar, gcharFree> name_ptr {name};
 
     if (!SetDefaultPPElements()) {
         ADK_LOG_INFO(LOGTAG "%s:SetDefaultPPElements failed", __func__);
@@ -2459,6 +2468,7 @@ int MediaPlayerPrivate::CreateVirtualxPPBin(GstElement *element) {
     if(!is_melod_bm_present_){
         g_print("BM is not present\n");
         g_object_get(G_OBJECT(plugin_vector_[0]), "name", &name1, NULL);
+        std::unique_ptr<const gchar, gcharFree> name1_ptr {name1};
         GST_DEBUG_OBJECT(pipeline_, "linking..%s -> %s", name, name1);
         ADK_LOG_INFO(LOGTAG " linking..%s-> %s", name, name1);
         if (!gst_element_link(element, plugin_vector_[0])) {
@@ -2474,6 +2484,7 @@ int MediaPlayerPrivate::CreateVirtualxPPBin(GstElement *element) {
         }
 
         g_object_get(G_OBJECT(plugin_vector_.back()), "name", &name2, NULL);
+        std::unique_ptr<const gchar, gcharFree> name2_ptr {name2};
         ADK_LOG_INFO(LOGTAG " linking..%s->melodbin\n", name2);
         GST_DEBUG_OBJECT(pipeline_, "linking..%s->melodbin", name2);
         if (!gst_element_link(plugin_vector_.back(), melod_postproc_bin_)) {
@@ -2567,12 +2578,15 @@ void MediaPlayerPrivate::UpdateVolumeLeveler(){
 }
 
 int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
-    gchar *name;
+    const gchar *name;
     GstElement *pp_element;
     const gchar *name1;
     const gchar *name2;
     GstElement *sink;
     GstElement *temp;
+    std::unique_ptr<const gchar, gcharFree> name_ptr;
+    std::unique_ptr<const gchar, gcharFree> name1_ptr;
+    std::unique_ptr<const gchar, gcharFree> name2_ptr;
 
     ADK_LOG_INFO(LOGTAG " Current value of is_doldy_direct_decoding_enabled is %d\n",
         is_doldy_direct_decoding_enabled_);
@@ -2588,6 +2602,7 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
     }
 
     g_object_get(G_OBJECT(element), "name", &name, NULL);
+    name_ptr.reset(name);
 
     if (dolby_graph_ != GST_GRAPH_TYPE_DOLBY_DEC_ONLY){
         /* Configure decoders */
@@ -2670,6 +2685,7 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
     }
 
     g_object_get(G_OBJECT(plugin_vector_[0]), "name", &name1, NULL);
+    name1_ptr.reset(name1);
 
     /* Regular dolby graph */
     if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP) {
@@ -2697,6 +2713,7 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
             return -1;
         }
         g_object_get(G_OBJECT(plugin_vector_.back()), "name", &name1, NULL);
+        name1_ptr.reset(name1);
         ADK_LOG_INFO(LOGTAG " linking..%s->melod\n", name1);
         GST_DEBUG_OBJECT(pipeline_, "linking..%s->melodbin", name1);
         if (!gst_element_link(plugin_vector_.back(), melod_postproc_bin_)) {
@@ -2724,6 +2741,7 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
             return -1;
         }
         g_object_get(G_OBJECT(plugin_vector_.back()), "name", &name1, NULL);
+        name1_ptr.reset(name1);
 
         ADK_LOG_INFO(LOGTAG " linking..%s->oar\n", name1);
         GST_DEBUG_OBJECT(pipeline_, "linking..%s->oar", name1);
@@ -2749,6 +2767,7 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
 
 ret:
     g_object_get(G_OBJECT(temp), "name", &name2, NULL);
+    name2_ptr.reset(name2);
     ADK_LOG_INFO(LOGTAG " linking..%s->sink\n", name2);
     GST_DEBUG_OBJECT(pipeline_, "linking..%s->sink", name2);
 
@@ -3073,6 +3092,7 @@ void MediaPlayerPrivate::EncodedStreamDecodebinPadAddedCb(
 #endif /* DUALMONO_ENABLED */
 
     g_object_get(G_OBJECT(element), "name", &name, NULL);
+    std::unique_ptr<const gchar, gcharFree> name_ptr {name};
     ADK_LOG_INFO(LOGTAG " %s: DAP PP is to be applied\n", __func__);
     if (priv->CreateDolbyPPBin(element) < 0) {
         ADK_LOG_ERROR(LOGTAG " %s: Couldn't create dolby pp elements\n", __func__);
@@ -3341,6 +3361,7 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         while(!priv->bin_ele_stacks_.pipeline_stack.empty()){
             auto ele = priv->bin_ele_stacks_.pipeline_stack.top();
             g_object_get(G_OBJECT(ele), "name", &ele_name, NULL);
+            std::unique_ptr<const gchar, gcharFree> ele_ptr {ele_name};
             if(strcmp(ele_name, "iec61937parser") == 0){
                 break;
             }
@@ -3385,6 +3406,7 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     }
 
     g_object_get(G_OBJECT(decoder), "name", &decoder_name, NULL);
+    std::unique_ptr<const gchar, gcharFree> decoder_ptr {decoder_name};
     ADK_LOG_INFO(LOGTAG "decoder used is %s\n", decoder_name);
 
     GST_DEBUG_OBJECT(priv->pipeline_, "adding %" GST_PTR_FORMAT, decoder);
@@ -3442,6 +3464,7 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
 
         decoder = priv->livesrc_decoders_.thdec;
         g_object_get(G_OBJECT(priv->livesrc_decoders_.thdec), "name", &decoder_name, NULL);
+        decoder_ptr.reset(decoder_name);
         ADK_LOG_INFO(LOGTAG "now decoder is %s\n", decoder_name);
     }
 
@@ -4196,6 +4219,8 @@ int MediaPlayerPrivate::RemoveElementsFromBin(GstElement *element,
         auto ele = bin_stack.top();
         g_object_get(G_OBJECT(ele), "name", &name, NULL);
         g_object_get(G_OBJECT(element), "name", &bin_name, NULL);
+        std::unique_ptr<const gchar, gcharFree> name_ptr {name};
+        std::unique_ptr<const gchar, gcharFree> bin_name_ptr {bin_name};
         ADK_LOG_INFO(LOGTAG " Ref count of %s before removal is %d", name,
             GST_OBJECT_REFCOUNT_VALUE(G_OBJECT(ele)));
         bin_stack.pop();
@@ -5233,7 +5258,8 @@ uint64_t MediaPlayerPrivate::GetTotalDelay() {
 uint64_t MediaPlayerPrivate::WalkPipeline(GstElement *elt, std::string indent) {
     uint64_t latency = 0;
 
-    std::string name = gst_element_get_name(elt);
+    gchar *name_str = gst_element_get_name(elt);
+    std::string name (name_str);
     std::string element_name = name + "/" + G_OBJECT_TYPE_NAME(elt);
 
     // Compute upstream latency
@@ -5243,6 +5269,7 @@ uint64_t MediaPlayerPrivate::WalkPipeline(GstElement *elt, std::string indent) {
         GstPad *sink_pad = GST_PAD(g_value_get_object(&item));
 
         GstPad *src_pad = gst_pad_get_peer(sink_pad);
+        g_value_reset(&item);
         if (src_pad == nullptr) {
             ADK_LOG_DEBUG(LOGTAG "  %s # %s: sink pad not linked", indent.c_str(), element_name.c_str());
             continue;
@@ -5259,6 +5286,7 @@ uint64_t MediaPlayerPrivate::WalkPipeline(GstElement *elt, std::string indent) {
 
         gst_object_unref(upstream);
     }
+    g_value_unset(&item);
 
     // Add this element latency
     auto delay_iter = delay_map_.find(name);
@@ -5273,6 +5301,7 @@ uint64_t MediaPlayerPrivate::WalkPipeline(GstElement *elt, std::string indent) {
         ADK_LOG_DEBUG(LOGTAG "  %s - %s: delay = %" PRIu64 " (+%" PRIu64 ")", indent.c_str(), element_name.c_str(), latency, element_delay);
     }
 
+    g_free(name_str);
     gst_iterator_free(iter);
     return latency;
 }

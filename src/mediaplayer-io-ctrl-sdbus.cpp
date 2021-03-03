@@ -1377,6 +1377,7 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p) {
 void MediaPlayerPrivate::DRCHelper(std::string key, void *value_p) {
     ADK_LOG_INFO(LOGTAG " In %s function", __func__);
     const gchar *name;
+    std::unique_ptr<const gchar, gcharFree> name_ptr;
 
     if (!melod_drc_ || key.empty() || !value_p) {
         ADK_LOG_ERROR(LOGTAG
@@ -1401,6 +1402,7 @@ void MediaPlayerPrivate::DRCHelper(std::string key, void *value_p) {
         g_object_get(
             G_OBJECT(melod_drc_), "mode", &payload_ptr, NULL);
         g_object_get(G_OBJECT(melod_drc_), "name", &name, NULL);
+        name_ptr.reset(name);
         ADK_LOG_INFO(LOGTAG " The element is %s", name);
         if (payload_ptr != NULL) {
             char *value = static_cast<char *>(value_p);
