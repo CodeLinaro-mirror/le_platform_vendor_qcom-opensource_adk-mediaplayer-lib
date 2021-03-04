@@ -56,6 +56,7 @@ MediaPlayerPrivate::MediaPlayerPrivate() {
     config_ = adk::config::Config::Create(CONFIG_FILENAME);
     InitPPPropMatchTables();
     DapPropInitialize();
+    MelodPropInitialize();
     InitDelayTables();
 }
 
