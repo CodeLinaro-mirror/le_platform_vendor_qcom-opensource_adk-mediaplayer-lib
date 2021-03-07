@@ -2903,8 +2903,6 @@ int MediaPlayerPrivate::InitElements() {
         //g_object_set(G_OBJECT(pulsedirectsrc_), "provide-clock", FALSE, NULL );
         g_object_set(G_OBJECT(livesrc_parsers_.stream_detect),
             "interpolate-timestamp", TRUE, NULL);
-        g_object_set(G_OBJECT(livesrc_parsers_.stream_detect),
-            "disable-flushing-on-discont", TRUE, NULL);
     } else {
         if (latency_ == LATENCY_LOW)
             g_object_set(G_OBJECT(pulsesrc_), "stream-flags", 0x0000220f,
@@ -3248,7 +3246,7 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     GstEvent *event;
     GstCaps *caps;
     GstStructure *s;
-    const GstStructure *structure;
+    const GstStructure *structure = NULL;
     GstElement *decoder;
     GstElement *element;
     const gchar *name;
@@ -3271,6 +3269,11 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
             /* send signal to client on pause frames first time */
             priv->SendMessageSignal(MediaPlayer::MessageSignal::PAUSE_BURST, FALSE, "INVALID");
             priv->pause_frames_ = TRUE;
+        }
+        if (gst_structure_has_name(structure, "discontinuity")) {
+            GST_DEBUG_OBJECT (priv->pipeline_, "Pass stream discontinuity to pulsedirectsink");
+            ADK_LOG_INFO(LOGTAG " Pass stream discontinuity to pulsedirectsink");
+            return GST_PAD_PROBE_PASS;
         }
         if (gst_structure_has_name(structure, "unknown")
             && priv->stream_type_unknown_ == FALSE) {
@@ -3766,16 +3769,39 @@ void MediaPlayerPrivate::SetupDelayProbe(GstElement *element) {
 GstPadProbeReturn MediaPlayerPrivate::DelayPadProbeCallback(
     [[maybe_unused]] GstPad *pad, [[maybe_unused]] GstPadProbeInfo *info, gpointer user_data) {
     auto priv = static_cast<MediaPlayerPrivate *>(user_data);
+    bool need_latency_update = false;
 
     if ((GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM) != 0) {
         if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_DATA(info)) == GST_EVENT_CAPS) {
             // Format change, install a full probe and remove ourselves
             ADK_LOG_DEBUG(LOGTAG " Caps received, delay computation needed");
             priv->delay_fields.pipeline_delay_valid = false;
+        } else if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_DATA(info)) == GST_EVENT_CUSTOM_DOWNSTREAM) {
+            GstEvent *event = gst_pad_probe_info_get_event(info);
+            if (!event) {
+                ADK_LOG_WARNING(LOGTAG " %s: Invalid custom downstream event", __func__);
+                return GST_PAD_PROBE_DROP;
+            } else {
+                const GstStructure *structure = gst_event_get_structure(event);
+                if (!structure) {
+                    ADK_LOG_WARNING(LOGTAG " %s: Invalid structure in custom downstream event", __func__);
+                    return GST_PAD_PROBE_DROP;
+                } else {
+                    if (gst_structure_has_name(structure, "discontinuity")) {
+                        GST_DEBUG_OBJECT (priv->pipeline_, "%s: Handled stream discontinuity", __func__);
+                        ADK_LOG_INFO(LOGTAG " %s: Handled stream discontinuity", __func__);
+                        need_latency_update = true;
+                    }
+                }
+            }
         }
     } else if (!priv->delay_fields.pipeline_delay_valid) {
         // Packet => update the delay/latency then install a partial probe
         // to only monitor for format changes
+        need_latency_update = true;
+    }
+
+    if (need_latency_update) {
         priv->UpdatePipelineDelay();
         priv->delay_fields.pipeline_delay_valid = true;
         uint64_t total_delay = priv->GetTotalDelay();
@@ -4471,25 +4497,9 @@ void MediaPlayerPrivate::DeviceRemoved() {
     ADK_LOG_INFO(LOGTAG "The number of elements in pipeline before removal are %d\n",
         GST_BIN_NUMCHILDREN(GST_BIN(pipeline_)));
 
-    auto stateChangeRet = gst_element_get_state(GST_ELEMENT(pipeline_), &curState, &pending, GST_CLOCK_TIME_NONE);
-    ADK_LOG_INFO(LOGTAG "DeviceRemoved gst_element_get_state %d,  %d  %d\n", stateChangeRet, curState, pending);
-    if (GST_STATE_CHANGE_FAILURE == stateChangeRet) {
-       ADK_LOG_INFO(LOGTAG "DeviceRemoved GST_STATE_CHANGE_FAILURE \n");
-    }
-
-    // Only stop if currently not stopped.
-    if (curState == GST_STATE_NULL) {
-       ADK_LOG_INFO(LOGTAG "DeviceRemoved State curState NULL \n");
-
-    }
-
-    if (pending == GST_STATE_NULL) {
-       ADK_LOG_INFO(LOGTAG "DeviceRemoved State pending NULL \n");
-    }
-
-
     ADK_LOG_INFO(LOGTAG " %s - setting pipeline state to NULL", __func__);
-    stateChangeRet = gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_NULL);
+    auto stateChangeRet = gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_NULL);
+    ADK_LOG_INFO(LOGTAG " %s - pipeline state set to NULL ret(%d)", __func__, stateChangeRet);
     device_status_ = GST_DEVICE_INACTIVE;
     current_stream_format_ = STREAM_FORMAT_UNKNOWN;
     StateChanged(MediaPlayer::State::Stopped);
