@@ -267,12 +267,9 @@ static uint64_t delayFunctionMat([[maybe_unused]] GstElement* element) {
 }
 
 static uint64_t delayFunctionThd([[maybe_unused]] GstElement* element) {
-    guint latency_ms;
-    g_object_get(G_OBJECT(element), "system-latency", &latency_ms, nullptr);
-    // TODO(jbing): use reported latency once we get the correct latency data
-    ADK_LOG_DEBUG("THD reported latency (won't be used): %ums", latency_ms);
-    //return latency_ms * 1000;
-    return 62878;  // given everything else, this gives 118ms, to match LE1.2 KPI
+    guint latency = 0;
+    g_object_get(G_OBJECT(element), "latency", &latency, nullptr);
+    return latency;
 }
 
 static uint64_t delayFunctionDtsx([[maybe_unused]] GstElement* element) {
