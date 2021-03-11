@@ -2558,6 +2558,7 @@ uint64_t MediaPlayerPrivate::ComputeTTPOffset(uint64_t mpldelay, bool get_params
             ADK_LOG_INFO(LOGTAG "%s %s",__func__, app_name_.c_str());
             if(app_name_ ==  AUDIO_MANAGER_BT_INSTANCE) {
                 ADK_LOG_INFO(LOGTAG "Not querying PADelay and UerLatency for %s", app_name_.c_str());
+                delay_fields.pa_delay = 12 * 1000;
                 break;
             }
             r = sd_bus_get_property(d_bus, adk::mediaplayerlib::kAMServiceName,
