@@ -3853,19 +3853,6 @@ int MediaPlayerPrivate::LinkMelodBin(GstElement *element) {
         sink = pulsesink_;
     }
 
-    if(cur_codec_type_ == GST_CODEC_TYPE_DTSX){
-        ADK_LOG_INFO(LOGTAG " The current codec is DTSX\n");
-        ModifyDrcReferenceLevel(-19);
-    } else if(cur_stream_type_ == GST_STREAM_TYPE_PCM){
-        ADK_LOG_INFO(LOGTAG " The current stream is PCM\n");
-        ModifyDrcReferenceLevel(-20);
-    }
-
-    mbdrc_par_mode_t *payload_ptr1 = NULL;
-    g_object_get(
-        G_OBJECT(melod_drc_), "mode", &payload_ptr1, NULL);
-    g_print("The new reference value is %d\n", payload_ptr1->refLevel);
-
     ADK_LOG_INFO(LOGTAG " linking..%s->melod\n", name);
     GST_DEBUG_OBJECT(pipeline_, "linking..%s->melod", name);
     if (!gst_element_link(element, melod_postproc_bin_)) {
@@ -3896,7 +3883,7 @@ int MediaPlayerPrivate::LinkMelodBin(GstElement *element) {
     } else {
         ADK_LOG_INFO(LOGTAG "linked melod to sink\n");
         if(cur_stream_type_ == GST_STREAM_TYPE_PCM)
-                MelodLink();
+            MelodLink();
     }
     return 0;
 }
@@ -3936,7 +3923,6 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
 
     pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "neuralx");
     if(pp_element){
-            g_print("DTSXDEC is freed\n");
             ADK_LOG_INFO(LOGTAG " Ref count of dtsxdec before is %d",
             GST_OBJECT_REFCOUNT_VALUE(G_OBJECT(livesrc_decoders_.dtsxdec)));
             g_object_unref(livesrc_decoders_.dtsxdec);

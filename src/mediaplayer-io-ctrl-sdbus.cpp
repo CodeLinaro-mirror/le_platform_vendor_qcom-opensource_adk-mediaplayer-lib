@@ -3114,6 +3114,21 @@ void MediaPlayerPrivate::MelodLink() {
 
     // initialize melod plugins
     MelodInit();
+    //modify drc reference level of DTS and PCM for device volume
+    if(!disable_drc_){
+        if(cur_codec_type_ == GST_CODEC_TYPE_DTSX || cur_codec_type_ == GST_CODEC_TYPE_DTS_CD){
+            ADK_LOG_INFO(LOGTAG " The current codec is DTS\n");
+            ModifyDrcReferenceLevel(-30);
+        } else if(cur_stream_type_ == GST_STREAM_TYPE_PCM){
+            ADK_LOG_INFO(LOGTAG " The current stream is PCM\n");
+            ModifyDrcReferenceLevel(-35);
+        }
+
+        mbdrc_par_mode_t *payload_ptr1 = NULL;
+        g_object_get(
+            G_OBJECT(melod_drc_), "mode", &payload_ptr1, NULL);
+        ADK_LOG_DEBUG(LOGTAG " The new reference value is %d\n", payload_ptr1->refLevel);
+    }
     gst_element_sync_state_with_parent(melod_postproc_bin_);
 }
 
