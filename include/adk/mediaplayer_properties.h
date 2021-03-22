@@ -51,6 +51,9 @@ typedef struct {
     uint8_t channels_;
     std::vector<std::string> channel_map_;
     uint64_t buffer_size_ = UINT64_MAX;
+    int16_t state_;//need to revisit for confirming if we need to use enum here.
+    uint32_t card_;
+    uint32_t owner_module_;
 } PASourceDeviceInfo_t;
 
 /********** structure to send for setting source***********/
