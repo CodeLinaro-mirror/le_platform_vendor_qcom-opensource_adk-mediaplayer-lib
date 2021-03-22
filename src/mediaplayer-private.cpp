@@ -234,6 +234,7 @@ gboolean MediaPlayerPrivate::BusCallback(
                         GST_CAT_DEFAULT, "Disconnected: Entity killed");
                     format_changed = TRUE;
                     ADK_LOG_ERROR(LOGTAG "Disconnected: Entity killed\n");
+                    priv->StateChanged(MediaPlayer::State::Stopped);
                 } else if (!g_strcmp0(error->message,
                                "Failed to connect stream: Timeout")) {
                     GST_CAT_DEBUG(
@@ -359,7 +360,6 @@ gboolean MediaPlayerPrivate::BusCallback(
 
             g_error_free(error);
             g_free(debug);
-
             break;
         }
 
@@ -442,6 +442,7 @@ gboolean MediaPlayerPrivate::BusCallback(
                             break;
 
                         case GST_STATE_NULL:
+                            priv->StateChanged(MediaPlayer::State::Stopped);
 
                         case GST_STATE_READY:
 
