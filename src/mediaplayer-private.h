@@ -124,6 +124,7 @@ typedef enum {
     GST_CODEC_TYPE_AAC,
     GST_CODEC_TYPE_WMA,
     GST_CODEC_TYPE_ALS,
+    GST_CODEC_TYPE_DSD,
     GST_CODEC_TYPE_UNKNOWN
 } gst_codec_type_t;
 

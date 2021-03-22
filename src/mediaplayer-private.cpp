@@ -1687,6 +1687,7 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
             device_status_ = GST_DEVICE_ACTIVE;
             gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_PLAYING);
             cur_stream_type_ = GST_STREAM_TYPE_DSD;
+            cur_codec_type_ = GST_CODEC_TYPE_DSD;
         } else if (dsd_path_ == DSD_PATH_NATIVE) {
             ADK_LOG_INFO(LOGTAG " forming pipeline for native DSD");
             g_object_set (G_OBJECT(accumulator_), "do-accumulate", TRUE, "do-timestamp", TRUE, "out-buf-size", blocksize_, NULL);
@@ -1719,6 +1720,7 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
             device_status_ = GST_DEVICE_ACTIVE;
             gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_PLAYING);
             cur_stream_type_ = GST_STREAM_TYPE_DSD;
+            cur_codec_type_ = GST_CODEC_TYPE_DSD;
         }
     } else {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "Incoming stream type is ENCODED");
@@ -5940,7 +5942,7 @@ void MediaPlayerPrivate::stream_type_changed(gst_stream_type_t new_stream_type,
     gst_stream_type_t stream_type;
 
     stream_type_string = stream_type_to_string(new_stream_type, codec_type);
-    ADK_LOG_INFO("%s Enter stream_type %d code_type %d stream type string %s "
+    ADK_LOG_INFO("%s Enter stream_type %d codec_type %d stream type string %s "
         "current_stream_format_ %d\n", __func__, new_stream_type, codec_type,
         stream_type_string, current_stream_format_);
 
@@ -5989,7 +5991,7 @@ void MediaPlayerPrivate::stream_type_changed(gst_stream_type_t new_stream_type,
     //trigger DetectedFormat Signal
     SendMessageSignal(MediaPlayer::MessageSignal::DETECTED_FORMAT, FALSE,
         get_current_stream_format());
-    ADK_LOG_INFO("%s Exit stream_type %d code_type %d stream type string %s "
+    ADK_LOG_INFO("%s Exit stream_type %d codec_type %d stream type string %s "
         "current_stream_format_ %d\n", __func__, new_stream_type, codec_type,
         stream_type_string, current_stream_format_);
 }
@@ -7337,8 +7339,11 @@ const char * MediaPlayerPrivate::codec_type_to_string(gst_codec_type_t codec_typ
             return "WMA";
         case GST_CODEC_TYPE_ALS:
             return "ALS";
+        case GST_CODEC_TYPE_DSD:
+            return "DSD";
         default:
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: Invalid codec type", __func__);
+            ADK_LOG_INFO(LOGTAG " %s: Invalid codec type: %d", __func__, codec_type);
     }
 
     return NULL;
