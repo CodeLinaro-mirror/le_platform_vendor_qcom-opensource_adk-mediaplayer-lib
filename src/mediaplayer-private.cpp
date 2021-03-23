@@ -7065,10 +7065,10 @@ void MediaPlayerPrivate::UpdateVolumeRelatedPropsOnDapModeUpdate(int32_t mode) {
     } else {
         // map {Dap Mode: volume plugin property value, meloDdrc reference property value}
         std::unordered_map<int32_t,std::tuple<double,int16_t>> VolumePropMap = {
-            {0, std::make_tuple(0.035, -29)}, //DATMOS_DAP_MOVIE
-            {1, std::make_tuple(0.035, -29)}, //DATMOS_DAP_MUSIC
-            {2, std::make_tuple(0.035, -29)}, //DATMOS_DAP_NIGHT
-            {3, std::make_tuple(0.035, -29)}  //DATMOS_DAP_OFF
+            {0, std::make_tuple(0.11, -29)}, //DATMOS_DAP_MOVIE
+            {1, std::make_tuple(0.11, -29)}, //DATMOS_DAP_MUSIC
+            {2, std::make_tuple(0.11, -29)}, //DATMOS_DAP_NIGHT
+            {3, std::make_tuple(0.11, -29)}  //DATMOS_DAP_OFF
         };
 
         if (VolumePropMap.find(mode) != VolumePropMap.end()) {
