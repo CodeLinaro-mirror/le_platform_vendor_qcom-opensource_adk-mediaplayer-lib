@@ -1387,6 +1387,7 @@ class MediaPlayerPrivate {
     bool is_stream_dsd_ = false;
     bool is_doldy_direct_decoding_enabled_ = false;
     bool is_dap_enabled_ = false;
+    bool is_relaunch_ = false;
 
     // Gst Elements
     std::thread thread_;
@@ -1495,6 +1496,7 @@ class MediaPlayerPrivate {
     GstElement *CreateVirtualxPostprocBin();
     GstElement *CreateDolbyPostprocBin();
     int link_topology_plugins();
+    bool RelaunchPipeline();
     int CreateDolbyPPBin(GstElement *element);
     int CreateVirtualxPPBin(GstElement *element);
     int CreateDecoders();
