@@ -1525,6 +1525,7 @@ class MediaPlayerPrivate {
     int AddDolbyPP();
     void InitDolbyPP();
     bool SetDefaultPPElements();
+    bool CheckCodec();
     bool SetSource(MediaPlayer::MediaInfo info,
         std::function<void(size_t size)> needDataCb,
         std::function<void(uint64_t offset)> seekDataCb,

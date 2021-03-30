@@ -2499,7 +2499,7 @@ int MediaPlayerPrivate::CreateVirtualxPPBin(GstElement *element) {
             ADK_LOG_ERROR(LOGTAG " Could not link %s to %s", name, name1);
             return -1;
         } else {
-            g_print("Linked %s to %s\n", name, name1);
+            ADK_LOG_INFO(LOGTAG " Linked %s to %s\n", name, name1);
         }
 
         if (link_topology_plugins() < 0) {
@@ -3413,13 +3413,6 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         }
     }
     priv->cur_codec_type_ = priv->new_codec_type_;
-
-    if(priv->is_bm_enable[priv->current_codec_]){
-        g_print("%s: For %s codec bm is enabled\n", __func__, priv->current_codec_.c_str());
-        priv->is_melod_bm_present_ =  true;
-    } else {
-        priv->is_melod_bm_present_ =  false;
-    }
     if (!decoder) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT,
             "Cannot decode the received content. Decoder not available");
@@ -3640,12 +3633,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 priv->cur_stream_type_ = GST_STREAM_TYPE_PCM;
                 priv->current_stream_format_ = STREAM_FORMAT_PCM;
                 priv->current_codec_ = "Others";
-                if(priv->is_bm_enable[priv->current_codec_]){
-                    g_print("For %s codec bm is enabled\n", priv->current_codec_.c_str());
-                    priv->is_melod_bm_present_ =  true;
-                } else {
-                    priv->is_melod_bm_present_ =  false;
-                }
+
                 if (priv->LinkSink(priv->livesrc_parsers_.pcm_stream_detect) < 0) {
                     ADK_LOG_ERROR(LOGTAG "Could not link sink to the pipeline");
                     return GST_PAD_PROBE_DROP;
@@ -4022,7 +4010,7 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
     GstStateChangeReturn state;
     GstElement *pp_element = NULL;
     g_object_get(G_OBJECT(element), "name", &name, NULL);
-    g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, disable_drc_);
+    ADK_LOG_INFO(LOGTAG " %s:%d DRC disabled:%d\n", __func__,  __LINE__, disable_drc_);
 
     if (!SetDefaultPPElements()) {
         ADK_LOG_ERROR(LOGTAG " %s: SetDefaultPPElements failed", __func__);
@@ -4037,7 +4025,7 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
     if(pp_element){
         is_dap_enabled_ = true;
         disable_drc_ = true;
-        g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, disable_drc_);
+        ADK_LOG_INFO(LOGTAG " %s:%d DRC disabled:%d\n", __func__,  __LINE__, disable_drc_);
         dap_props.static_params.speakers = spkr_mask_;
         dap_props.static_params.is_speakers_updated = false;
         dlb_dap_update_static (&dap_props, dap_, dolby_graph_);
@@ -4301,10 +4289,32 @@ bool MediaPlayerPrivate::MakePPPlugins() {
     return true;
 }
 
+bool MediaPlayerPrivate::CheckCodec(){
+    ADK_LOG_DEBUG(LOGTAG " Current codec is %s\n", current_codec_.c_str());
+    for (auto it = codec_topology_.CodecPluginVector.begin();  it != codec_topology_.CodecPluginVector.end(); it++){
+        if((it->codec_name.compare(current_codec_.c_str())) == 0){
+            ADK_LOG_DEBUG(LOGTAG " Codec %s is found in topology\n", current_codec_.c_str());
+            return true;
+        }
+    }
+    return false;
+}
+
 bool MediaPlayerPrivate::SetDefaultPPElements() {
     ADK_LOG_INFO(LOGTAG "MediaPlayerPrivate::SetDefaultPPElements\n");
     gchar *name;
     GstElement *element;
+
+    if(!CheckCodec()){
+        ADK_LOG_DEBUG(LOGTAG " Current codec is not found in topology, so current codec is changed to Others\n");
+        current_codec_ = "Others";
+    }
+    if(is_bm_enable[current_codec_]){
+        ADK_LOG_DEBUG(LOGTAG " For %s codec bm is enabled\n", current_codec_.c_str());
+        is_melod_bm_present_ =  true;
+    } else {
+        is_melod_bm_present_ =  false;
+    }
 
     for (auto j = codec_topology_.CodecPluginVector.begin();
          j != codec_topology_.CodecPluginVector.end(); j++) {
