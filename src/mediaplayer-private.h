@@ -1180,7 +1180,32 @@ class MediaPlayerPrivate {
         const uint64_t kDecDelayDefault = 90000;
         const uint64_t kPluginDelayDefault = 90000;
     };
+    struct gcharFree {
+        void operator()(const gchar* b) {
+            g_free((gchar *)b);
+        }
+    };
 
+
+    typedef struct {
+        guint32 timeLow;
+        guint16 timeMid;
+        guint16 timeHiAndVersion;
+        guint16 clockSeq;
+        guint8 node[6];
+    } effect_uuid_t;
+    struct DSPEffectModule {
+        char *effect_name;
+        effect_uuid_t uuid;
+        char uuid_str[40];
+    };
+    struct DSPTopology {
+        char * topo_name;
+        uint32_t topoid;
+        uint32_t app_type;
+        std::vector<struct DSPEffectModule> effect_modules;
+    };
+    std::vector<struct DSPTopology> dsp_topos_;
     // map {DbusPropName: Property_type(Basic or Structure), ElementPropertyName, ElementPropertyType, FunctionPointer(in case of struct prop)}
     typedef std::unordered_map<std::string, std::tuple<GstElemPropType, std::string, Types, std::function<void(void *)>>> PPTable;
     std::unordered_map<std::string, PPTable> pp_prop_match;
@@ -1270,6 +1295,9 @@ class MediaPlayerPrivate {
         {adk::mediaplayerlib::kSoundx, NULL},
         {adk::mediaplayerlib::kMcdyn, NULL},
         {adk::mediaplayerlib::kNeuralx, NULL},
+        {adk::mediaplayerlib::kAudioConvert, NULL},
+        {adk::mediaplayerlib::kCapsFilter, NULL},
+        {adk::mediaplayerlib::kADspPostProc, NULL},
     };
 
     std::map<std::string, bool> is_bm_enable{
@@ -1347,6 +1375,8 @@ class MediaPlayerPrivate {
     sd_bus_slot *ppconfig_match_slot = NULL;
 #endif /* PP_CONFIG_ENABLED */
     sd_bus *d_bus = NULL;
+    /* Bus for the PulseAudio communication */
+    sd_bus *pa_d_bus = NULL;
     // map to match the effects uuid with element names <uuid, element_name>;
     std::unordered_map<std::string, std::string> effects_uuid_map;
     using GetAllFunction = int (*)(sd_bus_message *, void *, sd_bus_error *);
@@ -1441,6 +1471,10 @@ class MediaPlayerPrivate {
     gint GetChannelPositionFromString(gchar *str);
     void GetLatencyPropsFromAm();
     uint64_t ComputeTTPOffset(uint64_t mpldelay, bool get_params_from_am);
+    int PABusInit();
+    void ReadDSPTopologies();
+    void ParseDbusReplyDSPTopologies(sd_bus_message *reply);
+    void setSnakeTopoProps(GstElement *element);
 
  public:
     MediaPlayerPrivate();
@@ -1779,6 +1813,9 @@ class MediaPlayerPrivate {
     void SoundxOutMode(void *value);
     void McdMbhlIoMode(void *value);
 
+    // AudioSphere functions
+    void SetAudioSphereStrength(void *value);
+
     // Delay Calculation functions
     void InitDelayTables();
     void UpdatePipelineDelay();
@@ -1866,6 +1903,7 @@ class MediaPlayerPrivate {
     static int SoundxGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int McdynamicsGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int OarGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    static int AudioSphereGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
 
     static int MelodGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     void EmptyMelodBin();

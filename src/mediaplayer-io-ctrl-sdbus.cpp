@@ -1171,6 +1171,9 @@ int MediaPlayerPrivate::PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, voi
         return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kSoundx, m);
     } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMMcdynamicsIface)) {
         return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kMcdyn, m);
+    } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMAudioSphereIface)) {
+        ADK_LOG_INFO("%s, " LOGTAG " received propertieschanged signal for AudioSphere\n", priv->app_name_.c_str());
+        return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kADspPostProc, m);
     } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMEffectsControllerIface)) {
         return priv->HandleEffectsPropertyUpdate(m);
     } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMDeviceControllerIface)) {
@@ -1377,6 +1380,7 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p) {
 void MediaPlayerPrivate::DRCHelper(std::string key, void *value_p) {
     ADK_LOG_INFO(LOGTAG " In %s function", __func__);
     const gchar *name;
+    std::unique_ptr<const gchar, gcharFree> name_ptr;
 
     if (!melod_drc_ || key.empty() || !value_p) {
         ADK_LOG_ERROR(LOGTAG
@@ -1401,6 +1405,7 @@ void MediaPlayerPrivate::DRCHelper(std::string key, void *value_p) {
         g_object_get(
             G_OBJECT(melod_drc_), "mode", &payload_ptr, NULL);
         g_object_get(G_OBJECT(melod_drc_), "name", &name, NULL);
+        name_ptr.reset(name);
         ADK_LOG_INFO(LOGTAG " The element is %s", name);
         if (payload_ptr != NULL) {
             char *value = static_cast<char *>(value_p);
@@ -2226,6 +2231,17 @@ int MediaPlayerPrivate::OarGetAllCb(sd_bus_message *m, void *userdata, sd_bus_er
     return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kOar, m);
 }
 
+int MediaPlayerPrivate::AudioSphereGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error) {
+    auto priv = (MediaPlayerPrivate *)userdata;
+    const sd_bus_error *err;
+    err = sd_bus_message_get_error(m);
+    if (err) {
+        int r = sd_bus_error_get_errno(err);
+        return r;
+    }
+    return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kADspPostProc, m);
+}
+
 void MediaPlayerPrivate::InitPPsWithSystemValue() {
     ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
 
@@ -2253,6 +2269,14 @@ void MediaPlayerPrivate::InitPPsWithSystemValue() {
             adk::mediaplayerlib::kSoundx);
     }
 
+    //Initialize AudioSphere
+    if (IsPPElementPresent(adk::mediaplayerlib::kADspPostProc)) {
+        InitPPElementWithSystemValue(adk::mediaplayerlib::kADspPostProc);
+    } else {
+        ADK_LOG_INFO("%s, " LOGTAG " %s, %s is not present", app_name_.c_str(), __func__,
+            adk::mediaplayerlib::kADspPostProc);
+    }
+
     //Initialize Oar
     /*if (IsPPElementPresent(adk::mediaplayerlib::kOar)) {
         InitPPElementWithSystemValue(adk::mediaplayerlib::kOar);
@@ -2260,6 +2284,36 @@ void MediaPlayerPrivate::InitPPsWithSystemValue() {
         ADK_LOG_INFO("%s, " LOGTAG " %s, %s is not present",app_name_.c_str(), __func__,
             adk::mediaplayerlib::kOar);
     }*/
+}
+
+/**
+ * Initializes the dbus connection needed for the communication with Pulse Audio.
+ */
+int MediaPlayerPrivate::PABusInit() {
+    int r = sd_bus_new(&pa_d_bus);
+    if (r < 0) {
+        ADK_LOG_ERROR(LOGTAG "PA Address bus Creation Failed with %d - %s", r, strerror(-r));
+        return r;
+    }
+    r = sd_bus_set_address(pa_d_bus, "unix:path=/var/run/pulse/dbus-socket");
+    if (r < 0) {
+        ADK_LOG_ERROR(LOGTAG "Set PA bus address Failed %d - %s", r, strerror(-r));
+        sd_bus_unref(pa_d_bus);
+        return r;
+    }
+    r = sd_bus_set_anonymous(pa_d_bus, 1);
+    if (r < 0) {
+        ADK_LOG_ERROR(LOGTAG "PA bus set anonymous Failed: %d - %s", r, strerror(-r));
+        sd_bus_unref(pa_d_bus);
+        return r;
+    }
+    r = sd_bus_start(pa_d_bus);
+    if (r < 0) {
+        ADK_LOG_ERROR(LOGTAG "Couldn't Start the PA Address Bus\n");
+        sd_bus_unref(pa_d_bus);
+        return r;
+    }
+    return 0;
 }
 
 int MediaPlayerPrivate::DBusInit() {
@@ -2274,7 +2328,9 @@ int MediaPlayerPrivate::DBusInit() {
         {adk::mediaplayerlib::kDapUuid, adk::mediaplayerlib::kDap},
         {adk::mediaplayerlib::kSoundxUuid, adk::mediaplayerlib::kSoundx},
         {adk::mediaplayerlib::kMcdynamicsUuid, adk::mediaplayerlib::kMcdynamics},
-        {adk::mediaplayerlib::kOarUuid, adk::mediaplayerlib::kOar}};
+        {adk::mediaplayerlib::kOarUuid, adk::mediaplayerlib::kOar},
+        {adk::mediaplayerlib::kAudioSphereUuid, adk::mediaplayerlib::kADspPostProc}
+    };
 
     pp_elem_dbus_params_map = {
         {adk::mediaplayerlib::kMelod,
@@ -2286,7 +2342,9 @@ int MediaPlayerPrivate::DBusInit() {
         {adk::mediaplayerlib::kMcdyn,
             std::make_tuple(adk::mediaplayerlib::kMcdynamicsUuid, adk::mediaplayerlib::kAMMcdynamicsIface, &MediaPlayerPrivate::McdynamicsGetAllCb)},
         {adk::mediaplayerlib::kOar,
-            std::make_tuple(adk::mediaplayerlib::kOarUuid, adk::mediaplayerlib::kAMOarIface, &MediaPlayerPrivate::OarGetAllCb)}};
+            std::make_tuple(adk::mediaplayerlib::kOarUuid, adk::mediaplayerlib::kAMOarIface, &MediaPlayerPrivate::OarGetAllCb)},
+        {adk::mediaplayerlib::kADspPostProc,
+            std::make_tuple(adk::mediaplayerlib::kAudioSphereUuid, adk::mediaplayerlib::kAMAudioSphereIface, &MediaPlayerPrivate::AudioSphereGetAllCb)}};
 
     do {
         // Connect to the user bus this time
@@ -2391,6 +2449,10 @@ void MediaPlayerPrivate::DBusDeinit() {
 
     if (d_bus) {
         sd_bus_flush_close_unref(d_bus);
+        d_bus = NULL;
+    }
+    if (pa_d_bus) {
+        sd_bus_flush_close_unref(pa_d_bus);
         d_bus = NULL;
     }
 }
@@ -2558,6 +2620,7 @@ uint64_t MediaPlayerPrivate::ComputeTTPOffset(uint64_t mpldelay, bool get_params
             ADK_LOG_INFO(LOGTAG "%s %s",__func__, app_name_.c_str());
             if(app_name_ ==  AUDIO_MANAGER_BT_INSTANCE) {
                 ADK_LOG_INFO(LOGTAG "Not querying PADelay and UerLatency for %s", app_name_.c_str());
+                delay_fields.pa_delay = 12 * 1000;
                 break;
             }
             r = sd_bus_get_property(d_bus, adk::mediaplayerlib::kAMServiceName,
@@ -2850,7 +2913,7 @@ void MediaPlayerPrivate::MelodLink() {
             elements_order.push_back(melod_drc_);
         }
     }
-    
+
     ADK_LOG_DEBUG(LOGTAG " CHANNEL_COUNT:%d, INPUT_HEIGHT_CHANNELs:%d, HW_CHANNEL_COUNT:%d, HW_HEIGHT_CHANNELS:%d \n", 
         channel_count_, input_height_channels, hw_channel_count_, hw_height_channels_);
     if (melod_matrix_ && melod_audioconvert_matrix_ && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ < (hw_channel_count_ - hw_height_channels_))) {
@@ -3282,12 +3345,15 @@ int MediaPlayerPrivate::PPConfigInterfaceAddedCb(
     } else if (std::string(object_path) == std::string(adk::mediaplayerlib::kAMEffectsControllerObjPath) + "/" + std::string(adk::mediaplayerlib::kSoundxUuid)) {
         return priv->HandlePPInterfaceAddedSignal(msg, adk::mediaplayerlib::kSoundx,
             adk::mediaplayerlib::kAMSoundxIface);
-    } /*else if (std::string(object_path) == std::string(adk::mediaplayerlib::kAMEffectsControllerObjPath) + "/" +
+    /*} else if (std::string(object_path) == std::string(adk::mediaplayerlib::kAMEffectsControllerObjPath) + "/" +
         std::string(adk::mediaplayerlib::kOarUuid)) {
         return priv->HandlePPInterfaceAddedSignal(msg, adk::mediaplayerlib::kOar,
             adk::mediaplayerlib::kAMOarIface);
     }*/
-    else {
+    } else if (std::string(object_path) == std::string(adk::mediaplayerlib::kAMEffectsControllerObjPath) + "/" + std::string(adk::mediaplayerlib::kAudioSphereUuid)) {
+        return priv->HandlePPInterfaceAddedSignal(msg, adk::mediaplayerlib::kADspPostProc,
+            adk::mediaplayerlib::kAMAudioSphereIface);
+    } else {
         //obj path not of interest, hence skip processing
         sd_bus_message_skip(msg, "a{sa{sv}}");
     }
@@ -3385,6 +3451,111 @@ void MediaPlayerPrivate::ReadTopology() {
             }
             g_print("\n");
             codec_topology_.CodecPluginVector.push_back(cp);
+        }
+    }
+}
+
+void MediaPlayerPrivate::ParseDbusReplyDSPTopologies(sd_bus_message *reply) {
+    int r;
+    uint32_t num_topos;
+    ADK_LOG_INFO(LOGTAG " signature of the message %s", sd_bus_message_get_signature(reply, TRUE));
+    r = sd_bus_message_has_signature(reply, "ua(suua(s(uqqqay)))");
+    if (r < 0) {
+        ADK_LOG_ERROR(LOGTAG " reply doesn't have proper signature");
+        return;
+    }
+    r = sd_bus_message_read(reply, "u", &num_topos);
+    if (r < 0) {
+        ADK_LOG_INFO("%s, " LOGTAG " %s sd_bus_message_read failed %d", app_name_.c_str(), __func__, r);
+    } else {
+        ADK_LOG_INFO(LOGTAG " number of DSP SupportedTopologies %d", num_topos);
+    }
+    r = sd_bus_message_enter_container(reply, SD_BUS_TYPE_ARRAY, "(suua(s(uqqqay)))"); /* Topology list */
+    if (r < 0) {
+        ADK_LOG_ERROR(LOGTAG " not able to enter topology array container");
+        return;
+    }
+    for (;;) {
+        struct DSPTopology topo;
+        r = sd_bus_message_enter_container(reply, SD_BUS_TYPE_STRUCT, "suua(s(uqqqay))"); /* Topology info struct */
+        if (r <= 0) {
+            ADK_LOG_INFO(LOGTAG " end of topology list r:%d", r);
+            break;
+        }
+        sd_bus_message_read(reply, "suu", &topo.topo_name, &topo.topoid, &topo.app_type);
+        ADK_LOG_INFO(LOGTAG " topology name: %s", topo.topo_name);
+        ADK_LOG_INFO(LOGTAG " TopologyId: %u AppType:%u", topo.topoid, topo.app_type);
+        r = sd_bus_message_enter_container(reply, SD_BUS_TYPE_ARRAY, "(s(uqqqay))"); /* Effect module list */
+        if (r <= 0) {
+            ADK_LOG_ERROR(LOGTAG " not able to enter effect module array container r:%d", r);
+            sd_bus_message_exit_container(reply); /* Topology info struct */
+            break;
+        }
+        for (;;) {
+            struct DSPEffectModule module;
+            uint8_t *uuid_5;
+            size_t length;
+            r = sd_bus_message_enter_container(reply, SD_BUS_TYPE_STRUCT, "s(uqqqay)"); /* effect module info */
+            if (r <= 0) {
+                ADK_LOG_INFO(LOGTAG " end of effect module list r:%d", r);
+                break;
+            }
+            sd_bus_message_read(reply, "s", &module.effect_name);
+            ADK_LOG_INFO(LOGTAG " effect name: %s", module.effect_name);
+            sd_bus_message_enter_container(reply, SD_BUS_TYPE_STRUCT, "uqqqay"); /* UUID */
+            sd_bus_message_read(reply, "uqqq",
+                &module.uuid.timeLow,
+                &module.uuid.timeMid,
+                &module.uuid.timeHiAndVersion,
+                &module.uuid.clockSeq);
+            r = sd_bus_message_read_array(reply, 'y', (const void **)&uuid_5, &length);
+            if (length == 6) {
+                for (int i = 0; i < length; ++i)
+                {
+                    module.uuid.node[i] = uuid_5[i];
+                }
+                snprintf(module.uuid_str, 40, "%08x-%04x-%04x-%04x-%02x%02x%02x%02x%02x%02x",
+                    module.uuid.timeLow, module.uuid.timeMid, module.uuid.timeHiAndVersion, module.uuid.clockSeq,
+                    uuid_5[0], uuid_5[1],
+                    uuid_5[2], uuid_5[3], uuid_5[4], uuid_5[5]);
+                ADK_LOG_INFO(LOGTAG " UUID: %s", module.uuid_str);
+            }
+            topo.effect_modules.push_back(module);
+            sd_bus_message_exit_container(reply); /* UUID */
+            sd_bus_message_exit_container(reply); /* effect module info */
+        }
+        dsp_topos_.push_back(topo);
+        sd_bus_message_exit_container(reply); /* Effect module list */
+        sd_bus_message_exit_container(reply); /* Topology info struct */
+    }
+    sd_bus_message_exit_container(reply); /* Topology list */
+}
+
+void MediaPlayerPrivate::ReadDSPTopologies() {
+    int r;
+    sd_bus_error error = SD_BUS_ERROR_NULL;
+    sd_bus_message *m = NULL;
+    sd_bus_message *reply = NULL;
+    if (pa_d_bus) {
+        r = sd_bus_message_new_method_call(pa_d_bus,
+            &m,
+            adk::mediaplayerlib::kQAHWServiceName,
+            adk::mediaplayerlib::kQAHWObjPath,
+            adk::mediaplayerlib::kDSPTopoIface,
+            "GetSupportedTopologies"
+            );
+        if (r < 0) {
+            ADK_LOG_INFO("%s, " LOGTAG " %s sd_bus_call_method failed %d", app_name_.c_str(), __func__, r);
+        } else {
+
+            ADK_LOG_INFO(LOGTAG "%s dbus message method success", __func__);
+            r = sd_bus_call(pa_d_bus, m, -1, &error, &reply);
+            if (r < 0) {
+                ADK_LOG_ERROR(LOGTAG "dbus call failed %s:%s", strerror(-r), error.message);
+            } else {
+                ParseDbusReplyDSPTopologies(reply);
+            }
+            sd_bus_error_free(&error);
         }
     }
 }

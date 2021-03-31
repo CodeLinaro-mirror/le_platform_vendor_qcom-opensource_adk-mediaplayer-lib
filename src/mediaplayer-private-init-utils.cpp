@@ -82,6 +82,9 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"RegulatorRelaxationAmount", std::make_tuple(GstElemPropType::kPointer, "audio-regulator", Types::kVoidptr, std::bind(&MediaPlayerPrivate::RegulatorRelaxationAmount, this, _1))},
         {"RegulatorTimbrePreservation", std::make_tuple(GstElemPropType::kPointer, "audio-regulator", Types::kVoidptr, std::bind(&MediaPlayerPrivate::RegulatorTimbrePreservation, this, _1))}};
 
+    PPTable adsppostproc_prop_match {
+        {"Strength", std::make_tuple(GstElemPropType::kDirect, "EffectParams", Types::kInt32, std::bind(&MediaPlayerPrivate::SetAudioSphereStrength, this, _1))},
+    };
     PPTable soundx_prop_match = {
         {"Interleaved", std::make_tuple(GstElemPropType::kDirect, "interleaved", Types::kBool, nullptr)},
         {"TlaTesting", std::make_tuple(GstElemPropType::kDirect, "tla-testing", Types::kBool, nullptr)},
@@ -224,7 +227,8 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
 #endif
         {std::string(adk::mediaplayerlib::kDap), dap_prop_match},
         {std::string(adk::mediaplayerlib::kSoundx), soundx_prop_match},
-        {std::string(adk::mediaplayerlib::kMcdyn), mcdyn_prop_match}};
+        {std::string(adk::mediaplayerlib::kMcdyn), mcdyn_prop_match},
+        {std::string(adk::mediaplayerlib::kADspPostProc), adsppostproc_prop_match}};
 }
 
 static uint64_t delayFunctionPulseDirectSrc([[maybe_unused]] GstElement* element) {
@@ -241,6 +245,13 @@ static uint64_t delayFunctionIec([[maybe_unused]] GstElement* element) {
     //   2. and that at most one extra IEC frame is needed to get the full
     //      audio packet, i.e. that the delay is at most one IEC frame.
     return 5000;
+}
+
+static uint64_t delayFunctionADspPostProc([[maybe_unused]] GstElement* element) {
+    guint latency_us = 0;
+    g_object_get(G_OBJECT(element), "latency", &latency_us, nullptr);
+    ADK_LOG_DEBUG(" ADspPostProc reported latency : %u us", latency_us);
+    return (uint64_t)latency_us;
 }
 
 static uint64_t delayFunctionDdp([[maybe_unused]] GstElement* element) {
@@ -330,6 +341,7 @@ void MediaPlayerPrivate::InitDelayTables() {
         {mediaplayerlib::kIdentitySink, {}},
         {mediaplayerlib::kCapsFilter, {}},      // <350-400us
         {mediaplayerlib::kTppOffsetAdder, {}},  // <400-450us
+        {mediaplayerlib::kADspPostProc, delayFunctionADspPostProc},
         // Decoder bin element strings
         {mediaplayerlib::kAvdecDsd, delayFunctionDsd},
         {mediaplayerlib::kDdpDecoder, delayFunctionDdp},
