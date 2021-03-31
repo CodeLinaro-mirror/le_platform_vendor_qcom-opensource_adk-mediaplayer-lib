@@ -996,13 +996,17 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                 ADK_LOG_INFO(LOGTAG "%s:Init Elements failed", __func__);
                 return false;
             }
-
-            /* Create decoder-bin and different decoder elements */
-            if (CreateDecoders() < 0) {
-                ADK_LOG_INFO(LOGTAG "%s:Decoder elments creation failed", __func__);
-                return false;
+            if(!(flags & MediaPlayer::Flags::DisableDolbyPostProcessing)){
+                ADK_LOG_INFO(LOGTAG " %s:%d Dolby is not disabled\n", __func__, __LINE__);
+                /* Create decoder-bin and different decoder elements */
+                if (CreateDecoders() < 0) {
+                    ADK_LOG_INFO(LOGTAG "%s:Decoder elments creation failed", __func__);
+                    return false;
+                } else {
+                    InitDecPropMatchTables();
+                }
             } else {
-                InitDecPropMatchTables();
+                ADK_LOG_INFO(LOGTAG " %s:%d Dolby is disabled for BT\n", __func__, __LINE__);
             }
 
             /* Register callbacks for PCM and Dolby stream detect parser */
@@ -1137,11 +1141,16 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
         ADK_LOG_DEBUG(LOGTAG " Final TTP offset: %" PRIu64, ttp_offset);
 
         if (is_live_src_) {
-            if (!MakePPPlugins()) {
-                ADK_LOG_ERROR(LOGTAG "Couldn't create all PP plugins from topology\n");
-                return -1;
+            if(!(flags & MediaPlayer::Flags::DisableDolbyPostProcessing)){
+                ADK_LOG_INFO(LOGTAG " %s:%d Dolby is not disabled\n", __func__, __LINE__);
+                if (!MakePPPlugins()) {
+                    ADK_LOG_ERROR(LOGTAG "Couldn't create all PP plugins from topology\n");
+                    return -1;
+                } else {
+                    ADK_LOG_INFO(LOGTAG "Created required PP plugins from topology\n");
+                }
             } else {
-                ADK_LOG_INFO(LOGTAG "Created required PP plugins from topology\n");
+                ADK_LOG_INFO(LOGTAG " %s:%d Dolby is disabled for BT\n", __func__, __LINE__);
             }
         }
     }
@@ -1151,8 +1160,13 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
     //       factory making post processing elements appropriately. the below is added as by the
     //       time InitPPElementWithSystemValue is called, dbus connection was not yet established.
     if (is_live_src_) {
-        if (IsAudioManagerAvailable()) {
-            InitPPsWithSystemValue();
+        if(!(flags & MediaPlayer::Flags::DisableDolbyPostProcessing)){
+            ADK_LOG_INFO(LOGTAG " %s:%d Dolby is not disabled\n", __func__, __LINE__);
+            if (IsAudioManagerAvailable()) {
+                InitPPsWithSystemValue();
+            }
+        } else {
+            ADK_LOG_INFO(LOGTAG " %s:%d Dolby is disabled for BT\n", __func__, __LINE__);
         }
     }
 
