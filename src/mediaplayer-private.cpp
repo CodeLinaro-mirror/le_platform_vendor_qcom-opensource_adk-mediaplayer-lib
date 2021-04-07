@@ -1762,9 +1762,19 @@ bool MediaPlayerPrivate::SetSource(std::string uri) {
     if (!gst_uri_is_valid(uri.c_str()))
         return false;
 
-    if(!StopActivePlayers()) {
-        ADK_LOG_ERROR(LOGTAG " %s Unable to stop current running player",__func__);
-        return false;
+    GstState curState;
+    GstState pending;
+    auto stateChangeRet = gst_element_get_state(GST_ELEMENT(pipeline_), &curState, &pending, GST_CLOCK_TIME_NONE);
+    ADK_LOG_INFO(LOGTAG " %s gst_element_get_state %d,  %d  %d\n",__func__, stateChangeRet, curState, pending);
+    if (GST_STATE_CHANGE_FAILURE == stateChangeRet) {
+       ADK_LOG_INFO(LOGTAG "%s GST_STATE_CHANGE_FAILURE ", __func__);
+    }
+
+    if(curState == GST_STATE_NULL) {
+        if(!StopActivePlayers()) {
+            ADK_LOG_ERROR(LOGTAG " %s Unable to stop current running player",__func__);
+            return false;
+        }
     }
 
     auto ret = gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_READY);
