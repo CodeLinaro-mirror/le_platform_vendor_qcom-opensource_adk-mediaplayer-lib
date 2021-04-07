@@ -5525,6 +5525,29 @@ uint64_t MediaPlayerPrivate::WalkPipeline(GstElement *elt, std::string indent) {
             continue;
         }
 
+        while (GST_IS_PROXY_PAD(src_pad)) {
+            // src_pad is really a "proxy1", and we have the following chain:
+            //    sink_pad <--peer--> proxy1 <--internal--> proxy2 <--peer--> src_pad
+            // where one of proxy1 or proxy2 is a GhostPad (which one depends
+            // if we are going in-to or out-of a GstBin)
+            GstProxyPad *proxy1 = GST_PROXY_PAD(src_pad);
+            src_pad = nullptr;
+
+            GstProxyPad *proxy2 = gst_proxy_pad_get_internal(proxy1);
+            gst_object_unref(proxy1);
+            if (proxy2 == nullptr) {
+                ADK_LOG_DEBUG(LOGTAG "  %s # %s: proxy pad without internal", indent.c_str(), element_name.c_str());
+                continue;
+            }
+
+            src_pad = gst_pad_get_peer(GST_PAD(proxy2));
+            gst_object_unref(proxy2);
+            if (src_pad == nullptr) {
+                ADK_LOG_DEBUG(LOGTAG "  %s # %s: second proxy not linked", indent.c_str(), element_name.c_str());
+                continue;
+            }
+        }
+
         GstElement *upstream = gst_pad_get_parent_element(src_pad);
         gst_object_unref(src_pad);
         if (upstream == nullptr) {
