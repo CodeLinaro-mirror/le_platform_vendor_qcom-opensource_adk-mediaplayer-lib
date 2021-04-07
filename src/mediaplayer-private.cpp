@@ -2589,6 +2589,7 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
     std::unique_ptr<const gchar, gcharFree> name_ptr;
     std::unique_ptr<const gchar, gcharFree> name1_ptr;
     std::unique_ptr<const gchar, gcharFree> name2_ptr;
+    bool is_melodbin_required = true;
 
     ADK_LOG_INFO(LOGTAG " Current value of is_doldy_direct_decoding_enabled is %d\n",
         is_doldy_direct_decoding_enabled_);
@@ -2597,7 +2598,6 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
     if (is_ttp_enabled_) {
         ADK_LOG_INFO(LOGTAG "Sink used is pulsedirectsink");
         sink = pulsedirectsink_;
-        //sink = filesink_;
     } else {
         ADK_LOG_INFO(LOGTAG "Sink used is pulsesink");
         sink = pulsesink_;
@@ -2605,192 +2605,144 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
 
     g_object_get(G_OBJECT(element), "name", &name, NULL);
     name_ptr.reset(name);
-
-    if (dolby_graph_ != GST_GRAPH_TYPE_DOLBY_DEC_ONLY){
-        /* Configure decoders */
-        if (livesrc_decoders_.thdec) {
-            GST_CAT_DEBUG(GST_CAT_DEFAULT, " reseting thdec ");
-            ADK_LOG_INFO(LOGTAG " reseting thdec\n");
-            g_object_set(G_OBJECT(livesrc_decoders_.thdec), "direct-decode-enable", FALSE,
-                "channel-config", 0, "lfe", 1, NULL);
-        }
-
-        if (livesrc_decoders_.ddpdec) {
-            GST_CAT_DEBUG(GST_CAT_DEFAULT, "reseting ddpdec ");
-            ADK_LOG_INFO(LOGTAG " reseting ddpdec\n");
-            g_object_set(G_OBJECT(livesrc_decoders_.ddpdec), "direct-decode-enable", FALSE,
-                "joc-enable", TRUE, "running-mode", 3, "channel-config", -1, "lfe", 1, NULL);
-        }
-
+    if(!decode_only_){
+        ADK_LOG_INFO(LOGTAG " Dolby decoding only is not enabled\n");
         if (!SetDefaultPPElements()) {
             ADK_LOG_INFO(LOGTAG " %s: SetDefaultPPElements failed", __func__);
             return -1;
         }
-
         pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "dap");
         if (pp_element) {
             ADK_LOG_INFO(LOGTAG " DAP is enabled in topology\n");
             InitDolbyRelated();
+        } else {
+            dolby_graph_ = GST_GRAPH_TYPE_IIDK;
         }
         pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "audioresampler");
         if (pp_element) {
             g_object_set(G_OBJECT(pp_element), "mode", 1, NULL);
         }
-    }
 
-    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, oar_);
-    ADK_LOG_INFO(LOGTAG " Adding oar to the pipeline");
-    if (!gst_bin_add(GST_BIN(pipeline_), oar_)) {
-        ADK_LOG_ERROR(LOGTAG " Couldn't add oar to pipeline\n");
-        return -1;
+        if(is_decoder_dap_enabled_){
+            dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP;
+            ADK_LOG_INFO(LOGTAG " Dolby decoding + DAP is enabled\n");
+        }
+        if (!is_doldy_direct_decoding_enabled_){
+            ADK_LOG_INFO(LOGTAG " Dolby direct decoding is not enabled\n");
+            ResetDirectDecodingConfigure();
+        }
+
+        ADK_LOG_INFO(LOGTAG " Current dolby graph is %d\n", dolby_graph_);
+        ADK_LOG_INFO(LOGTAG " Current speaker mask is %llu\n", spkr_mask_);
+
+        if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP || dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR ||
+            dolby_graph_ == GST_GRAPH_TYPE_IIDK) {
+            GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, oar_);
+            ADK_LOG_INFO(LOGTAG " Adding oar to the pipeline");
+            if (!gst_bin_add(GST_BIN(pipeline_), oar_)) {
+                ADK_LOG_ERROR(LOGTAG " Couldn't add oar to pipeline\n");
+                return -1;
+            } else {
+                ADK_LOG_INFO(LOGTAG " added oar to pipeline\n");
+                bin_ele_stacks_.pipeline_stack.push(oar_);
+                ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
+                    bin_ele_stacks_.pipeline_stack.size());
+                plugin_vector_.push_back(oar_);
+                ADK_LOG_INFO(LOGTAG " Size of PP plugin elements vector after oar addition is %d\n",
+                    plugin_vector_.size());
+            }
+        }
+        /* Regular dolby graph */
+        if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP || dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP) {
+            /* Regular dolby graph */
+            if(!is_melod_bm_present_){
+                ADK_LOG_DEBUG(LOGTAG " %s:%d Melod BM is not present in topology\n", __func__, __LINE__);
+                is_melodbin_required = false;
+            } else {
+                ADK_LOG_DEBUG(LOGTAG " %s:%d Melod BM is present in topology\n", __func__, __LINE__);
+                is_melodbin_required = true;
+            }
+            disable_drc_ = true;
+            UpdateVolumeLeveler();
+            if(dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP){
+                ADK_LOG_DEBUG(LOGTAG " DOLBY GRAPH is Regular\n");
+                auto it =  plugin_vector_.begin();
+                std::rotate(it, it + 3, plugin_vector_.end());
+            } else if(dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP) {
+                ADK_LOG_DEBUG(LOGTAG " DOLBY GRAPH is DAC + DAP\n");
+            }
+        } else if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR) {
+            /* Extended dolby graph */
+            disable_drc_ = false;
+            ADK_LOG_DEBUG(LOGTAG " DOLBY GRAPH is extended\n");
+        } else if(dolby_graph_ == GST_GRAPH_TYPE_IIDK){
+            ADK_LOG_INFO(LOGTAG "DAP is enabled in  topology, we need melod DRC\n");
+            auto it =  plugin_vector_.begin();
+            std::rotate(it, it + 3, plugin_vector_.end());
+        }
+        g_object_get(G_OBJECT(plugin_vector_[0]), "name", &name1, NULL);
+        name1_ptr.reset(name1);
+        GST_DEBUG_OBJECT(pipeline_, "linking..%s->%s\n", name, name1);
+        ADK_LOG_INFO(LOGTAG " linking..%s->%s\n", name, name1);
+        if (!gst_element_link(element, plugin_vector_[0])) {
+            ADK_LOG_ERROR(LOGTAG "Could not link %s to %s\n", name, name1);
+            return -1;
+        } else {
+            ADK_LOG_INFO(LOGTAG " Linked %s to %s\n", name, name1);
+        }
+        if (link_topology_plugins() < 0) {
+           ADK_LOG_ERROR(LOGTAG "PP plguns were not linked properly\n");
+            return -1;
+        }
+        if(is_doldy_direct_decoding_enabled_){
+            /* Dolby direct decoding */
+            ADK_LOG_INFO(LOGTAG " Dolby direct decoding is enabled\n");
+            is_melodbin_required = false; //need clarity
+            DirectDecodingConfigure(&spkr_mask_);
+        }
+        if(!is_melodbin_required){
+            ADK_LOG_DEBUG(LOGTAG " %s:%d Melod Bin is not needed\n", __func__, __LINE__);
+            temp = plugin_vector_.back();
+        } else {
+            ADK_LOG_DEBUG(LOGTAG " %s:%d Melod Bin is needed\n", __func__, __LINE__);
+            if (!AddMelodBinToPipeline()) {
+                ADK_LOG_ERROR(LOGTAG " Couldn't add melodbin to pipeline\n");
+                return -1;
+            }
+            g_object_get(G_OBJECT(plugin_vector_.back()), "name", &name1, NULL);
+            name1_ptr.reset(name1);
+            ADK_LOG_INFO(LOGTAG " linking..%s->melod\n", name1);
+            GST_DEBUG_OBJECT(pipeline_, "linking..%s->melodbin", name1);
+            if (!gst_element_link(plugin_vector_.back(), melod_postproc_bin_)) {
+                GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link %s to melodbin\n", name1);
+                ADK_LOG_ERROR(LOGTAG " Could not link %s to melodbin\n", name1);
+                return -1;
+            } else {
+                ADK_LOG_INFO(LOGTAG "linked %s to melodbin\n", name1);
+            }
+            temp = melod_postproc_bin_;
+        }
     } else {
-        ADK_LOG_INFO(LOGTAG " added oar to pipeline\n");
-        bin_ele_stacks_.pipeline_stack.push(oar_);
-        ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
-            bin_ele_stacks_.pipeline_stack.size());
+        /* Dolby decode only */
+        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_ONLY;
+        ADK_LOG_INFO(LOGTAG " Dolby decoding only is enabled\n");
+        temp = element;
     }
 
-     if (!AddMelodBinToPipeline()) {
-        return -1;
-     }
-
+    ADK_LOG_INFO(LOGTAG " LAST: Current dolby graph is %d\n", dolby_graph_);
+    ADK_LOG_INFO(LOGTAG " LAST: Current speaker mask is %llu\n", spkr_mask_);
     GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, sink);
     ADK_LOG_INFO(LOGTAG " adding sink\n");
     if (!gst_bin_add(GST_BIN(pipeline_), sink)) {
         GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add sink to pipeline\n");
         ADK_LOG_ERROR(LOGTAG "couldn't add sink to pipeline\n");
-        return GST_PAD_PROBE_DROP;
+        return -1;
     } else {
         ADK_LOG_INFO(LOGTAG " added sink to pipeline\n");
         bin_ele_stacks_.pipeline_stack.push(sink);
         ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
             bin_ele_stacks_.pipeline_stack.size());
     }
-
-    /* Dolby decode only */
-    if(dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_ONLY){
-        ADK_LOG_INFO(LOGTAG " Dolby direct decoding is enable\n");
-        DirectDecodingConfigure(&spkr_mask_);
-        GST_DEBUG_OBJECT(pipeline_, "linking..%s -> oar", name);
-        ADK_LOG_INFO(LOGTAG " linking..%s-> oar", name);
-        if (!gst_element_link(element, oar_)) {
-            ADK_LOG_ERROR(LOGTAG " Could not link %s to oar", name);
-            return -1;
-        } else {
-            ADK_LOG_INFO(LOGTAG " Linked %s to oar\n", name);
-        }
-        temp = oar_;
-        goto ret;
-    }
-
-    g_object_get(G_OBJECT(plugin_vector_[0]), "name", &name1, NULL);
-    name1_ptr.reset(name1);
-
-    /* Regular dolby graph */
-    if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP) {
-        disable_drc_ = true;
-        UpdateVolumeLeveler();
-        ADK_LOG_DEBUG(LOGTAG " DOLBY GRAPH is regular\n");
-        GST_DEBUG_OBJECT(pipeline_, "linking..%s -> oar", name);
-        ADK_LOG_INFO(LOGTAG " linking..%s-> oar", name);
-        if (!gst_element_link(element, oar_)) {
-            ADK_LOG_ERROR(LOGTAG " Could not link %s to oar", name);
-            return -1;
-        } else {
-            g_print("Linked %s to oar\n", name);
-        }
-        GST_DEBUG_OBJECT(pipeline_, "linking..oar->%s\n", name1);
-        ADK_LOG_INFO(LOGTAG " linking..oar->%s\n", name1);
-        if (!gst_element_link(oar_, plugin_vector_[0])) {
-            ADK_LOG_ERROR(LOGTAG "Could not link oar to %s\n", name1);
-            return -1;
-        } else {
-            g_print("linked oar to %s\n", name1);
-        }
-        if (link_topology_plugins() < 0) {
-            ADK_LOG_ERROR(LOGTAG "PP plugins were not linked properly\n");
-            return -1;
-        }
-        g_object_get(G_OBJECT(plugin_vector_.back()), "name", &name1, NULL);
-        name1_ptr.reset(name1);
-        ADK_LOG_INFO(LOGTAG " linking..%s->melod\n", name1);
-        GST_DEBUG_OBJECT(pipeline_, "linking..%s->melodbin", name1);
-        if (!gst_element_link(plugin_vector_.back(), melod_postproc_bin_)) {
-            GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link %s to melodbin\n", name1);
-            ADK_LOG_ERROR(LOGTAG " Could not link %s to melodbin\n", name1);
-            return -1;
-        } else {
-            ADK_LOG_INFO(LOGTAG "linked %s to melodbin\n", name1);
-        }
-        temp = melod_postproc_bin_;
-    } else if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR) {
-        /* Extended dolby graph */
-        disable_drc_ = false;
-        ADK_LOG_DEBUG(LOGTAG " DOLBY GRAPH is extended\n");
-        GST_DEBUG_OBJECT(pipeline_, "linking..%s -> %s", name, name1);
-        ADK_LOG_INFO(LOGTAG " linking..%s-> %s", name, name1);
-        if (!gst_element_link(element, plugin_vector_[0])) {
-            ADK_LOG_ERROR(LOGTAG " Could not link %s to %s", name, name1);
-            return -1;
-        } else {
-            g_print("Linked %s to %s\n", name, name1);
-        }
-        if (link_topology_plugins() < 0) {
-            ADK_LOG_ERROR(LOGTAG "PP plguns were not linked properly\n");
-            return -1;
-        }
-        g_object_get(G_OBJECT(plugin_vector_.back()), "name", &name1, NULL);
-        name1_ptr.reset(name1);
-
-        ADK_LOG_INFO(LOGTAG " linking..%s->oar\n", name1);
-        GST_DEBUG_OBJECT(pipeline_, "linking..%s->oar", name1);
-        if (!gst_element_link(plugin_vector_.back(), oar_)) {
-            GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link %s to oar\n", name1);
-            ADK_LOG_ERROR(LOGTAG " Could not link %s to oar\n", name1);
-            return -1;
-        } else {
-            ADK_LOG_INFO(LOGTAG "linked %s to oar\n", name1);
-        }
-
-        ADK_LOG_INFO(LOGTAG " linking..oar->melod\n");
-        GST_DEBUG_OBJECT(pipeline_, "linking..oar->melodbin");
-        if (!gst_element_link(oar_, melod_postproc_bin_)) {
-            GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link oar to melodbin\n");
-            ADK_LOG_ERROR(LOGTAG " Could not link oar to melodbin\n");
-            return -1;
-        } else {
-            ADK_LOG_INFO(LOGTAG "linked oar to melodbin\n");
-        }
-        temp = melod_postproc_bin_;
-    } else {
-        ADK_LOG_DEBUG(LOGTAG " No DAP in topology\n");
-        disable_drc_ = false;
-        GST_DEBUG_OBJECT(pipeline_, "linking..%s -> %s", name, name1);
-        ADK_LOG_INFO(LOGTAG " linking..%s-> %s", name, name1);
-        if (!gst_element_link(element, plugin_vector_[0])) {
-            ADK_LOG_ERROR(LOGTAG " Could not link %s to %s", name, name1);
-            return -1;
-        } else {
-            g_print("Linked %s to %s\n", name, name1);
-        }
-        if (link_topology_plugins() < 0) {
-            ADK_LOG_ERROR(LOGTAG "PP plguns were not linked properly\n");
-            return -1;
-        }
-        g_object_get(G_OBJECT(plugin_vector_.back()), "name", &name1, NULL);
-        name1_ptr.reset(name1);
-        ADK_LOG_INFO(LOGTAG " linking..%s->melod_postproc_bin\n", name1);
-        GST_DEBUG_OBJECT(pipeline_, "linking..%s->melod_postproc_bin", name1);
-        if (!gst_element_link(plugin_vector_.back(), melod_postproc_bin_)) {
-            GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link %s to melod_postproc_bin\n", name1);
-            ADK_LOG_ERROR(LOGTAG " Could not link %s to melod_postproc_bin\n", name1);
-            return -1;
-        } else {
-            ADK_LOG_INFO(LOGTAG "linked %s to melod_postproc_bin\n", name1);
-        }
-        temp = melod_postproc_bin_;
-    }
-ret:
     g_object_get(G_OBJECT(temp), "name", &name2, NULL);
     name2_ptr.reset(name2);
     ADK_LOG_INFO(LOGTAG " linking..%s->sink\n", name2);
@@ -2799,14 +2751,13 @@ ret:
     if (!gst_element_link_many(temp, sink, NULL)) {
         g_printerr("Could not link %s to sink\n", name2);
         ADK_LOG_ERROR(LOGTAG " Could not link %s to sink\n", name2);
-        return GST_PAD_PROBE_DROP;
+        return -1;
     } else {
         ADK_LOG_INFO(LOGTAG "linked %s to sink\n", name2);
         if(strcmp(name2, "melod_postproc_bin") == 0){
             ADK_LOG_DEBUG(LOGTAG " linking melodbin internals\n");
         }
     }
-
     return 0;
 }
 #endif
@@ -4452,7 +4403,6 @@ gboolean MediaPlayerPrivate::IsNonDolbyCodec(gst_codec_type_t codec_type) {
 void MediaPlayerPrivate::SetDolbyGraph(std::string graph) {
     //TBD setting dolby graph based on codec
 }
-
 void MediaPlayerPrivate::SetVirtualXGraph(std::string graph) {
     //TBD setting virtualx graph based on codec
 }
@@ -6074,7 +6024,67 @@ void MediaPlayerPrivate::GetElemProperty(GstElement *elem, std::string prop_name
     }
 }
 
+void MediaPlayerPrivate::GetIDECDolbyGraph(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP){
+        (*(static_cast<int32_t *>(value))) = 1;
+        ADK_LOG_DEBUG(LOGTAG " %s:%d Current Dolby graph is dolby decoder + DAP\n",
+            __func__, __LINE__);
+    } else if(dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_ONLY){
+        (*(static_cast<int32_t *>(value))) = 2;
+        ADK_LOG_DEBUG(LOGTAG " %s:%d Current Dolby graph is dolby decoder only\n",
+            __func__, __LINE__);
+    } else {
+        (*(static_cast<int32_t *>(value))) = 0;
+         ADK_LOG_DEBUG(LOGTAG " %s:%d Current Dolby graph is Complete graph\n",
+            __func__, __LINE__);
+    }
+    return;
+}
 
+void MediaPlayerPrivate::SetIDECDolbyGraph(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+
+    if((*(static_cast<int32_t *>(value))) <  0 || (*(static_cast<int32_t *>(value)) > 2)){
+        ADK_LOG_ERROR(LOGTAG " Entered value is invalid option for graph selection\n");
+        ADK_LOG_DEBUG(LOGTAG " Valid options are:\n For dolby complete graph:- 0\n "
+            "For dolby decoder + DAP:- 1\n For dolby decoder only:- 2");
+        *r = -1;
+        return ;
+    }
+    if((*(static_cast<int32_t *>(value)))  == 1){
+        ADK_LOG_DEBUG(LOGTAG " %s:%d Dolby graph selected is dolby decoder + DAP\n", __func__, __LINE__);
+        is_decoder_dap_enabled_ = true;
+        decode_only_ = false;
+        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP;
+        ADK_LOG_DEBUG(LOGTAG " Relaunching the pipeline now for dolby decoder + DAP to come into effect\n");
+        if(!RelaunchPipeline())
+            ADK_LOG_ERROR(LOGTAG " %s:%d Unable to relaunch pipeline\n", __func__, __LINE__);
+        else
+            ADK_LOG_ERROR(LOGTAG " %s:%d Able to relaunch pipeline\n", __func__, __LINE__);
+    } else if(((*(static_cast<int32_t *>(value))))  == 2){
+        ADK_LOG_DEBUG(LOGTAG " %s:%d Dolby graph selected is dolby decoder only\n", __func__, __LINE__);
+        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_ONLY;
+        is_decoder_dap_enabled_ = false;
+        decode_only_ = true;
+        ADK_LOG_DEBUG(LOGTAG " Relaunching the pipeline now for dolby decoding only to come into effect\n");
+        if(!RelaunchPipeline())
+            ADK_LOG_ERROR(LOGTAG " %s:%d Unable to relaunch pipeline\n", __func__, __LINE__);
+        else
+            ADK_LOG_ERROR(LOGTAG " %s:%d Able to relaunch pipeline\n", __func__, __LINE__);
+    } else {
+        is_decoder_dap_enabled_ = false;
+        decode_only_ = false;
+        ADK_LOG_DEBUG(LOGTAG " %s:%d Dolby graph selected is complete graph,"
+            " regular or extended graph will be selected based of speaker mask\n",
+         __func__, __LINE__);
+        ADK_LOG_DEBUG(LOGTAG " Relaunching the pipeline now for dolby complete graph to come into effect\n");
+        if(!RelaunchPipeline())
+            ADK_LOG_ERROR(LOGTAG " %s:%d Unable to relaunch pipeline\n", __func__, __LINE__);
+        else
+            ADK_LOG_ERROR(LOGTAG " %s:%d Able to relaunch pipeline\n", __func__, __LINE__);
+    }
+}
 
 
 void MediaPlayerPrivate::GetIDECSamplingRate(void *value, int *r) {
@@ -7534,21 +7544,26 @@ void MediaPlayerPrivate::InitDolbyRelated(){
 
     if (!is_doldy_direct_decoding_enabled_) {
         if (-1 == validate_extended_graph_spkr_mask(spkr_mask_)){
+            ADK_LOG_INFO(LOGTAG "identified graph is regular\n");
             dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP;
         } else {
+            ADK_LOG_INFO(LOGTAG "identified graph is extended\n");
             dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR;
         }
     }
     dap_props.static_params.speakers = spkr_mask_;
     dap_props.static_params.is_speakers_updated = false;
-
+    ADK_LOG_INFO(LOGTAG "IF: before spkr-mask is updated %llu\n", spkr_mask_);
     /* For regular graph there is a limited set of speaker-mask, if the mask is not valid wil get
         set to 5.1.2 and OAR has to be updated*/
     //spkr_mask_ = dlb_dap_update_static (&dap_props, dap_, dolby_graph_);
-    if ( dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP && dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP  )
+    if ( dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP && dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP  ){
         spkr_mask_ = dlb_dap_update_static (&dap_props, dap_, dolby_graph_);
-    else
+        ADK_LOG_INFO(LOGTAG "IF: identified spkr-mask is %llu\n", spkr_mask_);
+    } else {
         dlb_dap_update_static (&dap_props, dap_, dolby_graph_);
+        ADK_LOG_INFO(LOGTAG "ELSE: identified spkr-mask is %llu\n", spkr_mask_);
+    }
 
     g_print("IN DolBY:- dolby_graph_ :%d\n", dolby_graph_);
     g_print("IN DolBY:- spkr_mask_ :%llu\n", spkr_mask_);
@@ -7596,8 +7611,62 @@ void MediaPlayerPrivate::UpdateVolumeRelatedPropsOnDapModeUpdate(int32_t mode) {
     }
 }
 
+/* reset all the properties set for direct-decoding */
+void MediaPlayerPrivate::ResetDirectDecodingConfigure() {
+    ADK_LOG_INFO(LOGTAG " In %s\n", __func__);
+
+    /*remove bypass from all the post-processing elements */
+    GstElement *element;
+    if (dap_) {
+        ADK_LOG_INFO(LOGTAG " reseting DAP\n");
+        GST_CAT_DEBUG(GST_CAT_DEFAULT,"resetting DAP ");
+        g_object_set(G_OBJECT(dap_), "pass-through", FALSE, NULL );
+    }
+    element = gst_bin_get_by_name(GST_BIN(pipeline_), "audioresampler");
+    if (element) {
+        ADK_LOG_INFO(LOGTAG " reseting Audioresampler\n");
+        GST_CAT_DEBUG(GST_CAT_DEFAULT,"resetting Audioresampler ");
+        g_object_set(G_OBJECT(element), "bypass", FALSE, NULL );
+    }
+    element = gst_bin_get_by_name(GST_BIN(pipeline_), "datdownmix");
+    if (element) {
+        ADK_LOG_INFO(LOGTAG " reseting Downmixer\n");
+        GST_CAT_DEBUG(GST_CAT_DEFAULT,"resetting Downmixer ");
+        g_object_set(G_OBJECT(element), "bypass", FALSE,"matpcmmode",FALSE,NULL );
+    }
+
+    /* re-configure decoders */
+    if (livesrc_decoders_.thdec) {
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, " reseting thdec ");
+        ADK_LOG_INFO(LOGTAG " reseting thdec\n");
+        g_object_set(G_OBJECT(livesrc_decoders_.thdec), "direct-decode-enable", FALSE,
+           "channel-config", 0, "lfe", 1, NULL);
+    }
+
+    if (livesrc_decoders_.ddpdec) {
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "reseting ddpdec ");
+        ADK_LOG_INFO(LOGTAG " reseting ddpdec\n");
+        g_object_set(G_OBJECT(livesrc_decoders_.ddpdec), "direct-decode-enable", FALSE,
+           "joc-enable", TRUE, "running-mode", 3, "channel-config", -1, "lfe", 1, NULL);
+    }
+}
+
+
 void MediaPlayerPrivate::DirectDecodingConfigure(uint64_t *ch_mask) {
     ADK_LOG_INFO(LOGTAG " In %s\n", __func__);
+    GstElement *element;
+    element = gst_bin_get_by_name(GST_BIN(pipeline_), "audioresampler");
+    /* set audioresampler and DAP to bypass */
+    if (element){
+        ADK_LOG_INFO(LOGTAG " audioresampler is made bypass\n");
+        g_object_set(G_OBJECT(element), "bypass", TRUE, NULL );
+    }
+    if (gst_bin_get_by_name(GST_BIN(pipeline_), "dap")) {
+        ADK_LOG_INFO(LOGTAG " dap is made pass-through\n");
+        g_object_set(G_OBJECT(dap_), "pass-through", TRUE, NULL );
+        is_dap_pass_through_ = true;
+    }
+    element = gst_bin_get_by_name(GST_BIN(pipeline_), "datdownmix");
     direct_decoding_config_t direct_dec_params = {0};
     if (livesrc_decoders_.ddpdec) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "Setting DDP for direct-decoding mode");
@@ -7606,6 +7675,8 @@ void MediaPlayerPrivate::DirectDecodingConfigure(uint64_t *ch_mask) {
         /* Set Ddpdec for direct-decoding */
         g_object_set(G_OBJECT(livesrc_decoders_.ddpdec), "direct-decode-enable", TRUE, "joc-enable", FALSE, "running-mode", 0, "channel-config",
             direct_dec_params.dec_ch_config, "lfe", direct_dec_params.v_lfe, NULL);
+        g_object_set(G_OBJECT(element), "bypass", direct_dec_params.dmx_bypass, "speakers",
+            direct_dec_params.dmx_config, "matpcmmode", FALSE, NULL);
     } else{
         GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby Digital Plus decoder not found! No direct decoding mode will be supported!");
         ADK_LOG_WARNING(LOGTAG "Dolby Digital Plus decoder not found! No direct decoding mode will be supported!\n");
@@ -7627,6 +7698,8 @@ void MediaPlayerPrivate::DirectDecodingConfigure(uint64_t *ch_mask) {
         /* Set Thdec for direct-decoding */
         g_object_set(G_OBJECT(livesrc_decoders_.thdec), "direct-decode-enable", TRUE, "channel-config",
             direct_dec_params.dec_ch_config, "lfe", direct_dec_params.v_lfe, NULL);
+        g_object_set(G_OBJECT(element), "bypass", direct_dec_params.dmx_bypass, "speakers",
+            direct_dec_params.dmx_config, "matpcmmode", FALSE, NULL);
     } else {
         GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby MAT/THD decoder not found! No direct decoding mode will be supported!");
         ADK_LOG_WARNING(LOGTAG "Dolby MAT/THD decoder not found! No direct decoding mode will be supported!\n");
@@ -7809,10 +7882,11 @@ void MediaPlayerPrivate::SetIDECDolbyDirectDecodingEn(void *value, int *r){
     if((*(static_cast<int32_t *>(value)))  >= 1){
         is_doldy_direct_decoding_enabled_ = true;
         ADK_LOG_DEBUG(LOGTAG " %s:%d Dolby direct decoding is enabled\n", __func__, __LINE__);
-        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_ONLY;
+        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR;
     } else {
         ADK_LOG_DEBUG(LOGTAG " Dolby direct decoding is not enabled\n");
         is_doldy_direct_decoding_enabled_ = false;
+        spkr_mask_ = 1039;
         dolby_graph_ = GST_GRAPH_TYPE_IIDK;
     }
     ADK_LOG_DEBUG(LOGTAG " Relaunching the pipeline now for dolby direct decoding to come into effect\n");
