@@ -1151,6 +1151,41 @@ typedef struct {
     gchar encoding[16];
 } dsd_prop_t;
 
+//structures for MeloD Properties
+struct MelodBassManagementProps {
+    uint16_t enable; //bmgt_par_enable_t.enable
+    bool sub_woofer_out;
+    std::string surround_speaker_left;
+    std::string surround_speaker_right;
+    bool spk_surr_height_left;
+    bool spk_surr_height_right;
+    uint16_t corner_freq_bass; //bmgt_par_auto_setup_t.stage1_freq
+};
+
+struct MelodDRCProps {
+    uint16_t enable; //mbdrc_par_drc_state_t.enable
+    std::string mode;
+    int16_t ref_level; //mbdrc_par_mode_t.refLevel
+};
+
+struct MelodMatrixProps {
+    uint16_t enable; //matrix_par_state_t.enable
+    std::string mode;
+};
+
+struct MelodAroundProProps {
+    uint16_t enable; //around_par_state_t.enable
+    uint16_t effect; //around_par_effect_t.strength_surround
+    std::string mode;
+};
+
+struct MelodProps {
+    MelodBassManagementProps bass_management;
+    MelodDRCProps drc;
+    MelodMatrixProps matrix;
+    MelodAroundProProps around_pro;
+};
+
 class MediaPlayerPrivate {
  private:
     /* Live and non-live source common elements */
@@ -1910,16 +1945,27 @@ class MediaPlayerPrivate {
     void EmptyMelodBin();
     void MelodInit();
     void MelodLink();
+    /* Member to hold the melod properties values from audio-manager. so that this member
+    can be used when ever the melod property values are needed instead of reading from DB */
+    MelodProps am_melod_props_;
+    void MelodPropInitialize();
     uint16_t StrToCHID(std::string channel_str);
     uint16_t StrToCHIDAround(std::string channel_str);
     uint16_t StrToCHIDMatrix(std::string channel_str);
     GstAudioChannelPosition StrToGSTPosition(std::string channel_str);
     uint16_t PositionToCHIDMatrix(GstAudioChannelPosition position);
     uint16_t PositionToCHIDAround(GstAudioChannelPosition position);
-    void BMHelper(std::string key, void *value_p);
-    void DRCHelper(std::string key, void *value_p);
-    void MatrixHelper(std::string key, void *value_p);
-    void AroundHelper(std::string key, void *value_p);
+    /* For the below member functions for handling the properies of meloD,
+        BMHelper
+        DRCHelper
+        MatrixHelper
+        AroundHelper
+    The input parameter 'update_from_audio_manager' needs to be 'true' when
+    called as part of handling meloD property updates from audio-manager */
+    void BMHelper(std::string key, void *value_p, bool update_from_audio_manager = false);
+    void DRCHelper(std::string key, void *value_p, bool update_from_audio_manager = false);
+    void MatrixHelper(std::string key, void *value_p, bool update_from_audio_manager = false);
+    void AroundHelper(std::string key, void *value_p, bool update_from_audio_manager = false);
 
 #endif
 
