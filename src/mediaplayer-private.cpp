@@ -1122,20 +1122,20 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
 
     // Wait until the thread is actually created
     cond_.wait(lock_, [this] { return thread_running_; });
-    if (PABusInit() < 0) {
-        ADK_LOG_ERROR(LOGTAG "Pulse Audio DBus init failed");
-    } else {
-        ADK_LOG_INFO(LOGTAG "Pulse Audio DBus init success");
-        ReadDSPTopologies();
-    }
 
 #if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     if (DBusInit() < 0) {
-        ADK_LOG_ERROR(LOGTAG "DBusInit failed\n");
+        ADK_LOG_ERROR("%s, " LOGTAG "DBusInit failed\n", app_name_.c_str());
         return false;
 #endif
     } else {
-        ADK_LOG_INFO(LOGTAG "DBusInit successfull\n");
+        ADK_LOG_INFO("%s, " LOGTAG "DBusInit successfull\n", app_name_.c_str());
+        if (PABusInit() < 0) {
+            ADK_LOG_ERROR("%s, " LOGTAG "Pulse Audio DBus init failed", app_name_.c_str());
+        } else {
+            ADK_LOG_INFO("%s, " LOGTAG "Pulse Audio DBus init success", app_name_.c_str());
+            ReadDSPTopologies();
+        }
         uint64_t total_delay = GetTotalDelay();
         ADK_LOG_DEBUG(LOGTAG " Delay reported by Pipeline+Source: %" PRIu64, total_delay);
         uint64_t ttp_offset = ComputeTTPOffset(total_delay, true);

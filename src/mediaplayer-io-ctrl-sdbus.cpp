@@ -951,9 +951,10 @@ void MediaPlayerPrivate::UpdatePlayerList(std::string old_owner, std::string nam
 }
 
 void MediaPlayerPrivate::CurrentPlayers() {
-    ADK_LOG_DEBUG(LOGTAG "%s Current player list is:",__func__);
+    ADK_LOG_DEBUG("%s, " LOGTAG "%s Current player list is:", app_name_.c_str(), __func__);
     for (auto iter = player_list_.begin(); iter != player_list_.end(); ++iter) {
-        ADK_LOG_DEBUG(LOGTAG " owner: %s, name: %s", iter->first.c_str(), iter->second.c_str());
+        ADK_LOG_DEBUG("%s, "LOGTAG " owner: %s, name: %s", app_name_.c_str(),
+            iter->first.c_str(), iter->second.c_str());
     }
 
 }
@@ -2471,6 +2472,7 @@ int MediaPlayerPrivate::DBusInit() {
             break;
         }
 
+        GetActivePlayers();
         /// Take a well-known service name so that clients can find us
         if ((stream_type_ == MediaPlayer::StreamType::Music) || (stream_type_ == MediaPlayer::StreamType::ControlOnly)) {
             res = sd_bus_request_name(d_bus, ("org.mpris.MediaPlayer2." + app_name_).c_str(), 0);
@@ -2533,7 +2535,6 @@ int MediaPlayerPrivate::DBusInit() {
         }
 #endif /* PP_CONFIG_ENABLED */
     }
-    GetActivePlayers();
     if ((stream_type_ == MediaPlayer::StreamType::Music) || (stream_type_ == MediaPlayer::StreamType::ControlOnly)) {
         MPRISInit();
     }
@@ -3679,10 +3680,12 @@ void MediaPlayerPrivate::ReadDSPTopologies() {
             "GetSupportedTopologies"
             );
         if (r < 0) {
-            ADK_LOG_INFO("%s, " LOGTAG " %s sd_bus_call_method failed %d", app_name_.c_str(), __func__, r);
+            ADK_LOG_INFO("%s, " LOGTAG " %s sd_bus_call_method failed %d", app_name_.c_str(),
+                __func__, r);
         } else {
 
-            ADK_LOG_INFO(LOGTAG "%s dbus message method success", __func__);
+            ADK_LOG_INFO("%s, " LOGTAG "%s dbus message method success", app_name_.c_str(),
+                __func__);
             r = sd_bus_call(pa_d_bus, m, -1, &error, &reply);
             if (r < 0) {
                 ADK_LOG_ERROR(LOGTAG "dbus call failed %s:%s", strerror(-r), error.message);
@@ -3994,9 +3997,28 @@ void MediaPlayerPrivate::GetActivePlayers() {
             ADK_LOG_ERROR(LOGTAG "Failed to get user bus: \n");
             break;
         }
+
+        std::string owner_rule = "type='signal',sender='org.freedesktop.DBus',path='/org/freedesktop/DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged'";
+
+        // Add match for the name owner change sinal on the bus name to handle event changes
+        int ret = sd_bus_add_match(d_bus, NULL, owner_rule.c_str(), NameOwnerChangedCb, this);
+        if (ret < 0) {
+            ADK_LOG_ERROR(LOGTAG "Failed to add match for NameOwnerChanged\n");
+            break;
+        }
+
+        std::string prop_rule = "type='signal',path='/org/mpris/MediaPlayer2',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'";
+
+        // Add match for the property change sinal on the bus name to handle event changes
+        ret = sd_bus_add_match(d_bus, NULL, prop_rule.c_str(), MprisPropertiesChangedCb, this);
+        if (ret < 0) {
+            ADK_LOG_ERROR(LOGTAG "Failed to add match for PropertiesChanged\n");
+            break;
+        }
+
         // Get already available player services on the session bus
         std::lock_guard<std::mutex> bus_lock(dbus_mutex_);
-        int ret = sd_bus_call_method(d_bus, "org.freedesktop.DBus",
+        ret = sd_bus_call_method(d_bus, "org.freedesktop.DBus",
             "/org/freedesktop/DBus", "org.freedesktop.DBus",
             "ListNames", &error, &m, NULL);
         if (ret < 0) {
@@ -4029,24 +4051,6 @@ void MediaPlayerPrivate::GetActivePlayers() {
         ret = sd_bus_message_exit_container(m);
         if (ret < 0) {
             ADK_LOG_ERROR(LOGTAG "Failed to parse response message %s\n", strerror(-ret));
-            break;
-        }
-
-        std::string prop_rule = "type='signal',path='/org/mpris/MediaPlayer2',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'";
-
-        // Add match for the property change sinal on the bus name to handle event changes
-        ret = sd_bus_add_match(d_bus, NULL, prop_rule.c_str(), MprisPropertiesChangedCb, this);
-        if (ret < 0) {
-            ADK_LOG_ERROR(LOGTAG "Failed to add match for PropertiesChanged\n");
-            break;
-        }
-
-        std::string owner_rule = "type='signal',sender='org.freedesktop.DBus',path='/org/freedesktop/DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged'";
-
-        // Add match for the name owner change sinal on the bus name to handle event changes
-        ret = sd_bus_add_match(d_bus, NULL, owner_rule.c_str(), NameOwnerChangedCb, this);
-        if (ret < 0) {
-            ADK_LOG_ERROR(LOGTAG "Failed to add match for NameOwnerChanged\n");
             break;
         }
     } while (0);
