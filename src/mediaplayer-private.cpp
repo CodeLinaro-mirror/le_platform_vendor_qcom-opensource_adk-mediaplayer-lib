@@ -920,11 +920,6 @@ void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
     auto priv = (MediaPlayerPrivate *)data;
     GstCaps *caps = NULL;
     GstPad *sinkpad = NULL;
-    GstPadTemplate *templ;
-    GstElementClass *klass;
-
-    klass = GST_ELEMENT_GET_CLASS(priv->playsink_);
-    templ = gst_element_class_get_pad_template(klass, "audio_sink");
 
     priv->SetHigherSampleRate(false);
 
@@ -965,14 +960,16 @@ void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
 #ifdef BASEMACHINE_qcs40x
 #ifdef MELOD_DOLBY_PP_PLUGINS
     if (priv->melod_postproc_bin_) {
+        ADK_LOG_DEBUG(LOGTAG " %s:%d MelodBin is not NULL\n",__func__, __LINE__);
         priv->MelodLink();
         sinkpad = gst_element_get_static_pad(priv->melod_postproc_bin_, "sink");
     }
 #endif
 #endif
 
-    if (!sinkpad && templ) {
-        sinkpad = gst_element_request_pad(priv->playsink_, templ, NULL, NULL);
+    if (!sinkpad) {
+        ADK_LOG_DEBUG(LOGTAG " %s:%d MelodBin is NULL\n",__func__, __LINE__);
+        sinkpad = gst_element_get_static_pad(priv->pulsesink_, "sink");
     }
 
     if (gst_pad_link(pad, sinkpad) != GST_PAD_LINK_OK) {
@@ -1053,11 +1050,6 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
         g_object_set(pulsesink_, "stream-properties", st, NULL);
         gst_structure_free(st);
 
-        /* Create Post Processing bins */
-        /* Create dtsx post proc bin (dap) */
-        //CreateDolbyPostprocBin();
-        /* Create dtsx post proc bin (soundx->mcdyn) */
-        //CreateVirtualxPostprocBin();
 #ifdef BASEMACHINE_qcs40x
         /* Create melod post proc bin
         (audioconvert->drc->audioconvert->matrix->
@@ -1119,13 +1111,10 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
             } else {
                 ADK_LOG_INFO(LOGTAG
                     " Compressed-offload flag is disabled "
-                    "playbin will be created");
+                    "uridecodebin will be created");
 
                 // Creating pipeline with uridecodebin
                 uridecodebin_ = gst_element_factory_make("uridecodebin", "player");
-
-                playsink_ = gst_element_factory_make("playsink", "playsink");
-                g_object_set(playsink_, "audio-sink", pulsesink_, NULL);
 
                 if (flags & MediaPlayer::Flags::EnableBuffering) {
                     // Set GST_PLAY_FLAG_BUFFERING
@@ -1142,48 +1131,39 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                     ADK_LOG_ERROR(LOGTAG " Uridecodebin is added to pipeline\n");
                 }
 
-                if (!gst_bin_add(GST_BIN(pipeline_), playsink_)) {
-                    ADK_LOG_ERROR(LOGTAG " playsink is not added to pipeline\n");
+                if (!gst_bin_add(GST_BIN(pipeline_), pulsesink_)) {
+                    ADK_LOG_ERROR(LOGTAG " pulsedirectsink is not added to pipeline\n");
                     return false;
                 } else {
-                    ADK_LOG_ERROR(LOGTAG " playsink is added to pipeline\n");
+                    ADK_LOG_ERROR(LOGTAG " pulsedirectsink is added to pipeline\n");
                 }
 #ifdef BASEMACHINE_qcs40x
 #ifdef MELOD_DOLBY_PP_PLUGINS
                 if (melod_postproc_bin_) {
+                    ADK_LOG_DEBUG(LOGTAG " %s:%d MelodBin is not NULL\n",__func__, __LINE__);
                     if (!gst_bin_add(GST_BIN(pipeline_), melod_postproc_bin_)) {
                         ADK_LOG_ERROR(LOGTAG " melod_postproc_bin is not added to pipeline\n");
                         return false;
                     } else {
-                        ADK_LOG_ERROR(LOGTAG " melod_postproc_bin is added to pipeline\n");
+                        ADK_LOG_DEBUG(LOGTAG " melod_postproc_bin is added to pipeline\n");
                     }
                     GstPad *melodsrcpad = gst_element_get_static_pad(melod_postproc_bin_, "src");
-                    GstElementClass *klass = GST_ELEMENT_GET_CLASS(playsink_);
-                    GstPadTemplate *templ = gst_element_class_get_pad_template(klass, "audio_sink");
-                    GstPad *playsinkpad = gst_element_request_pad(playsink_, templ, NULL, NULL);
+                    GstPad *sinkpad = gst_element_get_static_pad(pulsesink_, "sink");
 
-                    if(gst_pad_link(melodsrcpad, playsinkpad) != GST_PAD_LINK_OK) {
-                        ADK_LOG_ERROR(LOGTAG " linking melod_postproc_bin to playsink failed\n");
+                    if(gst_pad_link(melodsrcpad, sinkpad) != GST_PAD_LINK_OK) {
+                        ADK_LOG_ERROR(LOGTAG " linking melod_postproc_bin to pulsedirectsink failed\n");
                         gst_bin_remove(GST_BIN(pipeline_), melod_postproc_bin_);
                         g_object_unref(melod_postproc_bin_);
                         melod_postproc_bin_ = NULL;
                     } else {
-                        ADK_LOG_INFO(LOGTAG " linked melod_postproc_bin to playsink\n");
+                        ADK_LOG_INFO(LOGTAG " linked melod_postproc_bin to pulsedirectsink\n");
                         is_melod_bm_present_ = false;
-                        disable_drc_ = true;
                     }
                     gst_object_unref(melodsrcpad);
-                    gst_object_unref(playsinkpad);
+                    gst_object_unref(sinkpad);
                 }
 #endif
 #endif
-                if(type == MediaPlayer::StreamType::Music){
-                    /* for AVS music stream, the volume should be tuned to 0.13
-                    to normalize the audio output */
-                    g_object_set(G_OBJECT(playsink_), "volume", 0.13, NULL);
-                } else{
-                    g_object_set(G_OBJECT(playsink_), "volume", 0.2, NULL);
-                }
                 g_signal_connect(uridecodebin_, "pad-added", G_CALLBACK(PadAdded), this);
             }
         }
@@ -7617,35 +7597,18 @@ void MediaPlayerPrivate::ModifyDrcReferenceLevel(int melod_drc_vol){
 void MediaPlayerPrivate::UpdateVolumeRelatedPropsOnDapModeUpdate(int32_t mode) {
     ADK_LOG_DEBUG("%s, " LOGTAG " %s, mode is - %d", app_name_.c_str(), __func__, mode);
 
-    if (mode < DATMOS_DAP_MOVIE || mode > DATMOS_DAP_OFF) {
-        ADK_LOG_DEBUG("%s, " LOGTAG " %s, returning", app_name_.c_str(), __func__);
-    } else {
-        // map {Dap Mode: volume plugin property value, meloDdrc reference property value}
-        std::unordered_map<int32_t,std::tuple<double,int16_t>> VolumePropMap = {
-            {0, std::make_tuple(0.11, -29)}, //DATMOS_DAP_MOVIE
-            {1, std::make_tuple(0.11, -29)}, //DATMOS_DAP_MUSIC
-            {2, std::make_tuple(0.11, -29)}, //DATMOS_DAP_NIGHT
-            {3, std::make_tuple(0.11, -29)}  //DATMOS_DAP_OFF
-        };
-
-        if (VolumePropMap.find(mode) != VolumePropMap.end()) {
-            auto val = VolumePropMap[mode];
-
-            if (playsink_ != NULL) {
-                double gst_vol = std::get<0>(val);
-                ADK_LOG_DEBUG("%s, " LOGTAG " %s, Updating volume property of playsink_ to : %lf",
-                    app_name_.c_str(), __func__, gst_vol);
-                g_object_set(G_OBJECT(playsink_), "volume", gst_vol, NULL);
-            } else {
-                ADK_LOG_DEBUG("%s, " LOGTAG " %s, playsink_ is null", app_name_.c_str(), __func__);
-            }
-            if(is_live_src_){
-                int16_t melod_drc_vol = std::get<1>(val);
-                ModifyDrcReferenceLevel(melod_drc_vol);
-            }
-        } else {
-            ADK_LOG_DEBUG("%s, " LOGTAG " %s, No entry for mode - %d in the VolumePropMap Table\n",
-                app_name_.c_str(), __func__, mode);
+    if(is_live_src_){
+        ADK_LOG_DEBUG(LOGTAG " The current mode of DAP is %d\n", mode);
+        switch(mode){
+            case DATMOS_DAP_MOVIE:
+            case DATMOS_DAP_MUSIC:
+            case DATMOS_DAP_NIGHT:
+            case DATMOS_DAP_OFF:
+                ModifyDrcReferenceLevel(-29);
+                break;
+            default:
+                ADK_LOG_DEBUG(LOGTAG "%d is not a supported mode for DAP\n", mode);
+                break;
         }
     }
 }
