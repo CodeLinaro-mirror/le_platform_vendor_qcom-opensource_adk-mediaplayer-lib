@@ -1803,6 +1803,88 @@ uint16_t MediaPlayerPrivate::PositionToCHIDAround(GstAudioChannelPosition positi
     return chid;
 }
 
+void MediaPlayerPrivate::MelodBMInit(){
+    ADK_LOG_INFO(LOGTAG "initializing melod_bassmanagement");
+
+    int max_channel = hw_channel_count_;
+    // BassManagement supports max channel configuration 7.1.4,
+    // so max number of hw_channel_count_ supported is 12
+    if (max_channel > 12) {
+        max_channel = 12;
+    }
+    bmgt_par_ch_spkr_map_t *spkr_map = (bmgt_par_ch_spkr_map_t *)malloc((sizeof(bmgt_par_ch_spkr_t) * (max_channel)));
+    g_assert(spkr_map);
+    channel_position_.resize(max_channel);
+    std::string key;
+    std::string channel_str;
+    for (int i = 0; i < max_channel; i++) {
+        key = "audio.manager.zone1.profile_1.ch_list." + std::to_string(i) + ".ch_label";
+        audiomanager_config_->Read(&channel_str, key);
+        spkr_map->ch_spkr[i].id = StrToCHID(channel_str);
+        channel_position_[i] = spkr_map->ch_spkr[i].id;
+        if (spkr_map->ch_spkr[i].id != BMGT_CHID_LFE)
+            spkr_map->ch_spkr[i].size = BMGT_SIZE_SMALL;
+        else
+            spkr_map->ch_spkr[i].size = BMGT_SIZE_LARGE;
+    }
+
+    // Setting BMGT CONFIG
+    // Get default values of BMGT CONFIG from plugin
+    bmgt_config_t *config = NULL;
+    g_object_get(G_OBJECT(melod_bassmanagement_), "bmgt-config", &config, NULL);
+    if (config) {
+        // modify properties
+        config->channel_count = hw_channel_count_;           // total hw_channel_count_ containing height
+        config->height_channel_count = hw_height_channels_;  // get from channel map
+        // set bmgt config
+        g_object_set(G_OBJECT(melod_bassmanagement_), "bmgt-config", config, NULL);
+
+        // set speaker channel map
+        g_object_set(G_OBJECT(melod_bassmanagement_), "ch-spkr-map", spkr_map, NULL);
+    } else {
+        g_printerr("bmgt-config failed to update, melod_bassmanagement is faild to initialize \n");
+        ADK_LOG_INFO(LOGTAG "bmgt-config failed to update, melod_bassmanagement is faild to initialize");
+
+    }
+    g_free(config);
+    g_free(spkr_map);
+
+    char *value_char;
+    std::string value_str;
+    ADK_LOG_INFO(LOGTAG "%s, am_melod_props_.bass_management.enable value : %d", __func__,
+        am_melod_props_.bass_management.enable);
+    BMHelper("enable", &am_melod_props_.bass_management.enable);
+
+    ADK_LOG_INFO(LOGTAG "%s, am_melod_props_.bass_management.sub_woofer_out value : %d",
+        __func__, am_melod_props_.bass_management.sub_woofer_out);
+    BMHelper("sub_woofer_out", &am_melod_props_.bass_management.sub_woofer_out);
+
+    ADK_LOG_INFO(LOGTAG "%s, am_melod_props_.bass_management.surround_speaker_left value : %s",
+        __func__, am_melod_props_.bass_management.surround_speaker_left.c_str());
+    value_str = am_melod_props_.bass_management.surround_speaker_left;
+    value_char = const_cast<char *>(value_str.c_str());
+    BMHelper("surr_spk_left", value_char);
+
+    ADK_LOG_INFO(LOGTAG "%s, am_melod_props_.bass_management.surround_speaker_right value : %s",
+        __func__, am_melod_props_.bass_management.surround_speaker_right.c_str());
+    value_str = am_melod_props_.bass_management.surround_speaker_right;
+    value_char = const_cast<char *>(value_str.c_str());
+    BMHelper("surr_spk_right", value_char);
+
+    ADK_LOG_INFO(LOGTAG "%s, am_melod_props_.bass_management.spk_surr_height_left value : %d",
+        __func__, am_melod_props_.bass_management.spk_surr_height_left);
+    BMHelper("surr_h_left", &am_melod_props_.bass_management.spk_surr_height_left);
+
+    ADK_LOG_INFO(LOGTAG "%s am_melod_props_.bass_management.spk_surr_height_right"
+        " value : %d", __func__, am_melod_props_.bass_management.spk_surr_height_right);
+    BMHelper("surr_h_right", &am_melod_props_.bass_management.spk_surr_height_right);
+
+    ADK_LOG_INFO(LOGTAG "%s am_melod_props_.bass_management.corner_freq_bass value : %d",
+        __func__, am_melod_props_.bass_management.corner_freq_bass);
+    BMHelper("freq", &am_melod_props_.bass_management.corner_freq_bass);
+}
+
+
 void MediaPlayerPrivate::MelodInit() {
     ADK_LOG_INFO(LOGTAG "%s started function", __func__);
 
@@ -2027,6 +2109,8 @@ void MediaPlayerPrivate::MelodInit() {
         BMHelper("freq", &am_melod_props_.bass_management.corner_freq_bass);
     }
 }  // namespace adk
+
+
 
 int MediaPlayerPrivate::HandleEffectsPropertyUpdate(sd_bus_message *m) {
     const char *contents = NULL;
@@ -3105,7 +3189,6 @@ void MediaPlayerPrivate::MelodLink() {
         gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_);
         elements_order.push_back(melod_audioconvert_around_);
     }
-    //}
     GstAudioChannelPosition gst_channel_positions[hw_channel_count_];
 
     std::string channel_str, key;
