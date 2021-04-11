@@ -14,6 +14,10 @@ set(CMAKE_CXX_STANDARD 11)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+if(TARGET_NF)
+   add_definitions(-DTARGET-NF)
+endif()
+
 if(BASEMACHINE)
     message("-- Detected BASEMACHINE = ${BASEMACHINE}")
     add_definitions(-DBASEMACHINE_${BASEMACHINE})

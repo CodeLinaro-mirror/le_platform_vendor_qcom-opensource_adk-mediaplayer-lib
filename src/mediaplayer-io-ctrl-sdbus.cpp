@@ -1471,6 +1471,17 @@ void MediaPlayerPrivate::DRCHelper(std::string key, void *value_p, bool update_f
                 am_melod_props_.drc.enable);
         }
     } else if (key.compare("mode") == 0) {
+        #ifdef TARGET-NF
+            mbdrc_par_drc_state_t payload1;
+            payload1.enable = 1;
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %d ", payload1.enable);
+            ADK_LOG_INFO(LOGTAG " DRC enable value %d ", payload1.enable);
+            g_object_set(
+                G_OBJECT(melod_drc_), "enable", &payload1, NULL);
+            mbdrc_par_drc_state_t pay;
+            g_object_get(G_OBJECT(melod_drc_), "enable", &pay, NULL);
+            //ADK_LOG_INFO(LOGTAG " DRC enable while setting mode in NF is %d\n", pay.enable);
+        #endif
         ADK_LOG_INFO(LOGTAG " Setting DRC mode");
         mbdrc_par_mode_t *payload_ptr = NULL;
         g_object_get(
@@ -3376,7 +3387,29 @@ void MediaPlayerPrivate::MelodLink() {
             ADK_LOG_INFO(LOGTAG " The current stream is PCM\n");
             ModifyDrcReferenceLevel(-35);
         }
-
+        if(!is_live_src_){
+            int16_t ref_level;
+            ADK_LOG_INFO(LOGTAG " %s: The current source is type: NON-LIVESOURCE\n", app_name_);
+            #ifdef TARGET-NF
+                ADK_LOG_DEBUG(LOGTAG " %s:%d The current target is SSRD\n", __func__, __LINE__);
+                if((app_name_.compare("AllPlaySlave")) == 0){
+                    ADK_LOG_DEBUG(LOGTAG " %s:%d The current player is Allplay\n", __func__, __LINE__);
+                    DRCHelper("enable", 0);
+                    mbdrc_par_drc_state_t payload;
+                    payload.enable = 0;
+                    ADK_LOG_INFO(LOGTAG " value %d ", payload.enable);
+                    g_object_set(
+                    G_OBJECT(melod_drc_), "enable", &payload, NULL);
+                } else {
+                    ADK_LOG_DEBUG(LOGTAG " %s:%d The current player is not Allplay\n", __func__, __LINE__);
+                    ref_level = 0;
+                }
+            #else
+                ADK_LOG_DEBUG(LOGTAG " %s:%d The current target is SBRD\n",__func__, __LINE__);
+                ref_level = -31;
+            #endif
+            ModifyDrcReferenceLevel(ref_level);
+        }
         mbdrc_par_mode_t *payload_ptr1 = NULL;
         g_object_get(
             G_OBJECT(melod_drc_), "mode", &payload_ptr1, NULL);
