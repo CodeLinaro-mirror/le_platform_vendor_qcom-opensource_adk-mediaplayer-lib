@@ -1097,6 +1097,7 @@ struct dsd_props {
 
 /* structure representing information about each PP plugin */
 struct PPPlugins {
+    std::string factoryname;
     std::string plugin_name;
     uint32_t topologyId = -1;
     uint32_t app_type = -1;
@@ -1513,7 +1514,7 @@ class MediaPlayerPrivate {
     int PABusInit();
     void ReadDSPTopologies();
     void ParseDbusReplyDSPTopologies(sd_bus_message *reply);
-    void setSnakeTopoProps(GstElement *element);
+    void setSnakeTopoProps(GstElement *element, uint32_t topo_id);
 
  public:
     MediaPlayerPrivate();
@@ -1972,6 +1973,7 @@ class MediaPlayerPrivate {
     void DRCHelper(std::string key, void *value_p, bool update_from_audio_manager = false);
     void MatrixHelper(std::string key, void *value_p, bool update_from_audio_manager = false);
     void AroundHelper(std::string key, void *value_p, bool update_from_audio_manager = false);
+    void ADSPPostProcHelper(std::string key, void *value_p);
 
 #endif
 
