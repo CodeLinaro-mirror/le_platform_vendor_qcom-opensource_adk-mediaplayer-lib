@@ -1160,7 +1160,8 @@ struct MelodBassManagementProps {
     std::string surround_speaker_right;
     bool spk_surr_height_left;
     bool spk_surr_height_right;
-    uint16_t corner_freq_bass; //bmgt_par_auto_setup_t.stage1_freq
+    uint16_t corner_freq_bass_stage1; //bmgt_par_auto_setup_t.stage1_freq
+    uint16_t corner_freq_bass_stage2; //bmgt_par_auto_setup_t.stage2_freq
 };
 
 struct MelodDRCProps {
