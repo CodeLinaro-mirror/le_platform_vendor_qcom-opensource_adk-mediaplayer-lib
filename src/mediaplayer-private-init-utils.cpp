@@ -204,7 +204,8 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"BassManagementSurroundSpeakerRight", std::make_tuple(GstElemPropType::kPointer, "surr_spk_right", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "surr_spk_right", _1, true))},
         {"BassManagementSpkSurrHeightLeft", std::make_tuple(GstElemPropType::kPointer, "surr_h_left", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "surr_h_left", _1, true))},
         {"BassManagementSpkSurrHeightRight", std::make_tuple(GstElemPropType::kPointer, "surr_h_right", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "surr_h_right", _1, true))},
-        {"BassManagementCornerFreqBass", std::make_tuple(GstElemPropType::kPointer, "freq", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "freq", _1, true))},
+        {"BassManagementCornerFreqBassStage1", std::make_tuple(GstElemPropType::kPointer, "freq_stage1", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "freq_stage1", _1, true))},
+        {"BassManagementCornerFreqBassStage2", std::make_tuple(GstElemPropType::kPointer, "freq_stage2", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "freq_stage2", _1, true))},
 
         {"DRCEnable", std::make_tuple(GstElemPropType::kPointer, "enable", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DRCHelper, this, "enable", _1, true))},
         {"DRCMode", std::make_tuple(GstElemPropType::kPointer, "mode", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DRCHelper, this, "mode", _1, true))},
@@ -453,7 +454,8 @@ void MediaPlayerPrivate::MelodPropInitialize() {
     am_melod_props_.bass_management.surround_speaker_right = "no";
     am_melod_props_.bass_management.spk_surr_height_left = false;
     am_melod_props_.bass_management.spk_surr_height_right = false;
-    am_melod_props_.bass_management.corner_freq_bass = 100;
+    am_melod_props_.bass_management.corner_freq_bass_stage1 = 100;
+    am_melod_props_.bass_management.corner_freq_bass_stage2 = 250;
 
     am_melod_props_.drc.enable = 1;
     am_melod_props_.drc.mode = "night_plus";

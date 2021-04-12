@@ -1402,7 +1402,7 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p, bool update_fr
         }
         g_free(spkr_map);
         g_free(config);
-    } else if (key.compare("freq") == 0) {
+    } else if (key.compare("freq_stage1") == 0) {
         bmgt_par_auto_setup_t *payload_ptr = NULL;
         g_object_get(
             G_OBJECT(melod_bassmanagement_), "auto-setup", &payload_ptr, NULL);
@@ -1415,9 +1415,28 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p, bool update_fr
             g_free(payload_ptr);
         }
         if (update_from_audio_manager) {
-            am_melod_props_.bass_management.corner_freq_bass = *static_cast<uint16_t *>(value_p);
-            ADK_LOG_INFO(LOGTAG "%s, am_melod_props_.bass_management.corner_freq_bass updated to "
-               "%d", __func__, am_melod_props_.bass_management.corner_freq_bass);
+            am_melod_props_.bass_management.corner_freq_bass_stage1 =
+                *static_cast<uint16_t *>(value_p);
+            ADK_LOG_INFO(LOGTAG "%s, am_melod_props_.bass_management.corner_freq_bass_stage1 "
+                "updated to %d",__func__, am_melod_props_.bass_management.corner_freq_bass_stage1);
+        }
+    } else if (key.compare("freq_stage2") == 0) {
+        bmgt_par_auto_setup_t *payload_ptr = NULL;
+        g_object_get(
+            G_OBJECT(melod_bassmanagement_), "auto-setup", &payload_ptr, NULL);
+        if (payload_ptr) {
+            payload_ptr->stage2_freq = *static_cast<uint16_t *>(value_p);
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %d \n", payload_ptr->stage2_freq);
+            ADK_LOG_INFO(LOGTAG " value %d \n", payload_ptr->stage2_freq);
+            g_object_set(
+                G_OBJECT(melod_bassmanagement_), "auto-setup", payload_ptr, NULL);
+            g_free(payload_ptr);
+        }
+        if (update_from_audio_manager) {
+            am_melod_props_.bass_management.corner_freq_bass_stage2 =
+                *static_cast<uint16_t *>(value_p);
+            ADK_LOG_INFO(LOGTAG "%s, am_melod_props_.bass_management.corner_freq_bass_stage2 "
+                "updated to %d",__func__, am_melod_props_.bass_management.corner_freq_bass_stage2);
         }
     } else {
         ADK_LOG_ERROR(LOGTAG " key %s not supported", key);
@@ -1880,9 +1899,13 @@ void MediaPlayerPrivate::MelodBMInit(){
         " value : %d", __func__, am_melod_props_.bass_management.spk_surr_height_right);
     BMHelper("surr_h_right", &am_melod_props_.bass_management.spk_surr_height_right);
 
-    ADK_LOG_INFO(LOGTAG "%s am_melod_props_.bass_management.corner_freq_bass value : %d",
-        __func__, am_melod_props_.bass_management.corner_freq_bass);
-    BMHelper("freq", &am_melod_props_.bass_management.corner_freq_bass);
+    ADK_LOG_INFO(LOGTAG "%s am_melod_props_.bass_management.corner_freq_bass_stage1 value : %d",
+        __func__, am_melod_props_.bass_management.corner_freq_bass_stage1);
+    BMHelper("freq_stage1", &am_melod_props_.bass_management.corner_freq_bass_stage1);
+
+    ADK_LOG_INFO(LOGTAG "%s am_melod_props_.bass_management.corner_freq_bass_stage2 value : %d",
+        __func__, am_melod_props_.bass_management.corner_freq_bass_stage2);
+    BMHelper("freq_stage2", &am_melod_props_.bass_management.corner_freq_bass_stage2);
 }
 
 
@@ -2105,9 +2128,13 @@ void MediaPlayerPrivate::MelodInit() {
             " value : %d", __func__, am_melod_props_.bass_management.spk_surr_height_right);
         BMHelper("surr_h_right", &am_melod_props_.bass_management.spk_surr_height_right);
 
-        ADK_LOG_INFO(LOGTAG "%s am_melod_props_.bass_management.corner_freq_bass value : %d",
-            __func__, am_melod_props_.bass_management.corner_freq_bass);
-        BMHelper("freq", &am_melod_props_.bass_management.corner_freq_bass);
+        ADK_LOG_INFO(LOGTAG "%s am_melod_props_.bass_management.corner_freq_bass_stage1 value : %d",
+            __func__, am_melod_props_.bass_management.corner_freq_bass_stage1);
+        BMHelper("freq_stage1", &am_melod_props_.bass_management.corner_freq_bass_stage1);
+
+        ADK_LOG_INFO(LOGTAG "%s am_melod_props_.bass_management.corner_freq_bass_stage2 value : %d",
+            __func__, am_melod_props_.bass_management.corner_freq_bass_stage2);
+        BMHelper("freq_stage2", &am_melod_props_.bass_management.corner_freq_bass_stage2);
     }
 }  // namespace adk
 
