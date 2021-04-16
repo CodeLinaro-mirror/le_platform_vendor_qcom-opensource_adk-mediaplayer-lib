@@ -138,6 +138,10 @@ class MediaPlayer {
          *gstreamer pipeline */
         EnableLiveSource = 0x04,
 
+        /** In livesource path, DolbyPostProcessing flag will disable dolby and dts decoders,
+         * post processing plugins in the mediapplayer  */
+        DisableDolbyPostProcessing = 0x08,
+
     };
 
     using Properties = std::map<std::string, std::string>;

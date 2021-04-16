@@ -56,6 +56,7 @@ MediaPlayerPrivate::MediaPlayerPrivate() {
     config_ = adk::config::Config::Create(CONFIG_FILENAME);
     InitPPPropMatchTables();
     DapPropInitialize();
+    MelodPropInitialize();
     InitDelayTables();
 }
 
@@ -996,13 +997,17 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                 ADK_LOG_INFO(LOGTAG "%s:Init Elements failed", __func__);
                 return false;
             }
-
-            /* Create decoder-bin and different decoder elements */
-            if (CreateDecoders() < 0) {
-                ADK_LOG_INFO(LOGTAG "%s:Decoder elments creation failed", __func__);
-                return false;
+            if(!(flags & MediaPlayer::Flags::DisableDolbyPostProcessing)){
+                ADK_LOG_INFO(LOGTAG " %s:%d Dolby is not disabled\n", __func__, __LINE__);
+                /* Create decoder-bin and different decoder elements */
+                if (CreateDecoders() < 0) {
+                    ADK_LOG_INFO(LOGTAG "%s:Decoder elments creation failed", __func__);
+                    return false;
+                } else {
+                    InitDecPropMatchTables();
+                }
             } else {
-                InitDecPropMatchTables();
+                ADK_LOG_INFO(LOGTAG " %s:%d Dolby is disabled for BT\n", __func__, __LINE__);
             }
 
             /* Register callbacks for PCM and Dolby stream detect parser */
@@ -1137,11 +1142,16 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
         ADK_LOG_DEBUG(LOGTAG " Final TTP offset: %" PRIu64, ttp_offset);
 
         if (is_live_src_) {
-            if (!MakePPPlugins()) {
-                ADK_LOG_ERROR(LOGTAG "Couldn't create all PP plugins from topology\n");
-                return -1;
+            if(!(flags & MediaPlayer::Flags::DisableDolbyPostProcessing)){
+                ADK_LOG_INFO(LOGTAG " %s:%d Dolby is not disabled\n", __func__, __LINE__);
+                if (!MakePPPlugins()) {
+                    ADK_LOG_ERROR(LOGTAG "Couldn't create all PP plugins from topology\n");
+                    return -1;
+                } else {
+                    ADK_LOG_INFO(LOGTAG "Created required PP plugins from topology\n");
+                }
             } else {
-                ADK_LOG_INFO(LOGTAG "Created required PP plugins from topology\n");
+                ADK_LOG_INFO(LOGTAG " %s:%d Dolby is disabled for BT\n", __func__, __LINE__);
             }
         }
     }
@@ -1151,8 +1161,13 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
     //       factory making post processing elements appropriately. the below is added as by the
     //       time InitPPElementWithSystemValue is called, dbus connection was not yet established.
     if (is_live_src_) {
-        if (IsAudioManagerAvailable()) {
-            InitPPsWithSystemValue();
+        if(!(flags & MediaPlayer::Flags::DisableDolbyPostProcessing)){
+            ADK_LOG_INFO(LOGTAG " %s:%d Dolby is not disabled\n", __func__, __LINE__);
+            if (IsAudioManagerAvailable()) {
+                InitPPsWithSystemValue();
+            }
+        } else {
+            ADK_LOG_INFO(LOGTAG " %s:%d Dolby is disabled for BT\n", __func__, __LINE__);
         }
     }
 
@@ -1673,6 +1688,7 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
             device_status_ = GST_DEVICE_ACTIVE;
             gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_PLAYING);
             cur_stream_type_ = GST_STREAM_TYPE_DSD;
+            cur_codec_type_ = GST_CODEC_TYPE_DSD;
         } else if (dsd_path_ == DSD_PATH_NATIVE) {
             ADK_LOG_INFO(LOGTAG " forming pipeline for native DSD");
             g_object_set (G_OBJECT(accumulator_), "do-accumulate", TRUE, "do-timestamp", TRUE, "out-buf-size", blocksize_, NULL);
@@ -1705,6 +1721,7 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
             device_status_ = GST_DEVICE_ACTIVE;
             gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_PLAYING);
             cur_stream_type_ = GST_STREAM_TYPE_DSD;
+            cur_codec_type_ = GST_CODEC_TYPE_DSD;
         }
     } else {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "Incoming stream type is ENCODED");
@@ -3853,19 +3870,6 @@ int MediaPlayerPrivate::LinkMelodBin(GstElement *element) {
         sink = pulsesink_;
     }
 
-    if(cur_codec_type_ == GST_CODEC_TYPE_DTSX){
-        ADK_LOG_INFO(LOGTAG " The current codec is DTSX\n");
-        ModifyDrcReferenceLevel(-19);
-    } else if(cur_stream_type_ == GST_STREAM_TYPE_PCM){
-        ADK_LOG_INFO(LOGTAG " The current stream is PCM\n");
-        ModifyDrcReferenceLevel(-20);
-    }
-
-    mbdrc_par_mode_t *payload_ptr1 = NULL;
-    g_object_get(
-        G_OBJECT(melod_drc_), "mode", &payload_ptr1, NULL);
-    g_print("The new reference value is %d\n", payload_ptr1->refLevel);
-
     ADK_LOG_INFO(LOGTAG " linking..%s->melod\n", name);
     GST_DEBUG_OBJECT(pipeline_, "linking..%s->melod", name);
     if (!gst_element_link(element, melod_postproc_bin_)) {
@@ -3896,7 +3900,7 @@ int MediaPlayerPrivate::LinkMelodBin(GstElement *element) {
     } else {
         ADK_LOG_INFO(LOGTAG "linked melod to sink\n");
         if(cur_stream_type_ == GST_STREAM_TYPE_PCM)
-                MelodLink();
+            MelodLink();
     }
     return 0;
 }
@@ -3936,7 +3940,6 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
 
     pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "neuralx");
     if(pp_element){
-            g_print("DTSXDEC is freed\n");
             ADK_LOG_INFO(LOGTAG " Ref count of dtsxdec before is %d",
             GST_OBJECT_REFCOUNT_VALUE(G_OBJECT(livesrc_decoders_.dtsxdec)));
             g_object_unref(livesrc_decoders_.dtsxdec);
@@ -5940,7 +5943,7 @@ void MediaPlayerPrivate::stream_type_changed(gst_stream_type_t new_stream_type,
     gst_stream_type_t stream_type;
 
     stream_type_string = stream_type_to_string(new_stream_type, codec_type);
-    ADK_LOG_INFO("%s Enter stream_type %d code_type %d stream type string %s "
+    ADK_LOG_INFO("%s Enter stream_type %d codec_type %d stream type string %s "
         "current_stream_format_ %d\n", __func__, new_stream_type, codec_type,
         stream_type_string, current_stream_format_);
 
@@ -5989,7 +5992,7 @@ void MediaPlayerPrivate::stream_type_changed(gst_stream_type_t new_stream_type,
     //trigger DetectedFormat Signal
     SendMessageSignal(MediaPlayer::MessageSignal::DETECTED_FORMAT, FALSE,
         get_current_stream_format());
-    ADK_LOG_INFO("%s Exit stream_type %d code_type %d stream type string %s "
+    ADK_LOG_INFO("%s Exit stream_type %d codec_type %d stream type string %s "
         "current_stream_format_ %d\n", __func__, new_stream_type, codec_type,
         stream_type_string, current_stream_format_);
 }
@@ -7065,10 +7068,10 @@ void MediaPlayerPrivate::UpdateVolumeRelatedPropsOnDapModeUpdate(int32_t mode) {
     } else {
         // map {Dap Mode: volume plugin property value, meloDdrc reference property value}
         std::unordered_map<int32_t,std::tuple<double,int16_t>> VolumePropMap = {
-            {0, std::make_tuple(0.035, -29)}, //DATMOS_DAP_MOVIE
-            {1, std::make_tuple(0.035, -29)}, //DATMOS_DAP_MUSIC
-            {2, std::make_tuple(0.035, -29)}, //DATMOS_DAP_NIGHT
-            {3, std::make_tuple(0.035, -29)}  //DATMOS_DAP_OFF
+            {0, std::make_tuple(0.11, -29)}, //DATMOS_DAP_MOVIE
+            {1, std::make_tuple(0.11, -29)}, //DATMOS_DAP_MUSIC
+            {2, std::make_tuple(0.11, -29)}, //DATMOS_DAP_NIGHT
+            {3, std::make_tuple(0.11, -29)}  //DATMOS_DAP_OFF
         };
 
         if (VolumePropMap.find(mode) != VolumePropMap.end()) {
@@ -7337,8 +7340,11 @@ const char * MediaPlayerPrivate::codec_type_to_string(gst_codec_type_t codec_typ
             return "WMA";
         case GST_CODEC_TYPE_ALS:
             return "ALS";
+        case GST_CODEC_TYPE_DSD:
+            return "DSD";
         default:
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: Invalid codec type", __func__);
+            ADK_LOG_INFO(LOGTAG " %s: Invalid codec type: %d", __func__, codec_type);
     }
 
     return NULL;
