@@ -3041,6 +3041,7 @@ void MediaPlayerPrivate::MelodLink() {
     GstPad *pad = NULL;
     GstCaps *i_caps_format, *i_caps_matrix, *i_caps_around, *i_caps_bm;
     int input_height_channels = 0;
+
     // empty the bin
     EmptyMelodBin();
     g_print("The channel count and channel mask initially in melodlink are %d and %0x respectively\n", channel_count_, channel_mask_);
