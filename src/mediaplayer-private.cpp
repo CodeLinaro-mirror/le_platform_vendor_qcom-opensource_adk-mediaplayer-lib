@@ -1597,10 +1597,14 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
         "SetSource sem_wait exit \n");
     ADK_LOG_INFO(LOGTAG "SetSource sem_wait exit \n");
     player_info_ = info;
-    if (!StopActivePlayers()) {
-        ADK_LOG_ERROR(LOGTAG " %s Unable to stop current running player",__func__);
-        return false;
+    if(!is_relaunch_){
+        ADK_LOG_DEBUG(LOGTAG " Not a relaunch\n");
+        if (!StopActivePlayers()) {
+            ADK_LOG_ERROR(LOGTAG " %s Unable to stop current running player",__func__);
+            return false;
+        }
     }
+    is_relaunch_ = false;
     /* Set device name to source, caps to capsfilter and
         add source and capsfilter to pipeline */
     if (CreateSourceBin(info) < 0) {
@@ -2609,6 +2613,27 @@ void MediaPlayerPrivate::UpdateVolumeLeveler(){
         ADK_LOG_INFO(LOGTAG " %s value of volume leveler amount after updating is : %d\n", __func__, vol->volume_leveler_amount);
         ADK_LOG_INFO(LOGTAG " %s value of volume leveler enable after updating is : %d\n", __func__, vol->volume_leveler_enable);
     }
+}
+
+bool MediaPlayerPrivate::RelaunchPipeline(){
+    ADK_LOG_DEBUG(LOGTAG " Realaunching the pipeline for the property to come in effect\n");
+    GstState curState;
+    GstState pending;
+
+    auto stateChangeRet = gst_element_get_state(GST_ELEMENT(pipeline_), &curState, &pending, GST_CLOCK_TIME_NONE);
+    // Only stop if currently not stopped.
+    if (curState != GST_STATE_NULL) {
+        ADK_LOG_INFO(LOGTAG "DeviceRemoved State curState NULL \n");
+        is_relaunch_ = true;
+        DeviceRemoved();
+        ADK_LOG_DEBUG(LOGTAG " Device removal is done\n");
+        if(!SetSource(player_info_)){
+            ADK_LOG_ERROR(LOGTAG " Unable to restart pipeline\n");
+            return false;
+        }
+        ADK_LOG_DEBUG(LOGTAG " Able to restart pipeline\n");
+    }
+    return true;
 }
 
 int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
@@ -4230,13 +4255,6 @@ bool MediaPlayerPrivate::MakePPPlugins() {
             if ((k->plugin_name.compare(adk::mediaplayerlib::kMelodBassManagement)) == 0) {
                 g_print(" bass-management is present in topology for %s\n", j->codec_name.c_str());
                 is_bm_enable[j->codec_name] = true;
-                // for(auto it = is_bm_enable.begin(); it != is_bm_enable.end(); ++it){
-                //     g_print("FOR\n");
-                //     if(it->first.compare(j->codec_name) == 0){
-                //         g_print("BM is enabled for %s coded\n", j->codec_name.c_str());
-                //         it->second = true;
-                //     }
-                // }
             }
             for (auto itr = PluginNameToElement.begin(); itr != PluginNameToElement.end(); ++itr) {
                 if (itr->first.compare(k->plugin_name) == 0) {
@@ -5446,6 +5464,12 @@ void MediaPlayerPrivate::DapStaticPropUpdate(std::string key, void *value) {
 
     if (updated) {
         dap_props.static_params.is_static_params_updated = true;
+        bool res = RelaunchPipeline();
+        if(!res){
+            ADK_LOG_ERROR(LOGTAG " %s:%d Unable to relaunch pipeline\n", __func__, __LINE__);
+        }
+        else
+            ADK_LOG_ERROR(LOGTAG " %s:%d Able to relaunch pipeline\n", __func__, __LINE__);
     }
 }
 
@@ -5747,6 +5771,9 @@ void MediaPlayerPrivate::GetElemProperty(GstElement *elem, std::string prop_name
             break;
     }
 }
+
+
+
 
 void MediaPlayerPrivate::GetIDECSamplingRate(void *value, int *r) {
     ADK_LOG_INFO("%s, " LOGTAG " %s is currently supported for only DSD",
@@ -7238,6 +7265,8 @@ void MediaPlayerPrivate::UpdateVolumeRelatedPropsOnDapModeUpdate(int32_t mode) {
 
 void MediaPlayerPrivate::DirectDecodingConfigure(uint64_t *ch_mask) {
     ADK_LOG_INFO(LOGTAG " In %s\n", __func__);
+    GstElement *element;
+    element = gst_bin_get_by_name(GST_BIN(pipeline_), "datdownmix");
     direct_decoding_config_t direct_dec_params = {0};
     if (livesrc_decoders_.ddpdec) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "Setting DDP for direct-decoding mode");
@@ -7246,8 +7275,8 @@ void MediaPlayerPrivate::DirectDecodingConfigure(uint64_t *ch_mask) {
         /* Set Ddpdec for direct-decoding */
         g_object_set(G_OBJECT(livesrc_decoders_.ddpdec), "direct-decode-enable", TRUE, "joc-enable", FALSE, "running-mode", 0, "channel-config",
             direct_dec_params.dec_ch_config, "lfe", direct_dec_params.v_lfe, NULL);
-        // g_object_set(G_OBJECT(comp_holder->datdownmix), "bypass", direct_dec_params.dmx_bypass, "speakers",
-        //     direct_dec_params.dmx_config, "matpcmmode", FALSE, NULL);
+        g_object_set(G_OBJECT(element), "bypass", direct_dec_params.dmx_bypass, "speakers",
+            direct_dec_params.dmx_config, "matpcmmode", FALSE, NULL);
     } else{
         GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby Digital Plus decoder not found! No direct decoding mode will be supported!");
         ADK_LOG_WARNING(LOGTAG "Dolby Digital Plus decoder not found! No direct decoding mode will be supported!\n");
@@ -7443,11 +7472,17 @@ void MediaPlayerPrivate::SetIDECDolbyDirectDecodingEn(void *value, int *r){
             app_name_.c_str(), *(static_cast<int32_t *>(value)));
     if((*(static_cast<int32_t *>(value)))  >= 1){
         is_doldy_direct_decoding_enabled_ = true;
-        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_ONLY;
+        ADK_LOG_DEBUG(LOGTAG " %s:%d Dolby direct decoding is enabled\n", __func__, __LINE__);
+        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR;
     } else {
+        ADK_LOG_DEBUG(LOGTAG " Dolby direct decoding is not enabled\n");
         is_doldy_direct_decoding_enabled_ = false;
-        dolby_graph_ = GST_GRAPH_TYPE_IIDK;
     }
+    ADK_LOG_DEBUG(LOGTAG " Relaunching the pipeline now for dolby direct decoding to come into effect\n");
+    if(!RelaunchPipeline())
+        ADK_LOG_ERROR(LOGTAG " %s:%d Unable to relaunch pipeline\n", __func__, __LINE__);
+    else
+        ADK_LOG_ERROR(LOGTAG " %s:%d Able to relaunch pipeline\n", __func__, __LINE__);
 
 }
 
