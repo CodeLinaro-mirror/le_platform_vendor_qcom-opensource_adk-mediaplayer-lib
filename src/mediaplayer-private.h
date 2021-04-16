@@ -1386,6 +1386,7 @@ class MediaPlayerPrivate {
     bool is_stream_pcm_ = false;
     bool is_stream_dsd_ = false;
     bool is_doldy_direct_decoding_enabled_ = false;
+    bool is_dap_enabled_ = false;
 
     // Gst Elements
     std::thread thread_;
@@ -1674,6 +1675,8 @@ class MediaPlayerPrivate {
     bool AddMelodBinToPipeline();
     int LinkMelodBin(GstElement *element);
     void UpdateVolumeLeveler();
+    int LinkDap(GstElement *element);
+    void MelodBMInit();
 
     void SetupDelayProbe(GstElement *element);
     static GstPadProbeReturn DelayPadProbeCallback(

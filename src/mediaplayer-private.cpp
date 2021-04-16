@@ -3208,8 +3208,7 @@ GstPadProbeReturn MediaPlayerPrivate::MelodBinPadProbeCallback(
             ADK_LOG_DEBUG(LOGTAG " The channel mask  after updation is %0x\n", priv->channel_mask_);
 
             ADK_LOG_DEBUG(LOGTAG " The channel count after updation is %d\n", priv->channel_count_);
-            if(priv->cur_stream_type_ != GST_STREAM_TYPE_PCM)
-                priv->MelodLink();
+            priv->MelodLink();
             ADK_LOG_DEBUG(LOGTAG " Unblocking melobin pad probe\n");
             gst_element_sync_state_with_parent(priv->melod_postproc_bin_);
             return GST_PAD_PROBE_PASS;
@@ -3662,7 +3661,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                     return GST_PAD_PROBE_DROP;
                 }
                 ADK_LOG_INFO(LOGTAG "unblocking pcmdetector blocked pad");
-                g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, priv->disable_drc_);
+                g_print("%s:%d Is DRc disabled:%d\n", __func__,  __LINE__, priv->disable_drc_);
                 if(priv->plugin_vector_.size() > 0){
                     for (auto it = priv->plugin_vector_.begin(); it != priv->plugin_vector_.end(); ++it) {
                         g_object_get(*it, "name", &plugin_name, NULL);
@@ -3675,7 +3674,22 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 }
 
                 if(!priv->disable_drc_ || priv->is_melod_bm_present_) {
-                    gst_element_sync_state_with_parent(priv->melod_postproc_bin_);
+                    if(priv->is_dap_enabled_){
+                        state = gst_element_set_state(priv->melod_audioconvert_bm_, GST_STATE_PLAYING);
+                        if (state == GST_STATE_CHANGE_FAILURE) {
+                            ADK_LOG_ERROR(LOGTAG "Bass management audioconvert Setting to playing state failed \n");
+                            return GST_PAD_PROBE_DROP;
+                        }
+                        ADK_LOG_INFO(LOGTAG " Bass management audioconvert Setting to playing state successfull\n");
+                        state = gst_element_set_state(priv->melod_bassmanagement_, GST_STATE_PLAYING);
+                        if (state == GST_STATE_CHANGE_FAILURE) {
+                            ADK_LOG_ERROR(LOGTAG "Melod Bassmanagement Setting to playing state failed \n");
+                            return GST_PAD_PROBE_DROP;
+                        }
+                        ADK_LOG_INFO(LOGTAG " Melod Bassmanagement  Setting to playing state successfull\n");
+                    } else {
+                        gst_element_sync_state_with_parent(priv->melod_postproc_bin_);
+                    }
                 }
                 state = gst_element_set_state(GST_ELEMENT(priv->pulsedirectsink_), GST_STATE_PLAYING);
                 if(state == GST_STATE_CHANGE_FAILURE){
@@ -3909,8 +3923,103 @@ int MediaPlayerPrivate::LinkMelodBin(GstElement *element) {
         return -1;
     } else {
         ADK_LOG_INFO(LOGTAG "linked melod to sink\n");
-        if(cur_stream_type_ == GST_STREAM_TYPE_PCM)
-            MelodLink();
+    }
+    return 0;
+}
+
+int MediaPlayerPrivate::LinkDap(GstElement *element){
+    ADK_LOG_DEBUG(LOGTAG "In function %s\n", __func__);
+    GstCaps *i_caps_bm;
+    GstElement *sink;
+    GstElement *temp;
+    gchar *name;
+    gchar *name2;
+
+    if (is_ttp_enabled_) {
+        ADK_LOG_INFO(LOGTAG "Sink used is pulsedirectsink");
+        sink = pulsedirectsink_;
+    } else {
+        ADK_LOG_INFO(LOGTAG "Sink used is pulsesink");
+        sink = pulsesink_;
+    }
+    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT,
+        sink);
+    ADK_LOG_INFO(LOGTAG "adding sink to pipeline");
+    if (!gst_bin_add(GST_BIN(pipeline_), sink)) {
+        ADK_LOG_ERROR(LOGTAG "Sink is not added pipeline\n");
+        return -1;
+    } else {
+        ADK_LOG_INFO(LOGTAG "Sink is added pipeline\n");
+        bin_ele_stacks_.pipeline_stack.push(sink);
+    }
+
+    if(is_melod_bm_present_){
+        ADK_LOG_DEBUG(LOGTAG "Melod BM is present in topology for PCM\n");
+        GstAudioChannelPosition gst_channel_positions[hw_channel_count_];
+
+        std::string channel_str, key;
+        std::vector<std::string> channel_vector;
+        for (int i = 0; (i < hw_channel_count_); i++) {
+            key = "audio.manager.zone1.profile_1.ch_list." + std::to_string(i) + ".ch_label";
+            audiomanager_config_->Read(&channel_str, key);
+            channel_vector.push_back(channel_str);
+        }
+
+        g_print(" Channal vector from db is:\n");
+        for (auto i = channel_vector.begin(); i != channel_vector.end(); ++i)
+            std::cout << *i << "\t";
+        g_print("\n");
+
+        guint64 channel_mask = GetChannelMaskFromChannelMap(hw_channel_count_, channel_vector);
+        ADK_LOG_DEBUG(" The hw channel count at end is %d\n", hw_channel_count_);
+        ADK_LOG_DEBUG(" The channel mask from calculation is %0x\n", channel_mask);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "channel mask from calculation is = %0x", channel_mask);
+
+        if (melod_bassmanagement_ && melod_audioconvert_bm_) {
+            g_print("Melod BassManagement will be added\n");
+            i_caps_bm = gst_caps_new_simple("audio/x-raw",
+                "channels", G_TYPE_INT, hw_channel_count_,
+                "channel-mask", GST_TYPE_BITMASK, channel_mask,
+                "format", G_TYPE_STRING, "S32LE",
+                "layout", G_TYPE_STRING, "interleaved",
+                NULL);
+            GValue v = G_VALUE_INIT;
+            g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
+            g_object_set_property(G_OBJECT(melod_audioconvert_bm_), "mix-matrix", &v);
+            g_value_unset(&v);
+
+            gst_bin_add(GST_BIN(pipeline_), melod_audioconvert_bm_);
+            gst_bin_add(GST_BIN(pipeline_), melod_bassmanagement_);
+            ADK_LOG_DEBUG(LOGTAG " Linking %s to audioconvert\n", name);
+            if(gst_element_link(element, melod_audioconvert_bm_)){
+                ADK_LOG_DEBUG(LOGTAG " Linked %s to audioconvert\n", name);
+            } else {
+                ADK_LOG_DEBUG(LOGTAG "Couldn't link %s to audioconvert\n", name);
+                return -1;
+            }
+            ADK_LOG_DEBUG(LOGTAG " Linking audioconvert to melod_bassmanagement\n");
+            if (!gst_element_link_pads_filtered(melod_audioconvert_bm_, "src", melod_bassmanagement_, "sink", i_caps_bm)) {
+                ADK_LOG_ERROR(LOGTAG "Couldn't link audioconvert and melod Bassmanagement\n");
+                return -1;
+            } else {
+                ADK_LOG_DEBUG(LOGTAG "linked audioconvert and melod Bassmanagement\n");
+            }
+            temp = melod_bassmanagement_;
+            MelodBMInit();
+        }
+    } else {
+        ADK_LOG_DEBUG(LOGTAG "Melod BM is not present in topology for PCM\n");
+        temp = element;
+    }
+    g_object_get(G_OBJECT(temp), "name", &name2, NULL);
+    ADK_LOG_INFO(LOGTAG " linking..%s->sink\n", name2);
+    GST_DEBUG_OBJECT(pipeline_, "linking..%s->sink", name2);
+
+    if (!gst_element_link(temp, sink)) {
+        ADK_LOG_ERROR(LOGTAG " Could not link %s to sink\n", name2);
+        return -1;
+    } else {
+        ADK_LOG_INFO(LOGTAG "linked %s to sink\n", name2);
     }
     return 0;
 }
@@ -3936,6 +4045,7 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
 
     pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "dap");
     if(pp_element){
+        is_dap_enabled_ = true;
         disable_drc_ = true;
         g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, disable_drc_);
         dap_props.static_params.speakers = spkr_mask_;
@@ -3974,6 +4084,16 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
             ADK_LOG_INFO(LOGTAG "PP plugins linked properly\n");
         }
         temp = plugin_vector_.back();
+    }
+    if(is_dap_enabled_){
+        ADK_LOG_DEBUG(LOGTAG " DAP post processing is enabled for PCM stream\n");
+        if(LinkDap(plugin_vector_.back()) < 0){
+            ADK_LOG_ERROR(LOGTAG "Couldn't  add and link DAP\n");
+            return -1;
+        } else {
+            ADK_LOG_DEBUG(LOGTAG "Added and linked DAP\n");
+            return 0;
+        }
     }
 exit:
     if (LinkMelodBin(temp) < 0) {
