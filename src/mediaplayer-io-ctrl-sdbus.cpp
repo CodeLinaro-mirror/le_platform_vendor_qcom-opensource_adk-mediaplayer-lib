@@ -951,9 +951,10 @@ void MediaPlayerPrivate::UpdatePlayerList(std::string old_owner, std::string nam
 }
 
 void MediaPlayerPrivate::CurrentPlayers() {
-    ADK_LOG_DEBUG(LOGTAG "%s Current player list is:",__func__);
+    ADK_LOG_DEBUG("%s, " LOGTAG "%s Current player list is:", app_name_.c_str(), __func__);
     for (auto iter = player_list_.begin(); iter != player_list_.end(); ++iter) {
-        ADK_LOG_DEBUG(LOGTAG " owner: %s, name: %s", iter->first.c_str(), iter->second.c_str());
+        ADK_LOG_DEBUG("%s, "LOGTAG " owner: %s, name: %s", app_name_.c_str(),
+            iter->first.c_str(), iter->second.c_str());
     }
 
 }
@@ -1803,6 +1804,88 @@ uint16_t MediaPlayerPrivate::PositionToCHIDAround(GstAudioChannelPosition positi
     return chid;
 }
 
+void MediaPlayerPrivate::MelodBMInit(){
+    ADK_LOG_INFO(LOGTAG "initializing melod_bassmanagement");
+
+    int max_channel = hw_channel_count_;
+    // BassManagement supports max channel configuration 7.1.4,
+    // so max number of hw_channel_count_ supported is 12
+    if (max_channel > 12) {
+        max_channel = 12;
+    }
+    bmgt_par_ch_spkr_map_t *spkr_map = (bmgt_par_ch_spkr_map_t *)malloc((sizeof(bmgt_par_ch_spkr_t) * (max_channel)));
+    g_assert(spkr_map);
+    channel_position_.resize(max_channel);
+    std::string key;
+    std::string channel_str;
+    for (int i = 0; i < max_channel; i++) {
+        key = "audio.manager.zone1.profile_1.ch_list." + std::to_string(i) + ".ch_label";
+        audiomanager_config_->Read(&channel_str, key);
+        spkr_map->ch_spkr[i].id = StrToCHID(channel_str);
+        channel_position_[i] = spkr_map->ch_spkr[i].id;
+        if (spkr_map->ch_spkr[i].id != BMGT_CHID_LFE)
+            spkr_map->ch_spkr[i].size = BMGT_SIZE_SMALL;
+        else
+            spkr_map->ch_spkr[i].size = BMGT_SIZE_LARGE;
+    }
+
+    // Setting BMGT CONFIG
+    // Get default values of BMGT CONFIG from plugin
+    bmgt_config_t *config = NULL;
+    g_object_get(G_OBJECT(melod_bassmanagement_), "bmgt-config", &config, NULL);
+    if (config) {
+        // modify properties
+        config->channel_count = hw_channel_count_;           // total hw_channel_count_ containing height
+        config->height_channel_count = hw_height_channels_;  // get from channel map
+        // set bmgt config
+        g_object_set(G_OBJECT(melod_bassmanagement_), "bmgt-config", config, NULL);
+
+        // set speaker channel map
+        g_object_set(G_OBJECT(melod_bassmanagement_), "ch-spkr-map", spkr_map, NULL);
+    } else {
+        g_printerr("bmgt-config failed to update, melod_bassmanagement is faild to initialize \n");
+        ADK_LOG_INFO(LOGTAG "bmgt-config failed to update, melod_bassmanagement is faild to initialize");
+
+    }
+    g_free(config);
+    g_free(spkr_map);
+
+    char *value_char;
+    std::string value_str;
+    ADK_LOG_INFO(LOGTAG "%s, am_melod_props_.bass_management.enable value : %d", __func__,
+        am_melod_props_.bass_management.enable);
+    BMHelper("enable", &am_melod_props_.bass_management.enable);
+
+    ADK_LOG_INFO(LOGTAG "%s, am_melod_props_.bass_management.sub_woofer_out value : %d",
+        __func__, am_melod_props_.bass_management.sub_woofer_out);
+    BMHelper("sub_woofer_out", &am_melod_props_.bass_management.sub_woofer_out);
+
+    ADK_LOG_INFO(LOGTAG "%s, am_melod_props_.bass_management.surround_speaker_left value : %s",
+        __func__, am_melod_props_.bass_management.surround_speaker_left.c_str());
+    value_str = am_melod_props_.bass_management.surround_speaker_left;
+    value_char = const_cast<char *>(value_str.c_str());
+    BMHelper("surr_spk_left", value_char);
+
+    ADK_LOG_INFO(LOGTAG "%s, am_melod_props_.bass_management.surround_speaker_right value : %s",
+        __func__, am_melod_props_.bass_management.surround_speaker_right.c_str());
+    value_str = am_melod_props_.bass_management.surround_speaker_right;
+    value_char = const_cast<char *>(value_str.c_str());
+    BMHelper("surr_spk_right", value_char);
+
+    ADK_LOG_INFO(LOGTAG "%s, am_melod_props_.bass_management.spk_surr_height_left value : %d",
+        __func__, am_melod_props_.bass_management.spk_surr_height_left);
+    BMHelper("surr_h_left", &am_melod_props_.bass_management.spk_surr_height_left);
+
+    ADK_LOG_INFO(LOGTAG "%s am_melod_props_.bass_management.spk_surr_height_right"
+        " value : %d", __func__, am_melod_props_.bass_management.spk_surr_height_right);
+    BMHelper("surr_h_right", &am_melod_props_.bass_management.spk_surr_height_right);
+
+    ADK_LOG_INFO(LOGTAG "%s am_melod_props_.bass_management.corner_freq_bass value : %d",
+        __func__, am_melod_props_.bass_management.corner_freq_bass);
+    BMHelper("freq", &am_melod_props_.bass_management.corner_freq_bass);
+}
+
+
 void MediaPlayerPrivate::MelodInit() {
     ADK_LOG_INFO(LOGTAG "%s started function", __func__);
 
@@ -2027,6 +2110,8 @@ void MediaPlayerPrivate::MelodInit() {
         BMHelper("freq", &am_melod_props_.bass_management.corner_freq_bass);
     }
 }  // namespace adk
+
+
 
 int MediaPlayerPrivate::HandleEffectsPropertyUpdate(sd_bus_message *m) {
     const char *contents = NULL;
@@ -2471,6 +2556,7 @@ int MediaPlayerPrivate::DBusInit() {
             break;
         }
 
+        GetActivePlayers();
         /// Take a well-known service name so that clients can find us
         if ((stream_type_ == MediaPlayer::StreamType::Music) || (stream_type_ == MediaPlayer::StreamType::ControlOnly)) {
             res = sd_bus_request_name(d_bus, ("org.mpris.MediaPlayer2." + app_name_).c_str(), 0);
@@ -2533,7 +2619,6 @@ int MediaPlayerPrivate::DBusInit() {
         }
 #endif /* PP_CONFIG_ENABLED */
     }
-    GetActivePlayers();
     if ((stream_type_ == MediaPlayer::StreamType::Music) || (stream_type_ == MediaPlayer::StreamType::ControlOnly)) {
         MPRISInit();
     }
@@ -2957,6 +3042,7 @@ void MediaPlayerPrivate::MelodLink() {
     GstPad *pad = NULL;
     GstCaps *i_caps_format, *i_caps_matrix, *i_caps_around, *i_caps_bm;
     int input_height_channels = 0;
+
     // empty the bin
     EmptyMelodBin();
     g_print("The channel count and channel mask initially in melodlink are %d and %0x respectively\n", channel_count_, channel_mask_);
@@ -3105,7 +3191,6 @@ void MediaPlayerPrivate::MelodLink() {
         gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_);
         elements_order.push_back(melod_audioconvert_around_);
     }
-    //}
     GstAudioChannelPosition gst_channel_positions[hw_channel_count_];
 
     std::string channel_str, key;
@@ -3679,10 +3764,12 @@ void MediaPlayerPrivate::ReadDSPTopologies() {
             "GetSupportedTopologies"
             );
         if (r < 0) {
-            ADK_LOG_INFO("%s, " LOGTAG " %s sd_bus_call_method failed %d", app_name_.c_str(), __func__, r);
+            ADK_LOG_INFO("%s, " LOGTAG " %s sd_bus_call_method failed %d", app_name_.c_str(),
+                __func__, r);
         } else {
 
-            ADK_LOG_INFO(LOGTAG "%s dbus message method success", __func__);
+            ADK_LOG_INFO("%s, " LOGTAG "%s dbus message method success", app_name_.c_str(),
+                __func__);
             r = sd_bus_call(pa_d_bus, m, -1, &error, &reply);
             if (r < 0) {
                 ADK_LOG_ERROR(LOGTAG "dbus call failed %s:%s", strerror(-r), error.message);
@@ -3994,9 +4081,28 @@ void MediaPlayerPrivate::GetActivePlayers() {
             ADK_LOG_ERROR(LOGTAG "Failed to get user bus: \n");
             break;
         }
+
+        std::string owner_rule = "type='signal',sender='org.freedesktop.DBus',path='/org/freedesktop/DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged'";
+
+        // Add match for the name owner change sinal on the bus name to handle event changes
+        int ret = sd_bus_add_match(d_bus, NULL, owner_rule.c_str(), NameOwnerChangedCb, this);
+        if (ret < 0) {
+            ADK_LOG_ERROR(LOGTAG "Failed to add match for NameOwnerChanged\n");
+            break;
+        }
+
+        std::string prop_rule = "type='signal',path='/org/mpris/MediaPlayer2',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'";
+
+        // Add match for the property change sinal on the bus name to handle event changes
+        ret = sd_bus_add_match(d_bus, NULL, prop_rule.c_str(), MprisPropertiesChangedCb, this);
+        if (ret < 0) {
+            ADK_LOG_ERROR(LOGTAG "Failed to add match for PropertiesChanged\n");
+            break;
+        }
+
         // Get already available player services on the session bus
         std::lock_guard<std::mutex> bus_lock(dbus_mutex_);
-        int ret = sd_bus_call_method(d_bus, "org.freedesktop.DBus",
+        ret = sd_bus_call_method(d_bus, "org.freedesktop.DBus",
             "/org/freedesktop/DBus", "org.freedesktop.DBus",
             "ListNames", &error, &m, NULL);
         if (ret < 0) {
@@ -4029,24 +4135,6 @@ void MediaPlayerPrivate::GetActivePlayers() {
         ret = sd_bus_message_exit_container(m);
         if (ret < 0) {
             ADK_LOG_ERROR(LOGTAG "Failed to parse response message %s\n", strerror(-ret));
-            break;
-        }
-
-        std::string prop_rule = "type='signal',path='/org/mpris/MediaPlayer2',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'";
-
-        // Add match for the property change sinal on the bus name to handle event changes
-        ret = sd_bus_add_match(d_bus, NULL, prop_rule.c_str(), MprisPropertiesChangedCb, this);
-        if (ret < 0) {
-            ADK_LOG_ERROR(LOGTAG "Failed to add match for PropertiesChanged\n");
-            break;
-        }
-
-        std::string owner_rule = "type='signal',sender='org.freedesktop.DBus',path='/org/freedesktop/DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged'";
-
-        // Add match for the name owner change sinal on the bus name to handle event changes
-        ret = sd_bus_add_match(d_bus, NULL, owner_rule.c_str(), NameOwnerChangedCb, this);
-        if (ret < 0) {
-            ADK_LOG_ERROR(LOGTAG "Failed to add match for NameOwnerChanged\n");
             break;
         }
     } while (0);

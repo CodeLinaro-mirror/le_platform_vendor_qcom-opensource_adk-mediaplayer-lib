@@ -1122,20 +1122,20 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
 
     // Wait until the thread is actually created
     cond_.wait(lock_, [this] { return thread_running_; });
-    if (PABusInit() < 0) {
-        ADK_LOG_ERROR(LOGTAG "Pulse Audio DBus init failed");
-    } else {
-        ADK_LOG_INFO(LOGTAG "Pulse Audio DBus init success");
-        ReadDSPTopologies();
-    }
 
 #if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     if (DBusInit() < 0) {
-        ADK_LOG_ERROR(LOGTAG "DBusInit failed\n");
+        ADK_LOG_ERROR("%s, " LOGTAG "DBusInit failed\n", app_name_.c_str());
         return false;
 #endif
     } else {
-        ADK_LOG_INFO(LOGTAG "DBusInit successfull\n");
+        ADK_LOG_INFO("%s, " LOGTAG "DBusInit successfull\n", app_name_.c_str());
+        if (PABusInit() < 0) {
+            ADK_LOG_ERROR("%s, " LOGTAG "Pulse Audio DBus init failed", app_name_.c_str());
+        } else {
+            ADK_LOG_INFO("%s, " LOGTAG "Pulse Audio DBus init success", app_name_.c_str());
+            ReadDSPTopologies();
+        }
         uint64_t total_delay = GetTotalDelay();
         ADK_LOG_DEBUG(LOGTAG " Delay reported by Pipeline+Source: %" PRIu64, total_delay);
         uint64_t ttp_offset = ComputeTTPOffset(total_delay, true);
@@ -1597,10 +1597,14 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
         "SetSource sem_wait exit \n");
     ADK_LOG_INFO(LOGTAG "SetSource sem_wait exit \n");
     player_info_ = info;
-    if (!StopActivePlayers()) {
-        ADK_LOG_ERROR(LOGTAG " %s Unable to stop current running player",__func__);
-        return false;
+    if(!is_relaunch_){
+        ADK_LOG_DEBUG(LOGTAG " Not a relaunch\n");
+        if (!StopActivePlayers()) {
+            ADK_LOG_ERROR(LOGTAG " %s Unable to stop current running player",__func__);
+            return false;
+        }
     }
+    is_relaunch_ = false;
     /* Set device name to source, caps to capsfilter and
         add source and capsfilter to pipeline */
     if (CreateSourceBin(info) < 0) {
@@ -1762,9 +1766,19 @@ bool MediaPlayerPrivate::SetSource(std::string uri) {
     if (!gst_uri_is_valid(uri.c_str()))
         return false;
 
-    if(!StopActivePlayers()) {
-        ADK_LOG_ERROR(LOGTAG " %s Unable to stop current running player",__func__);
-        return false;
+    GstState curState;
+    GstState pending;
+    auto stateChangeRet = gst_element_get_state(GST_ELEMENT(pipeline_), &curState, &pending, GST_CLOCK_TIME_NONE);
+    ADK_LOG_INFO(LOGTAG " %s gst_element_get_state %d,  %d  %d\n",__func__, stateChangeRet, curState, pending);
+    if (GST_STATE_CHANGE_FAILURE == stateChangeRet) {
+       ADK_LOG_INFO(LOGTAG "%s GST_STATE_CHANGE_FAILURE ", __func__);
+    }
+
+    if(curState == GST_STATE_NULL) {
+        if(!StopActivePlayers()) {
+            ADK_LOG_ERROR(LOGTAG " %s Unable to stop current running player",__func__);
+            return false;
+        }
     }
 
     auto ret = gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_READY);
@@ -2499,7 +2513,7 @@ int MediaPlayerPrivate::CreateVirtualxPPBin(GstElement *element) {
             ADK_LOG_ERROR(LOGTAG " Could not link %s to %s", name, name1);
             return -1;
         } else {
-            g_print("Linked %s to %s\n", name, name1);
+            ADK_LOG_INFO(LOGTAG " Linked %s to %s\n", name, name1);
         }
 
         if (link_topology_plugins() < 0) {
@@ -2599,6 +2613,27 @@ void MediaPlayerPrivate::UpdateVolumeLeveler(){
         ADK_LOG_INFO(LOGTAG " %s value of volume leveler amount after updating is : %d\n", __func__, vol->volume_leveler_amount);
         ADK_LOG_INFO(LOGTAG " %s value of volume leveler enable after updating is : %d\n", __func__, vol->volume_leveler_enable);
     }
+}
+
+bool MediaPlayerPrivate::RelaunchPipeline(){
+    ADK_LOG_DEBUG(LOGTAG " Realaunching the pipeline for the property to come in effect\n");
+    GstState curState;
+    GstState pending;
+
+    auto stateChangeRet = gst_element_get_state(GST_ELEMENT(pipeline_), &curState, &pending, GST_CLOCK_TIME_NONE);
+    // Only stop if currently not stopped.
+    if (curState != GST_STATE_NULL) {
+        ADK_LOG_INFO(LOGTAG "DeviceRemoved State curState NULL \n");
+        is_relaunch_ = true;
+        DeviceRemoved();
+        ADK_LOG_DEBUG(LOGTAG " Device removal is done\n");
+        if(!SetSource(player_info_)){
+            ADK_LOG_ERROR(LOGTAG " Unable to restart pipeline\n");
+            return false;
+        }
+        ADK_LOG_DEBUG(LOGTAG " Able to restart pipeline\n");
+    }
+    return true;
 }
 
 int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
@@ -3198,8 +3233,7 @@ GstPadProbeReturn MediaPlayerPrivate::MelodBinPadProbeCallback(
             ADK_LOG_DEBUG(LOGTAG " The channel mask  after updation is %0x\n", priv->channel_mask_);
 
             ADK_LOG_DEBUG(LOGTAG " The channel count after updation is %d\n", priv->channel_count_);
-            if(priv->cur_stream_type_ != GST_STREAM_TYPE_PCM)
-                priv->MelodLink();
+            priv->MelodLink();
             ADK_LOG_DEBUG(LOGTAG " Unblocking melobin pad probe\n");
             gst_element_sync_state_with_parent(priv->melod_postproc_bin_);
             return GST_PAD_PROBE_PASS;
@@ -3414,13 +3448,6 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         }
     }
     priv->cur_codec_type_ = priv->new_codec_type_;
-
-    if(priv->is_bm_enable[priv->current_codec_]){
-        g_print("%s: For %s codec bm is enabled\n", __func__, priv->current_codec_.c_str());
-        priv->is_melod_bm_present_ =  true;
-    } else {
-        priv->is_melod_bm_present_ =  false;
-    }
     if (!decoder) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT,
             "Cannot decode the received content. Decoder not available");
@@ -3641,18 +3668,13 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 priv->cur_stream_type_ = GST_STREAM_TYPE_PCM;
                 priv->current_stream_format_ = STREAM_FORMAT_PCM;
                 priv->current_codec_ = "Others";
-                if(priv->is_bm_enable[priv->current_codec_]){
-                    g_print("For %s codec bm is enabled\n", priv->current_codec_.c_str());
-                    priv->is_melod_bm_present_ =  true;
-                } else {
-                    priv->is_melod_bm_present_ =  false;
-                }
+
                 if (priv->LinkSink(priv->livesrc_parsers_.pcm_stream_detect) < 0) {
                     ADK_LOG_ERROR(LOGTAG "Could not link sink to the pipeline");
                     return GST_PAD_PROBE_DROP;
                 }
                 ADK_LOG_INFO(LOGTAG "unblocking pcmdetector blocked pad");
-                g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, priv->disable_drc_);
+                g_print("%s:%d Is DRc disabled:%d\n", __func__,  __LINE__, priv->disable_drc_);
                 if(priv->plugin_vector_.size() > 0){
                     for (auto it = priv->plugin_vector_.begin(); it != priv->plugin_vector_.end(); ++it) {
                         g_object_get(*it, "name", &plugin_name, NULL);
@@ -3665,7 +3687,22 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 }
 
                 if(!priv->disable_drc_ || priv->is_melod_bm_present_) {
-                    gst_element_sync_state_with_parent(priv->melod_postproc_bin_);
+                    if(priv->is_dap_enabled_){
+                        state = gst_element_set_state(priv->melod_audioconvert_bm_, GST_STATE_PLAYING);
+                        if (state == GST_STATE_CHANGE_FAILURE) {
+                            ADK_LOG_ERROR(LOGTAG "Bass management audioconvert Setting to playing state failed \n");
+                            return GST_PAD_PROBE_DROP;
+                        }
+                        ADK_LOG_INFO(LOGTAG " Bass management audioconvert Setting to playing state successfull\n");
+                        state = gst_element_set_state(priv->melod_bassmanagement_, GST_STATE_PLAYING);
+                        if (state == GST_STATE_CHANGE_FAILURE) {
+                            ADK_LOG_ERROR(LOGTAG "Melod Bassmanagement Setting to playing state failed \n");
+                            return GST_PAD_PROBE_DROP;
+                        }
+                        ADK_LOG_INFO(LOGTAG " Melod Bassmanagement  Setting to playing state successfull\n");
+                    } else {
+                        gst_element_sync_state_with_parent(priv->melod_postproc_bin_);
+                    }
                 }
                 state = gst_element_set_state(GST_ELEMENT(priv->pulsedirectsink_), GST_STATE_PLAYING);
                 if(state == GST_STATE_CHANGE_FAILURE){
@@ -3899,8 +3936,103 @@ int MediaPlayerPrivate::LinkMelodBin(GstElement *element) {
         return -1;
     } else {
         ADK_LOG_INFO(LOGTAG "linked melod to sink\n");
-        if(cur_stream_type_ == GST_STREAM_TYPE_PCM)
-            MelodLink();
+    }
+    return 0;
+}
+
+int MediaPlayerPrivate::LinkDap(GstElement *element){
+    ADK_LOG_DEBUG(LOGTAG "In function %s\n", __func__);
+    GstCaps *i_caps_bm;
+    GstElement *sink;
+    GstElement *temp;
+    gchar *name;
+    gchar *name2;
+
+    if (is_ttp_enabled_) {
+        ADK_LOG_INFO(LOGTAG "Sink used is pulsedirectsink");
+        sink = pulsedirectsink_;
+    } else {
+        ADK_LOG_INFO(LOGTAG "Sink used is pulsesink");
+        sink = pulsesink_;
+    }
+    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT,
+        sink);
+    ADK_LOG_INFO(LOGTAG "adding sink to pipeline");
+    if (!gst_bin_add(GST_BIN(pipeline_), sink)) {
+        ADK_LOG_ERROR(LOGTAG "Sink is not added pipeline\n");
+        return -1;
+    } else {
+        ADK_LOG_INFO(LOGTAG "Sink is added pipeline\n");
+        bin_ele_stacks_.pipeline_stack.push(sink);
+    }
+
+    if(is_melod_bm_present_){
+        ADK_LOG_DEBUG(LOGTAG "Melod BM is present in topology for PCM\n");
+        GstAudioChannelPosition gst_channel_positions[hw_channel_count_];
+
+        std::string channel_str, key;
+        std::vector<std::string> channel_vector;
+        for (int i = 0; (i < hw_channel_count_); i++) {
+            key = "audio.manager.zone1.profile_1.ch_list." + std::to_string(i) + ".ch_label";
+            audiomanager_config_->Read(&channel_str, key);
+            channel_vector.push_back(channel_str);
+        }
+
+        g_print(" Channal vector from db is:\n");
+        for (auto i = channel_vector.begin(); i != channel_vector.end(); ++i)
+            std::cout << *i << "\t";
+        g_print("\n");
+
+        guint64 channel_mask = GetChannelMaskFromChannelMap(hw_channel_count_, channel_vector);
+        ADK_LOG_DEBUG(" The hw channel count at end is %d\n", hw_channel_count_);
+        ADK_LOG_DEBUG(" The channel mask from calculation is %0x\n", channel_mask);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "channel mask from calculation is = %0x", channel_mask);
+
+        if (melod_bassmanagement_ && melod_audioconvert_bm_) {
+            g_print("Melod BassManagement will be added\n");
+            i_caps_bm = gst_caps_new_simple("audio/x-raw",
+                "channels", G_TYPE_INT, hw_channel_count_,
+                "channel-mask", GST_TYPE_BITMASK, channel_mask,
+                "format", G_TYPE_STRING, "S32LE",
+                "layout", G_TYPE_STRING, "interleaved",
+                NULL);
+            GValue v = G_VALUE_INIT;
+            g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
+            g_object_set_property(G_OBJECT(melod_audioconvert_bm_), "mix-matrix", &v);
+            g_value_unset(&v);
+
+            gst_bin_add(GST_BIN(pipeline_), melod_audioconvert_bm_);
+            gst_bin_add(GST_BIN(pipeline_), melod_bassmanagement_);
+            ADK_LOG_DEBUG(LOGTAG " Linking %s to audioconvert\n", name);
+            if(gst_element_link(element, melod_audioconvert_bm_)){
+                ADK_LOG_DEBUG(LOGTAG " Linked %s to audioconvert\n", name);
+            } else {
+                ADK_LOG_DEBUG(LOGTAG "Couldn't link %s to audioconvert\n", name);
+                return -1;
+            }
+            ADK_LOG_DEBUG(LOGTAG " Linking audioconvert to melod_bassmanagement\n");
+            if (!gst_element_link_pads_filtered(melod_audioconvert_bm_, "src", melod_bassmanagement_, "sink", i_caps_bm)) {
+                ADK_LOG_ERROR(LOGTAG "Couldn't link audioconvert and melod Bassmanagement\n");
+                return -1;
+            } else {
+                ADK_LOG_DEBUG(LOGTAG "linked audioconvert and melod Bassmanagement\n");
+            }
+            temp = melod_bassmanagement_;
+            MelodBMInit();
+        }
+    } else {
+        ADK_LOG_DEBUG(LOGTAG "Melod BM is not present in topology for PCM\n");
+        temp = element;
+    }
+    g_object_get(G_OBJECT(temp), "name", &name2, NULL);
+    ADK_LOG_INFO(LOGTAG " linking..%s->sink\n", name2);
+    GST_DEBUG_OBJECT(pipeline_, "linking..%s->sink", name2);
+
+    if (!gst_element_link(temp, sink)) {
+        ADK_LOG_ERROR(LOGTAG " Could not link %s to sink\n", name2);
+        return -1;
+    } else {
+        ADK_LOG_INFO(LOGTAG "linked %s to sink\n", name2);
     }
     return 0;
 }
@@ -3913,7 +4045,7 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
     GstStateChangeReturn state;
     GstElement *pp_element = NULL;
     g_object_get(G_OBJECT(element), "name", &name, NULL);
-    g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, disable_drc_);
+    ADK_LOG_INFO(LOGTAG " %s:%d DRC disabled:%d\n", __func__,  __LINE__, disable_drc_);
 
     if (!SetDefaultPPElements()) {
         ADK_LOG_ERROR(LOGTAG " %s: SetDefaultPPElements failed", __func__);
@@ -3926,8 +4058,9 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
 
     pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "dap");
     if(pp_element){
+        is_dap_enabled_ = true;
         disable_drc_ = true;
-        g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, disable_drc_);
+        ADK_LOG_INFO(LOGTAG " %s:%d DRC disabled:%d\n", __func__,  __LINE__, disable_drc_);
         dap_props.static_params.speakers = spkr_mask_;
         dap_props.static_params.is_speakers_updated = false;
         dlb_dap_update_static (&dap_props, dap_, dolby_graph_);
@@ -3964,6 +4097,16 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
             ADK_LOG_INFO(LOGTAG "PP plugins linked properly\n");
         }
         temp = plugin_vector_.back();
+    }
+    if(is_dap_enabled_){
+        ADK_LOG_DEBUG(LOGTAG " DAP post processing is enabled for PCM stream\n");
+        if(LinkDap(plugin_vector_.back()) < 0){
+            ADK_LOG_ERROR(LOGTAG "Couldn't  add and link DAP\n");
+            return -1;
+        } else {
+            ADK_LOG_DEBUG(LOGTAG "Added and linked DAP\n");
+            return 0;
+        }
     }
 exit:
     if (LinkMelodBin(temp) < 0) {
@@ -4112,13 +4255,6 @@ bool MediaPlayerPrivate::MakePPPlugins() {
             if ((k->plugin_name.compare(adk::mediaplayerlib::kMelodBassManagement)) == 0) {
                 g_print(" bass-management is present in topology for %s\n", j->codec_name.c_str());
                 is_bm_enable[j->codec_name] = true;
-                // for(auto it = is_bm_enable.begin(); it != is_bm_enable.end(); ++it){
-                //     g_print("FOR\n");
-                //     if(it->first.compare(j->codec_name) == 0){
-                //         g_print("BM is enabled for %s coded\n", j->codec_name.c_str());
-                //         it->second = true;
-                //     }
-                // }
             }
             for (auto itr = PluginNameToElement.begin(); itr != PluginNameToElement.end(); ++itr) {
                 if (itr->first.compare(k->plugin_name) == 0) {
@@ -4181,10 +4317,32 @@ bool MediaPlayerPrivate::MakePPPlugins() {
     return true;
 }
 
+bool MediaPlayerPrivate::CheckCodec(){
+    ADK_LOG_DEBUG(LOGTAG " Current codec is %s\n", current_codec_.c_str());
+    for (auto it = codec_topology_.CodecPluginVector.begin();  it != codec_topology_.CodecPluginVector.end(); it++){
+        if((it->codec_name.compare(current_codec_.c_str())) == 0){
+            ADK_LOG_DEBUG(LOGTAG " Codec %s is found in topology\n", current_codec_.c_str());
+            return true;
+        }
+    }
+    return false;
+}
+
 bool MediaPlayerPrivate::SetDefaultPPElements() {
     ADK_LOG_INFO(LOGTAG "MediaPlayerPrivate::SetDefaultPPElements\n");
     gchar *name;
     GstElement *element;
+
+    if(!CheckCodec()){
+        ADK_LOG_DEBUG(LOGTAG " Current codec is not found in topology, so current codec is changed to Others\n");
+        current_codec_ = "Others";
+    }
+    if(is_bm_enable[current_codec_]){
+        ADK_LOG_DEBUG(LOGTAG " For %s codec bm is enabled\n", current_codec_.c_str());
+        is_melod_bm_present_ =  true;
+    } else {
+        is_melod_bm_present_ =  false;
+    }
 
     for (auto j = codec_topology_.CodecPluginVector.begin();
          j != codec_topology_.CodecPluginVector.end(); j++) {
@@ -5306,6 +5464,12 @@ void MediaPlayerPrivate::DapStaticPropUpdate(std::string key, void *value) {
 
     if (updated) {
         dap_props.static_params.is_static_params_updated = true;
+        bool res = RelaunchPipeline();
+        if(!res){
+            ADK_LOG_ERROR(LOGTAG " %s:%d Unable to relaunch pipeline\n", __func__, __LINE__);
+        }
+        else
+            ADK_LOG_ERROR(LOGTAG " %s:%d Able to relaunch pipeline\n", __func__, __LINE__);
     }
 }
 
@@ -5607,6 +5771,9 @@ void MediaPlayerPrivate::GetElemProperty(GstElement *elem, std::string prop_name
             break;
     }
 }
+
+
+
 
 void MediaPlayerPrivate::GetIDECSamplingRate(void *value, int *r) {
     ADK_LOG_INFO("%s, " LOGTAG " %s is currently supported for only DSD",
@@ -7098,6 +7265,8 @@ void MediaPlayerPrivate::UpdateVolumeRelatedPropsOnDapModeUpdate(int32_t mode) {
 
 void MediaPlayerPrivate::DirectDecodingConfigure(uint64_t *ch_mask) {
     ADK_LOG_INFO(LOGTAG " In %s\n", __func__);
+    GstElement *element;
+    element = gst_bin_get_by_name(GST_BIN(pipeline_), "datdownmix");
     direct_decoding_config_t direct_dec_params = {0};
     if (livesrc_decoders_.ddpdec) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "Setting DDP for direct-decoding mode");
@@ -7106,8 +7275,8 @@ void MediaPlayerPrivate::DirectDecodingConfigure(uint64_t *ch_mask) {
         /* Set Ddpdec for direct-decoding */
         g_object_set(G_OBJECT(livesrc_decoders_.ddpdec), "direct-decode-enable", TRUE, "joc-enable", FALSE, "running-mode", 0, "channel-config",
             direct_dec_params.dec_ch_config, "lfe", direct_dec_params.v_lfe, NULL);
-        // g_object_set(G_OBJECT(comp_holder->datdownmix), "bypass", direct_dec_params.dmx_bypass, "speakers",
-        //     direct_dec_params.dmx_config, "matpcmmode", FALSE, NULL);
+        g_object_set(G_OBJECT(element), "bypass", direct_dec_params.dmx_bypass, "speakers",
+            direct_dec_params.dmx_config, "matpcmmode", FALSE, NULL);
     } else{
         GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby Digital Plus decoder not found! No direct decoding mode will be supported!");
         ADK_LOG_WARNING(LOGTAG "Dolby Digital Plus decoder not found! No direct decoding mode will be supported!\n");
@@ -7303,11 +7472,17 @@ void MediaPlayerPrivate::SetIDECDolbyDirectDecodingEn(void *value, int *r){
             app_name_.c_str(), *(static_cast<int32_t *>(value)));
     if((*(static_cast<int32_t *>(value)))  >= 1){
         is_doldy_direct_decoding_enabled_ = true;
-        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_ONLY;
+        ADK_LOG_DEBUG(LOGTAG " %s:%d Dolby direct decoding is enabled\n", __func__, __LINE__);
+        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR;
     } else {
+        ADK_LOG_DEBUG(LOGTAG " Dolby direct decoding is not enabled\n");
         is_doldy_direct_decoding_enabled_ = false;
-        dolby_graph_ = GST_GRAPH_TYPE_IIDK;
     }
+    ADK_LOG_DEBUG(LOGTAG " Relaunching the pipeline now for dolby direct decoding to come into effect\n");
+    if(!RelaunchPipeline())
+        ADK_LOG_ERROR(LOGTAG " %s:%d Unable to relaunch pipeline\n", __func__, __LINE__);
+    else
+        ADK_LOG_ERROR(LOGTAG " %s:%d Able to relaunch pipeline\n", __func__, __LINE__);
 
 }
 

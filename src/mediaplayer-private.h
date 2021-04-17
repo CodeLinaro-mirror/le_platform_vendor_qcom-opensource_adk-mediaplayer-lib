@@ -1386,6 +1386,8 @@ class MediaPlayerPrivate {
     bool is_stream_pcm_ = false;
     bool is_stream_dsd_ = false;
     bool is_doldy_direct_decoding_enabled_ = false;
+    bool is_dap_enabled_ = false;
+    bool is_relaunch_ = false;
 
     // Gst Elements
     std::thread thread_;
@@ -1494,6 +1496,7 @@ class MediaPlayerPrivate {
     GstElement *CreateVirtualxPostprocBin();
     GstElement *CreateDolbyPostprocBin();
     int link_topology_plugins();
+    bool RelaunchPipeline();
     int CreateDolbyPPBin(GstElement *element);
     int CreateVirtualxPPBin(GstElement *element);
     int CreateDecoders();
@@ -1524,6 +1527,7 @@ class MediaPlayerPrivate {
     int AddDolbyPP();
     void InitDolbyPP();
     bool SetDefaultPPElements();
+    bool CheckCodec();
     bool SetSource(MediaPlayer::MediaInfo info,
         std::function<void(size_t size)> needDataCb,
         std::function<void(uint64_t offset)> seekDataCb,
@@ -1674,6 +1678,8 @@ class MediaPlayerPrivate {
     bool AddMelodBinToPipeline();
     int LinkMelodBin(GstElement *element);
     void UpdateVolumeLeveler();
+    int LinkDap(GstElement *element);
+    void MelodBMInit();
 
     void SetupDelayProbe(GstElement *element);
     static GstPadProbeReturn DelayPadProbeCallback(
