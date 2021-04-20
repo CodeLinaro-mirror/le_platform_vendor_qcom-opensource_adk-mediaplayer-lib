@@ -3749,6 +3749,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 priv->cur_stream_type_ = GST_STREAM_TYPE_PCM;
                 priv->current_stream_format_ = STREAM_FORMAT_PCM;
                 priv->current_codec_ = "Others";
+                priv->disable_drc_ = false;
 
                 if (priv->LinkSink(priv->livesrc_parsers_.pcm_stream_detect) < 0) {
                     ADK_LOG_ERROR(LOGTAG "Could not link sink to the pipeline");
@@ -3766,7 +3767,6 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                         }
                     }
                 }
-
                 if(!priv->disable_drc_ || priv->is_melod_bm_present_) {
                     if(priv->is_dap_enabled_){
                         state = gst_element_set_state(priv->melod_audioconvert_bm_, GST_STATE_PLAYING);
@@ -3803,6 +3803,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                     priv->cur_stream_type_ = GST_STREAM_TYPE_PCM_ZERO;
                     // TBD call format change
                     priv->stream_type_changed(priv->cur_stream_type_, priv->cur_codec_type_);
+                    return GST_PAD_PROBE_PASS;
 
                 } else if (gst_structure_has_name(event_structure, "PCM")) {
                     GST_CAT_DEBUG(GST_CAT_DEFAULT, "PCM");
