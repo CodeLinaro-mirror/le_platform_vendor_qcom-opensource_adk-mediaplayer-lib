@@ -51,6 +51,81 @@ GST_DEBUG_CATEGORY(mediaplayerlib_debug);
 #define GST_CAT_DEFAULT mediaplayerlib_debug
 #define LOGTAG "MEDIAPLAYER_PRIVATE"
 
+typedef struct {
+    int32_t     status;     /* Transaction status (unused for command, used for reply) */
+    uint32_t    psize;      /* Parameter size */
+    uint32_t    vsize;      /* Value size */
+    char        data[];     /* Start of Parameter + Value data */
+} pa_qti_effect_param_t;
+
+/* Data structure for MELODXOVER_PARAM_ENABLE */
+typedef struct audproc_xover_enable_param_t {
+    uint16_t enable;
+    uint16_t reserved;
+} audproc_xover_enable_param_t;
+
+/* Data structure for MELODMULTIBANDLIMITER_PARAM_ENABLE */
+typedef struct audproc_multibandlimiter_enable_param_t {
+    uint16_t enable;
+    uint16_t reserved;
+} audproc_multibandlimiter_enable_param_t;
+
+/* Data structure for MELODVOICEPLUS_PARAM_ENABLE */
+typedef struct audproc_voiceplus_enable_param_t {
+    uint16_t enable;
+    uint16_t reserved;
+} audproc_voiceplus_enable_param_t;
+
+/* Data structure for MELODVOICEPLUS_PARAM_SETUP */
+typedef struct audproc_voiceplus_setup_param_t {
+    uint16_t speechDetect;
+    uint16_t effectStrength;
+    uint16_t effectScaleLR;
+    uint16_t effectScaleC;
+    uint16_t centerGain;
+    uint16_t fcMin;
+} audproc_voiceplus_setup_param_t;
+
+/* Data structure for MELODBASSPLUS_PARAM_ENABLE */
+typedef struct audproc_bassplus_enable_param_t {
+    uint16_t enable;
+    uint16_t reserved;
+} audproc_bassplus_enable_param_t;
+
+/* Data structure for MELODBASSPLUS_PARAM_SETUP */
+typedef struct audproc_bassplus_setup_param_t {
+    uint16_t center_freq;
+    uint16_t ref_level;
+    uint16_t max_dynamic_gain;
+    uint16_t bass_content;
+    uint16_t harmonic_content;
+    uint16_t reserved;
+} audproc_bassplus_setup_param_t;
+
+
+typedef struct {
+    guint32 timeLow;
+    guint16 timeMid;
+    guint16 timeHiAndVersion;
+    guint16 clockSeq;
+    guint8 node[6];
+} effect_uuid_t;
+
+typedef struct {
+    effect_uuid_t uuid;
+    guint32 cmd_size;
+    void *cmd_data;
+    guint32 reply_size;
+    void *reply_data;
+} effect_param_payload_t;
+
+typedef struct {
+    gint32     status;     /* Transaction status (unused for command, used for reply) */
+    guint32    psize;      /* Parameter size */
+    guint32    vsize;      /* Value size */
+    gchar      data[];     /* Start of Parameter + Value data */
+} effect_param_t;
+
 namespace adk {
 MediaPlayerPrivate::MediaPlayerPrivate() {
     config_ = adk::config::Config::Create(CONFIG_FILENAME);
@@ -4230,35 +4305,21 @@ int MediaPlayerPrivate::AddDolbyPP() {
     return 0;
 }
 
-void MediaPlayerPrivate::setSnakeTopoProps(GstElement *element) {
+void MediaPlayerPrivate::setSnakeTopoProps(GstElement *element, uint32_t topo_id) {
     GstStructure *effect_params, *paramdata, *effect_persist;
-    if (dsp_topos_.size() <= 0 || dsp_topos_.at(0).effect_modules.size() <= 0) {
-        ADK_LOG_INFO(LOGTAG " NO Snake topologies defined");
-        return;
+    gboolean topo_supported = FALSE;
+    for (auto it = dsp_topos_.begin(); it != dsp_topos_.end(); it++) {
+        if(topo_id == it->topoid) {
+            topo_supported = TRUE;
+            g_object_set(G_OBJECT(element), "TopologyId", it->topoid, NULL);
+            g_object_set(G_OBJECT(element), "AppType", it->app_type, NULL);
+            ADK_LOG_INFO(LOGTAG " adsppostproc: Setting TopologyId to 0x%08x"
+                " and AppType to 0x%08x", it->topoid, it->app_type);
+        }
     }
-    ADK_LOG_INFO(LOGTAG " adsppostproc: Setting TopologyId to 0x%08x"
-        " and AppType to 0x%08x", dsp_topos_.at(0).topoid, dsp_topos_.at(0).app_type);
-    g_object_set(G_OBJECT(element), "TopologyId", dsp_topos_.at(0).topoid, NULL);
-    g_object_set(G_OBJECT(element), "AppType", dsp_topos_.at(0).app_type, NULL);
-    ADK_LOG_INFO("creating paramdata structure");
-    paramdata = gst_structure_new("paramvalues", "strength", G_TYPE_INT, 4, NULL);
-    ADK_LOG_INFO("creating effect_params structure wit UUID: %s",
-        dsp_topos_.at(0).effect_modules.at(0).uuid_str);
-    effect_params = gst_structure_new(
-        "audiosphere",
-        "uuid", G_TYPE_STRING, dsp_topos_.at(0).effect_modules.at(0).uuid_str,
-        "paramid", G_TYPE_INT, 1,
-        "datasize", G_TYPE_INT, 4,
-        "paramdata", GST_TYPE_STRUCTURE, paramdata,
-        NULL);
-    g_object_set (G_OBJECT (element), "EffectParamsBoxed", effect_params, NULL);
-
-    effect_persist = gst_structure_new(
-        "audiosphere",
-        "uuid", G_TYPE_STRING, dsp_topos_.at(0).effect_modules.at(0).uuid_str,
-        "persist", G_TYPE_BOOLEAN, TRUE,
-        NULL);
-    g_object_set (G_OBJECT (element), "EffectPersist", effect_persist, NULL);
+    if (topo_supported == FALSE) {
+        ADK_LOG_WARNING(LOGTAG " TopologyId:0x%x not supported", topo_id);
+    }
 }
 
 bool MediaPlayerPrivate::MakePPPlugins() {
@@ -4298,7 +4359,7 @@ bool MediaPlayerPrivate::MakePPPlugins() {
                                 g_object_set(G_OBJECT(temp), "postprocesspcm", 1, NULL);
                             }
                         } else {
-                            temp = gst_element_factory_make(k->plugin_name.c_str(), k->plugin_name.c_str());
+                            temp = gst_element_factory_make(k->factoryname.c_str(), k->plugin_name.c_str());
                             if (!temp) {
                                 k->plugin_name += "_passthrough";
                                 ADK_LOG_WARNING(LOGTAG " Couldn't create %s\n, creating %s pass through\n", k->plugin_name.c_str(), k->plugin_name.c_str());
@@ -4311,9 +4372,9 @@ bool MediaPlayerPrivate::MakePPPlugins() {
                                 InitDolbyRelated();
                                 dlb_dap_update_dynamic (&dap_props, dap_);
                             }
-                            if ((k->plugin_name.compare("adsppostproc")) == 0) {
+                            if ((k->factoryname.compare("adsppostproc")) == 0) {
                                 ADK_LOG_INFO(LOGTAG "setting properties for snake topology");
-                                setSnakeTopoProps(temp);
+                                setSnakeTopoProps(temp, k->topologyId);
                             }
                             if ((k->plugin_name.compare("capsfilter")) == 0) {
                                 ADK_LOG_INFO(LOGTAG " capsfilter factory make:%p", temp);
@@ -4557,6 +4618,12 @@ char *MediaPlayerPrivate::StreamTypeToString(gst_stream_type_t stream_type, gst_
 }
 
 MediaPlayerPrivate::PPTable MediaPlayerPrivate::GetPPPropMatchTable(std::string elem_name) {
+    /* To handle the multi-instance for Snake topology plugin */
+    ADK_LOG_INFO(LOGTAG " %s: input element name %s", __func__, elem_name.c_str());
+    if (elem_name.find(adk::mediaplayerlib::kADspPostProc) == 0) {
+        elem_name = adk::mediaplayerlib::kADspPostProc;
+        ADK_LOG_INFO(LOGTAG " %s: element name changed to %s", __func__, elem_name.c_str());
+    }
     if (pp_prop_match.find(elem_name) != pp_prop_match.end()) {
         ADK_LOG_INFO(LOGTAG " PPTable found for %s\n", elem_name.c_str());
         return pp_prop_match[elem_name];
@@ -4662,16 +4729,6 @@ GstElement *MediaPlayerPrivate::IsPPElementPresent(std::string name) {
             elem = NULL;
         else
             g_print(" %s is present in map\n", st);
-        ADK_LOG_INFO("%s, " LOGTAG " %s , name value is - %s\n", app_name_.c_str(), __func__, st);
-        g_free(st);
-    } else if (name == adk::mediaplayerlib::kADspPostProc) {
-        //elem = melod_drc_;
-        gchar *st;
-        g_object_get(G_OBJECT(elem), "name", &st, NULL);
-        if (std::string(st) != adk::mediaplayerlib::kADspPostProc)
-            elem = NULL;
-        else
-            g_print(" adsppostproc is present in map\n");
         ADK_LOG_INFO("%s, " LOGTAG " %s , name value is - %s\n", app_name_.c_str(), __func__, st);
         g_free(st);
     } /* else if (name == adk::mediaplayerlib::kOar) {
@@ -5166,7 +5223,8 @@ void MediaPlayerPrivate::RegulatorTimbrePreservation(void *value) {
 
 void MediaPlayerPrivate::SetAudioSphereStrength(void *value) {
     GstStructure *effect_params, *paramdata;
-    GstElement *adsp_pp = IsPPElementPresent(adk::mediaplayerlib::kADspPostProc);
+    uint32_t topoid = 0;
+    std::string uuid = adk::mediaplayerlib::kPAAudioSphereUUID;
     ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
     int32_t val = *static_cast<int32_t *>(value);
     ADK_LOG_INFO("%s, " LOGTAG " %s value is : %d", app_name_.c_str(), __func__, val);
@@ -5174,19 +5232,223 @@ void MediaPlayerPrivate::SetAudioSphereStrength(void *value) {
 
     paramdata = gst_structure_new(
         "paramvalues",
-        "strength", G_TYPE_INT, val,
+        "strength_1", G_TYPE_CHAR, val,
+        "strength_2", G_TYPE_CHAR, (val >> 8) & 0xff,
+        "strength_3", G_TYPE_CHAR, (val >> 16) & 0xff,
+        "strength_4", G_TYPE_CHAR, (val >> 24) & 0xff,
         NULL);
     /* EffectParamsBoxed="audiosphere,uuid=(string)184e62ab-2d19-4364-9d1b-c0a40733866c,paramid=1,datasize=4,paramdata=(GstStructure)\"paramvalues,strength=(int)4\"" */
     g_print("creating effect_params structure\n");
     effect_params = gst_structure_new(
         "audiosphere",
-        "uuid", G_TYPE_STRING, dsp_topos_.at(0).effect_modules.at(0).uuid_str,
+        "uuid", G_TYPE_STRING, adk::mediaplayerlib::kPAAudioSphereUUID,
         "paramid", G_TYPE_INT, 1,
         "datasize", G_TYPE_INT, 4,
         "paramdata", GST_TYPE_STRUCTURE, paramdata,
         NULL);
-    g_object_set (G_OBJECT (adsp_pp), "EffectParamsBoxed", effect_params, NULL);
 
+    for (auto itr = PluginNameToElement.begin(); itr != PluginNameToElement.end(); ++itr) {
+        // Checking if the Plugin name has prefix as "adsppostproc"
+        if (itr->first.find(adk::mediaplayerlib::kADspPostProc) == 0) {
+            g_object_get (G_OBJECT (itr->second), "TopologyId", &topoid, NULL);
+            for (auto it = dsp_topos_.begin(); it != dsp_topos_.end(); it++) {
+                if(topoid == it->topoid) {
+                    for (auto eff_it = it->effect_modules.begin(); eff_it != it->effect_modules.end(); eff_it++) {
+                        if (!strcmp(uuid.c_str(), eff_it->uuid_str)) {
+                            ADK_LOG_INFO(LOGTAG " setting Strength property for plugin with TopologyID:0x%08x", topoid);
+                            GST_DEBUG_OBJECT(itr->second, " setting Strength property for plugin with TopologyID:0x%08x", topoid);
+                            g_object_set (G_OBJECT (itr->second), "EffectParamsBoxed", effect_params, NULL);
+                            ADK_LOG_DEBUG(LOGTAG " set done");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+void MediaPlayerPrivate::ADSPPostProcHelper(std::string key, void *value) {
+    if (key.empty() || !value) {
+        ADK_LOG_ERROR(LOGTAG
+            " %s :: Line %d, key is null \n or value is null",
+            __func__, __LINE__);
+        return;
+    }
+    GstElement *elem = NULL;
+    std::string uuid;
+    uint32_t paramid = 0;
+    uint16_t datasize = 0;
+    GstStructure *effect_params, *paramdata;
+    uint32_t topoid = 0;
+    pa_qti_effect_param_t *values;
+    effect_param_payload_t e_params_set = {{0x985e018c, 0x5584, 0x4c5d, 0xaa84, {0x52, 0xf3, 0x4c, 0xbb, 0xd2, 0x1a}}};
+    effect_param_t *param;
+    /**
+     * TODO:
+     *
+     */
+
+    ADK_LOG_INFO("key: %s", key.c_str());
+    if (key == "XOverFilterEnable") {
+        audproc_xover_enable_param_t data = {0};
+        char *data_ptr = (char*) &data;
+        data.enable = (uint16_t) *static_cast<int32_t *>(value);
+        uuid = adk::mediaplayerlib::kPAXOverUUID;
+        paramid = 0; // MELODXOVER_PARAM_ENABLE
+        datasize = 4;
+        paramdata = gst_structure_new(
+            "paramvalues",
+            "enable_1", G_TYPE_CHAR, data_ptr[0],
+            "enable_2", G_TYPE_CHAR, data_ptr[1],
+            "reserved_1", G_TYPE_CHAR, data_ptr[2],
+            "reserved_2", G_TYPE_CHAR, data_ptr[3],
+            NULL);
+    } else if (key == "MultiBandLimiterEnable") {
+        audproc_multibandlimiter_enable_param_t data = {0};
+        char *data_ptr = (char*) &data;
+        data.enable = (uint16_t) *static_cast<int32_t *>(value);
+        uuid = adk::mediaplayerlib::kPAMultiBandLimiterUUID;
+        paramid = 0; // MELODMULTIBANDLIMITER_PARAM_ENABLE
+        datasize = 4;
+        paramdata = gst_structure_new(
+            "paramvalues",
+            "enable_1", G_TYPE_CHAR, data_ptr[0],
+            "enable_2", G_TYPE_CHAR, data_ptr[1],
+            "reserved_1", G_TYPE_CHAR, data_ptr[2],
+            "reserved_2", G_TYPE_CHAR, data_ptr[3],
+            NULL);
+    } else if (key == "VoicePlusEnable") {
+        audproc_voiceplus_enable_param_t data = {0};
+        char *data_ptr = (char*) &data;
+        data.enable = (uint16_t) *static_cast<int32_t *>(value);
+        uuid = adk::mediaplayerlib::kPAVoicePlusUUID;
+        paramid = 0; // MELODVOICEPLUS_PARAM_ENABLE
+        datasize = 4;
+        paramdata = gst_structure_new(
+            "paramvalues",
+            "enable_1", G_TYPE_CHAR, data_ptr[0],
+            "enable_2", G_TYPE_CHAR, data_ptr[1],
+            "reserved_1", G_TYPE_CHAR, data_ptr[2],
+            "reserved_2", G_TYPE_CHAR, data_ptr[3],
+            NULL);
+    } else if (key == "VoicePlusEffectStrength") {
+        audproc_voiceplus_setup_param_t data = {0};
+        char *data_ptr = (char*) &data;
+        data.effectStrength = *static_cast<uint16_t *>(value);
+        uuid = adk::mediaplayerlib::kPAVoicePlusUUID;
+        paramid = 1; // MELODVOICEPLUS_PARAM_SETUP
+        datasize = 12;
+        paramdata = gst_structure_new(
+            "paramvalues",
+            "speechDetect_1", G_TYPE_CHAR, data_ptr[0],
+            "speechDetect_2", G_TYPE_CHAR, data_ptr[1],
+            "effectStrength_1", G_TYPE_CHAR, data_ptr[2],
+            "effectStrength_2", G_TYPE_CHAR, data_ptr[3],
+            "effectScaleLR_1", G_TYPE_CHAR, data_ptr[4],
+            "effectScaleLR_2", G_TYPE_CHAR, data_ptr[5],
+            "effectScaleC_1", G_TYPE_CHAR, data_ptr[6],
+            "effectScaleC_2", G_TYPE_CHAR, data_ptr[7],
+            "centerGain_1", G_TYPE_CHAR, data_ptr[8],
+            "centerGain_2", G_TYPE_CHAR, data_ptr[9],
+            "fcMin_1", G_TYPE_CHAR, data_ptr[10],
+            "fcMin_2", G_TYPE_CHAR, data_ptr[11],
+            NULL);
+    } else if (key == "BassPlusEnable") {
+        audproc_bassplus_enable_param_t data;
+        data.enable = (uint16_t)  *static_cast<int32_t *>(value);
+        char *data_ptr = (char*) &data;
+        uuid = adk::mediaplayerlib::kPABassPlusUUID;
+        paramid = 0; // MELODBASSPLUS_PARAM_ENABLE
+        datasize = 4;
+        paramdata = gst_structure_new(
+            "paramvalues",
+            "enable_1", G_TYPE_CHAR, data_ptr[0],
+            "enable_2", G_TYPE_CHAR, data_ptr[1],
+            "reserved_1", G_TYPE_CHAR, data_ptr[2],
+            "reserved_2", G_TYPE_CHAR, data_ptr[3],
+            NULL);
+    } else if (key == "BassPlusBassContent") {
+        audproc_bassplus_setup_param_t setup_params = {0};
+        char *data_ptr = (char*) &setup_params;
+        setup_params.bass_content = *static_cast<uint16_t *>(value);
+
+        uuid = adk::mediaplayerlib::kPABassPlusUUID;
+        paramid = 1; // MELODBASSPLUS_PARAM_SETUP
+        datasize = 12;
+        paramdata = gst_structure_new(
+            "paramvalues",
+            "center_freq_1", G_TYPE_CHAR, data_ptr[0],
+            "center_freq_2", G_TYPE_CHAR, data_ptr[1],
+            "ref_level_1", G_TYPE_CHAR, data_ptr[2],
+            "ref_level_2", G_TYPE_CHAR, data_ptr[3],
+            "max_dynamic_gain_1", G_TYPE_CHAR, data_ptr[4],
+            "max_dynamic_gain_2", G_TYPE_CHAR, data_ptr[5],
+            "bass_content_1", G_TYPE_CHAR, data_ptr[6],
+            "bass_content_2", G_TYPE_CHAR, data_ptr[7],
+            "harmonic_content_1", G_TYPE_CHAR, data_ptr[8],
+            "harmonic_content_2", G_TYPE_CHAR, data_ptr[9],
+            "reserved_1", G_TYPE_CHAR, data_ptr[10],
+            "reserved_2", G_TYPE_CHAR, data_ptr[11],
+            NULL);
+    } else if (key == "BassPlusHarmonicsContent") {
+        audproc_bassplus_setup_param_t setup_params = {0};
+        char *data_ptr = (char*) &setup_params;
+        setup_params.harmonic_content = *static_cast<uint16_t *>(value);
+        uuid = adk::mediaplayerlib::kPABassPlusUUID;
+        paramid = 1; // MELODBASSPLUS_PARAM_SETUP
+        datasize = 12;
+        uint32_t val = *static_cast<uint16_t *>(value);
+        paramdata = gst_structure_new(
+            "paramvalues",
+            "center_freq_1", G_TYPE_CHAR, data_ptr[0],
+            "center_freq_2", G_TYPE_CHAR, data_ptr[1],
+            "ref_level_1", G_TYPE_CHAR, data_ptr[2],
+            "ref_level_2", G_TYPE_CHAR, data_ptr[3],
+            "max_dynamic_gain_1", G_TYPE_CHAR, data_ptr[4],
+            "max_dynamic_gain_2", G_TYPE_CHAR, data_ptr[5],
+            "bass_content_1", G_TYPE_CHAR, data_ptr[6],
+            "bass_content_2", G_TYPE_CHAR, data_ptr[7],
+            "harmonic_content_1", G_TYPE_CHAR, data_ptr[8],
+            "harmonic_content_2", G_TYPE_CHAR, data_ptr[9],
+            "reserved_1", G_TYPE_CHAR, data_ptr[10],
+            "reserved_2", G_TYPE_CHAR, data_ptr[11],
+            NULL);
+    } else {
+        ADK_LOG_WARNING(LOGTAG " This property not handled: %s", key.c_str());
+        return;
+    }
+
+    /* EffectParamsBoxed="audiosphere,uuid=(string)184e62ab-2d19-4364-9d1b-c0a40733866c,paramid=1,datasize=4,paramdata=(GstStructure)\"paramvalues,strength=(int)4\"" */
+    g_print("creating effect_params structure\n");
+    effect_params = gst_structure_new(
+        "snaketopo",
+        "uuid", G_TYPE_STRING, uuid.c_str(),
+        "paramid", G_TYPE_INT, paramid,
+        "datasize", G_TYPE_INT, datasize,
+        "paramdata", GST_TYPE_STRUCTURE, paramdata,
+        NULL);
+    // IsPPElementPresent
+    for (auto itr = PluginNameToElement.begin(); itr != PluginNameToElement.end(); ++itr) {
+        // Checking if the Plugin name has prefix as "adsppostproc"
+        if (itr->first.find(adk::mediaplayerlib::kADspPostProc) == 0) {
+            g_object_get (G_OBJECT (itr->second), "TopologyId", &topoid, NULL);
+            for (auto it = dsp_topos_.begin(); it != dsp_topos_.end(); it++) {
+                if(topoid == it->topoid) {
+                    for (auto eff_it = it->effect_modules.begin(); eff_it != it->effect_modules.end(); eff_it++) {
+                        if (!strcmp(uuid.c_str(), eff_it->uuid_str)) {
+                            ADK_LOG_INFO(LOGTAG " setting %s property for plugin with TopologyID:0x%08x", key.c_str(), topoid);
+                            GST_DEBUG_OBJECT(itr->second, " setting %s property for plugin with TopologyID:0x%08x", key.c_str(), topoid);
+                            g_object_set (G_OBJECT (itr->second), "EffectParamsBoxed", effect_params, NULL);
+                            ADK_LOG_DEBUG(LOGTAG " set done");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    g_free(e_params_set.cmd_data);
+    g_free(e_params_set.reply_data);
+    ADK_LOG_DEBUG(LOGTAG " Done setting property for adsppostproc");
 }
 
 void MediaPlayerPrivate::HeightFilterEn(void *value) {

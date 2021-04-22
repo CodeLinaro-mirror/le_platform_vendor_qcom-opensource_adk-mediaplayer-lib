@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2020-2021, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -102,6 +102,8 @@ const char kAround[] = "Around";
 const char kBassMaagement[] = "BassMaagement";
 const char kAudioConvert[] = "audioconvert";
 const char kADspPostProc[] = "adsppostproc";
+const char kAudioSphere[] = "AudioSphere"; // Reference/Dummy element name for AudioSphere DSP effect
+
 
 // AudioManager Dbus strings
 const char kAMGlobalControllerIface[] = "com.qualcomm.qti.adk.audiomanager.global_controller";
@@ -137,6 +139,12 @@ const char kMelodUuid[] = "3bb071bf73994f2ebc5e4037ee75a5ff";
 const char kAudioSphereUuid[] = "4847e2759eac48c7bf700a1e4f3975d4";
 //TODO : Need to add the uuid of oar once available
 const char kOarUuid[] = "";
+
+const char kPAAudioSphereUUID[] = "184e62ab-2d19-4364-9d1b-c0a40733866c";
+const char kPABassPlusUUID[] = "985e018c-5584-4c5d-aa84-52f34cbbd21a";
+const char kPAVoicePlusUUID[] = "25a114a1-00ce-424f-a6b0-531c4493b9ff";
+const char kPAMultiBandLimiterUUID[] = "15ffc53e-7109-41c2-8c90-dbf3207fcd88";
+const char kPAXOverUUID[] = "e3d46964-b567-48ca-ba56-87d66f756f00";
 
 }  // namespace mediaplayerlib
 }  // namespace adk

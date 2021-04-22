@@ -1174,7 +1174,7 @@ int MediaPlayerPrivate::PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, voi
         return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kMcdyn, m);
     } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMAudioSphereIface)) {
         ADK_LOG_INFO("%s, " LOGTAG " received propertieschanged signal for AudioSphere\n", priv->app_name_.c_str());
-        return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kADspPostProc, m);
+        return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kAudioSphere, m);
     } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMEffectsControllerIface)) {
         return priv->HandleEffectsPropertyUpdate(m);
     } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMDeviceControllerIface)) {
@@ -2222,6 +2222,30 @@ int MediaPlayerPrivate::HandlePropertyUpdateOnGstElement(std::string elem_name, 
     if (r < 0) {
         return r;
     }
+    if (elem_name == adk::mediaplayerlib::kAudioSphere) {
+        uint32_t topoid = 0;
+        std::string uuid = adk::mediaplayerlib::kPAAudioSphereUUID;
+        ADK_LOG_DEBUG(LOGTAG " Checking for the AudioSphere effect in DSP topologies");
+        for (auto itr = PluginNameToElement.begin(); itr != PluginNameToElement.end(); ++itr) {
+            // Checking if the Plugin name has prefix as "adsppostproc"
+            if (itr->first.find(adk::mediaplayerlib::kADspPostProc) == 0) {
+                g_object_get (G_OBJECT (itr->second), "TopologyId", &topoid, NULL);
+                ADK_LOG_DEBUG(LOGTAG " checking DSP topology 0x%08x", topoid);
+                for (auto it = dsp_topos_.begin(); it != dsp_topos_.end(); it++) {
+                    if(topoid == it->topoid) {
+                        ADK_LOG_DEBUG(LOGTAG " Checking for the effect list");
+                        for (auto eff_it = it->effect_modules.begin(); eff_it != it->effect_modules.end(); eff_it++) {
+                            if (!strcmp(uuid.c_str(), eff_it->uuid_str)) {
+                                ADK_LOG_INFO(LOGTAG " AudioSphere effect matches");
+                                elem_name = itr->first;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     for (;;) {
         r = sd_bus_message_enter_container(m, SD_BUS_TYPE_DICT_ENTRY, "sv");
         if (r <= 0) {
@@ -2433,7 +2457,7 @@ int MediaPlayerPrivate::AudioSphereGetAllCb(sd_bus_message *m, void *userdata, s
         int r = sd_bus_error_get_errno(err);
         return r;
     }
-    return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kADspPostProc, m);
+    return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kAudioSphere, m);
 }
 
 void MediaPlayerPrivate::InitPPsWithSystemValue() {
@@ -3616,7 +3640,7 @@ PPElement MediaPlayerPrivate::ProcessPPElementInfo(sd_bus_message *msg) {
         std::string key = SdBusGetString(msg);
         if (key == "type") {
             pp_info.type = SdBusGetUint16FromVariant(msg);
-        } else if (key == "module_id") {
+        } else if (key == "topology_id") {
             pp_info.module_id = SdBusGetStringFromVariant(msg);
         } else {
             sd_bus_message_skip(msg, dbus_type_to_str<SD_BUS_TYPE_VARIANT>::value);
@@ -3655,14 +3679,36 @@ void MediaPlayerPrivate::ReadTopology() {
     if (r < 0) {
         g_print("AvailablePPTopologies failed : %d - %s", -r, strerror(-r));
     } else {
-        std::list<PPTopology> elements = ProcessPPTopologyList(m);
-        for (auto iter = elements.begin(); iter != elements.end(); ++iter) {
+        std::list<PPTopology> topos = ProcessPPTopologyList(m);
+        for (auto iter = topos.begin(); iter != topos.end(); ++iter) {
             CodecPlugin cp;
-            cp.codec_name = (*iter).codec;
+            cp.codec_name = iter->codec;
             g_print("For Codec:%s, the plugins available are\n", cp.codec_name.c_str());
-            for (auto iter1 = (*iter).elements.begin(); iter1 != (*iter).elements.end(); ++iter1) {
+            for (auto iter1 = iter->elements.begin(); iter1 != iter->elements.end(); ++iter1) {
                 PPPlugins pp;
-                pp.plugin_name = (*iter1).name;
+                uint32_t topoId = -1;
+                if (iter1->type == 1) {
+                    topoId = std::stoul (iter1->module_id, nullptr, 0);
+                }
+                if ((iter1->name.find("adsppostproc")) != std::string::npos) {
+                    /* Adding the necessary elements for AudioSphere topology */
+                    if (topoId == 0x11000102) {
+                        pp.factoryname = "audioconvert";
+                        pp.plugin_name = iter1->name + "audioconvert";
+                        cp.PPPluginVector.push_back(pp);
+                        pp.factoryname = "capsfilter";
+                        pp.plugin_name = iter1->name + "capsfilter";
+                        cp.PPPluginVector.push_back(pp);
+                    }
+                    pp.plugin_name = iter1->name;
+                    pp.factoryname = "adsppostproc";
+                    PluginNameToElement.insert({pp.plugin_name, NULL});
+                } else {
+                    pp.plugin_name = pp.factoryname = iter1->name;
+                }
+                pp.topologyId = topoId;
+                ADK_LOG_DEBUG(LOGTAG " plugin_name: %s module_id: %s", iter1->name.c_str(), iter1->module_id.c_str());
+
                 //pp.topologyId = std::stoi((*iter1).module_id);
                 //pp.topologyId = (*iter).module_id;
                 cp.PPPluginVector.push_back(pp);
@@ -3841,7 +3887,7 @@ PPElement MediaPlayerPrivate::ProcessPPElement(sd_bus_message *msg) {
         std::string key = SdBusGetString(msg);
         if (key == "type") {
             pa_si.type = SdBusGetUint16FromVariant(msg);
-        } else if (key == "module_id") {
+        } else if (key == "topology_id") {
             pa_si.module_id = SdBusGetStringFromVariant(msg);
         } else {
             sd_bus_message_skip(msg, dbus_type_to_str<SD_BUS_TYPE_VARIANT>::value);
