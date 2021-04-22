@@ -3230,6 +3230,9 @@ void MediaPlayerPrivate::EncodedStreamDecodebinPadAddedCb(
         ADK_LOG_ERROR(LOGTAG " %s: Couldn't create dolby pp elements\n", __func__);
         GST_CAT_ERROR(GST_CAT_DEFAULT, " %s: Couldn't create dolby pp elements\n", __func__);
         ADK_LOG_INFO(LOGTAG " %s will be linked to sink\n", name);
+        ADK_LOG_INFO(LOGTAG " %s:%d DRC disabled:%d\n", __func__,  __LINE__, priv->disable_drc_);
+        priv->disable_drc_ = false;
+        ADK_LOG_INFO(LOGTAG " %s:%d DRC disabled:%d\n", __func__,  __LINE__, priv->disable_drc_);
         if (priv->LinkMelodBin(element) < 0) {
             ADK_LOG_ERROR(LOGTAG "Couldn't  add and link melodbin\n");
             return;
