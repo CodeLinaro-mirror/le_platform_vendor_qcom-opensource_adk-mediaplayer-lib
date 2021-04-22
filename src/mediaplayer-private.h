@@ -1492,6 +1492,7 @@ class MediaPlayerPrivate {
     std::function<void(uint64_t)> onTotalPipelineDelayChange;
     std::function<void(uint64_t)> onPlaybackLatencyChange;
 
+    void SetPropertiesFromDB();
     void WakeLockToggle(bool lock, std::string lock_name, int delay_ms);
 #ifdef BASEMACHINE_qcs40x
     void CreateMelodPostprocBin();
