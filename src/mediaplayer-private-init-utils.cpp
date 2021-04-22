@@ -597,4 +597,25 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
     dec_prop_match[decoder_t::DSD] = dsd_prop_match;
     dec_prop_match[decoder_t::IDEC] = idec_prop_match;
 }
+
+void MediaPlayerPrivate::SetPropertiesFromDB() {
+    ADK_LOG_INFO(LOGTAG " %s", __func__);
+
+    bool value_bool;
+
+    // Get dtsx imax disabled flag
+    if (config_->Read(&value_bool, adk::mediaplayerlib::kDtsDisableImax)) {
+        if (value_bool) {
+            dtsdecprops_.dts_disable_imax_ = 1;
+        } else {
+            dtsdecprops_.dts_disable_imax_ = 0;
+        }
+        ADK_LOG_INFO(LOGTAG " Read dts disable imax key - %s from DB, value is : %d\n",
+            adk::mediaplayerlib::kDtsDisableImax, dtsdecprops_.dts_disable_imax_);
+    } else {
+        ADK_LOG_ERROR(LOGTAG " Unable to read dts disable imax key - %s from DB, value is : %d\n",
+            adk::mediaplayerlib::kDtsDisableImax, dtsdecprops_.dts_disable_imax_);
+    }
+}
+
 }  // namespace adk
