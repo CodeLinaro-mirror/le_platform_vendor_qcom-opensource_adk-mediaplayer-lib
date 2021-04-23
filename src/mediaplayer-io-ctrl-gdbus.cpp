@@ -714,7 +714,7 @@ void MediaPlayerPrivate::MPRISInit() {
         return;
     }
 
-    registration_id = g_dbus_connection_register_object(connection,
+    registration_id_ = g_dbus_connection_register_object(connection_,
         "/org/mpris/MediaPlayer2",
         introspection_data->interfaces[0],
         &interface_vtable,
@@ -759,7 +759,7 @@ void MediaPlayerPrivate::GDBusPropertiesChangedCb(GDBusConnection *connection G_
                     if (g_strcmp0(key, "Volume") == 0) {
                         gdouble volume = g_variant_get_double(array_value);
 
-                        priv->volume = volume;
+                        priv->volume_ = volume;
 
                         if (priv->onVolumeUpdated)
                             priv->onVolumeUpdated(priv->volume);
@@ -768,10 +768,10 @@ void MediaPlayerPrivate::GDBusPropertiesChangedCb(GDBusConnection *connection G_
                     if (g_strcmp0(key, "Mute") == 0) {
                         gboolean mute = g_variant_get_boolean(array_value);
 
-                        priv->mute_state = mute;
+                        priv->mute_state_ = mute;
 
                         if (priv->onMuteUpdated)
-                            priv->onMuteUpdated(priv->mute_state);
+                            priv->onMuteUpdated(priv->mute_state_);
                     }
                 }
             }
@@ -793,7 +793,7 @@ void MediaPlayerPrivate::on_name_acquired(GDBusConnection *connection, const gch
     }
 
     // TO notify that bus has been created and also name has been aquired.
-    priv->cond.notify_one();
+    priv->cond_.notify_one();
 
     guint res = g_dbus_connection_signal_subscribe(connection,
         NULL,                               //listen to all senders
@@ -817,12 +817,12 @@ void MediaPlayerPrivate::on_name_lost(GDBusConnection *connection G_GNUC_UNUSED,
 }
 
 int MediaPlayerPrivate::DBusInit() {
-    source = g_idle_source_new();
-    g_source_set_callback(source, (GSourceFunc)MediaPlayerPrivate::GDBusInit, this, NULL);
-    guint res = g_source_attach(source, thread_main_context);
+    source_ = g_idle_source_new();
+    g_source_set_callback(source_, (GSourceFunc)MediaPlayerPrivate::GDBusInit, this, NULL);
+    guint res = g_source_attach(source_, thread_main_context_);
 
     // Wait until the dbus session is actually created
-    cond.wait(lock);
+    cond_.wait(lock_);
 
     if (res == 0)
         res = -1;
@@ -842,7 +842,7 @@ gboolean MediaPlayerPrivate::GDBusInit(gpointer user_data) {
 
         const GDBusConnectionFlags flags = (GDBusConnectionFlags)(G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT | G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION);
 
-        priv->connection = g_dbus_connection_new_for_address_sync(address,
+        priv->connection_ = g_dbus_connection_new_for_address_sync(address,
             flags,
             NULL,
             NULL,
@@ -851,15 +851,15 @@ gboolean MediaPlayerPrivate::GDBusInit(gpointer user_data) {
         if (error != NULL)
             break;
 
-        priv->dbus_id = g_bus_own_name_on_connection(priv->connection,  //the type of bus to own a name on
-            ("org.mpris.MediaPlayer2." + priv->app_name).c_str(),       //the well-known name to own
+        priv->dbus_id_ = g_bus_own_name_on_connection(priv->connection_,  //the type of bus to own a name on
+            ("org.mpris.MediaPlayer2." + priv->app_name_).c_str(),       //the well-known name to own
             G_BUS_NAME_OWNER_FLAGS_NONE,                                //a set of flags from the GBusNameOwnerFlags enumeration                                 //handler to invoke when connected to the bus of type bus_type
             priv->on_name_acquired,                                     //handler to invoke when name is acquired
             priv->on_name_lost,                                         //handler to invoke when name is lost
             user_data,                                                  //user data to pass to handlers
             NULL);                                                      //function for freeing user_data
 
-        if (priv->dbus_id == 0) {
+        if (priv->dbus_id_ == 0) {
             return TRUE;
         }
     } while (false);
@@ -873,31 +873,31 @@ gboolean MediaPlayerPrivate::GDBusInit(gpointer user_data) {
 }
 
 void MediaPlayerPrivate::DBusDeinit() {
-    if (proxy) {
-        g_object_unref(proxy);
-        proxy = NULL;
+    if (proxy_) {
+        g_object_unref(proxy_);
+        proxy_ = NULL;
     }
 
-    if (registration_id) {
-        g_dbus_connection_unregister_object(connection, registration_id);
-        registration_id = 0;
+    if (registration_id_) {
+        g_dbus_connection_unregister_object(connection_, registration_id_);
+        registration_id_ = 0;
     }
 
-    if (connection) {
-        g_dbus_connection_close_sync(connection, NULL, NULL);
-        g_dbus_connection_flush_sync(connection, NULL, NULL);
-        gst_object_unref(connection);
-        connection = NULL;
+    if (connection_) {
+        g_dbus_connection_close_sync(connection_, NULL, NULL);
+        g_dbus_connection_flush_sync(connection_, NULL, NULL);
+        gst_object_unref(connection_);
+        connection_ = NULL;
     }
 
-    if (dbus_id) {
-        g_bus_unown_name(dbus_id);
-        dbus_id = 0;
+    if (dbus_id_) {
+        g_bus_unown_name(dbus_id_);
+        dbus_id_ = 0;
     }
 }
 
 void MediaPlayerPrivate::EmitPropertyChangeSignal(std::string property) {
-    if (connection && dbus_id) {
+    if (connection_ && dbus_id_) {
         GError *error = NULL;
 
         GVariantBuilder builder;
@@ -905,7 +905,7 @@ void MediaPlayerPrivate::EmitPropertyChangeSignal(std::string property) {
 
         g_variant_builder_add(&builder, "{sv}", property.c_str(), GetPropertyValue(property, this));
 
-        g_dbus_connection_emit_signal(connection,
+        g_dbus_connection_emit_signal(connection_,
             NULL,
             "/org/mpris/MediaPlayer2",
             "org.freedesktop.DBus.Properties",
@@ -924,10 +924,10 @@ void MediaPlayerPrivate::EmitPropertyChangeSignal(std::string property) {
 }
 
 void MediaPlayerPrivate::EmitSeekedSignal(gint64 value) {
-    if (connection && dbus_id) {
+    if (connection_ && dbus_id_) {
         GError *error = NULL;
 
-        g_dbus_connection_emit_signal(connection,
+        g_dbus_connection_emit_signal(connection_,
             NULL,
             "/org/mpris/MediaPlayer2",
             "org.mpris.MediaPlayer2.Player",
@@ -969,7 +969,7 @@ GDBusProxy *MediaPlayerPrivate::CreateProxy(GDBusConnection *connection, std::st
 }
 
 bool MediaPlayerPrivate::GetMute() {
-    return mute_state;
+    return mute_state_;
 }
 
 bool MediaPlayerPrivate::SetMute(bool value) {
@@ -977,8 +977,8 @@ bool MediaPlayerPrivate::SetMute(bool value) {
     GVariant *var = NULL;
     bool res = true;
 
-    if (proxy) {
-        var = g_dbus_proxy_call_sync(proxy,  //A GDBusProxy
+    if (proxy_) {
+        var = g_dbus_proxy_call_sync(proxy_,  //A GDBusProxy
             "Set",                           //Name of method to invoke
             g_variant_new("(ssv)", "com.qualcomm.qti.adk.audiomanager.global_controller", "Mute", g_variant_new("b", value)),
             G_DBUS_CALL_FLAGS_NONE,
@@ -1015,8 +1015,8 @@ bool MediaPlayerPrivate::SetVolume(double value) {
     GVariant *var = NULL;
     bool res = true;
 
-    if (proxy) {
-        var = g_dbus_proxy_call_sync(proxy,  //A GDBusProxy
+    if (proxy_) {
+        var = g_dbus_proxy_call_sync(proxy_,  //A GDBusProxy
             "Set",                           //Name of method to invoke
             g_variant_new("(ssv)", "com.qualcomm.qti.adk.audiomanager.global_controller", "Volume", g_variant_new("d", value)),
             G_DBUS_CALL_FLAGS_NONE,
@@ -1046,8 +1046,8 @@ void MediaPlayerPrivate::InitialiseVolumeStatus() {
     GError *error = NULL;
     GVariant *value = NULL;
 
-    if (proxy != NULL) {
-        value = g_dbus_proxy_call_sync(proxy,  //A GDBusProxy
+    if (proxy_ != NULL) {
+        value = g_dbus_proxy_call_sync(proxy_,  //A GDBusProxy
             "Get",                             //Name of method to invoke
             g_variant_new("(ss)", "com.qualcomm.qti.adk.audiomanager.global_controller", "Volume"),
             G_DBUS_CALL_FLAGS_NONE,
@@ -1079,11 +1079,11 @@ void MediaPlayerPrivate::InitialiseVolumeStatus() {
 void MediaPlayerPrivate::InitialiseMuteStatus() {
     GError *error = NULL;
     GVariant *value = NULL;
-    proxy = CreateProxy(connection, "com.qualcomm.qti.adk.audiomanager",
+    proxy_ = CreateProxy(connection_, "com.qualcomm.qti.adk.audiomanager",
         "/com/qualcomm/qti/adk/audiomanager/global_controller",
         "org.freedesktop.DBus.Properties");
-    if (proxy != NULL) {
-        value = g_dbus_proxy_call_sync(proxy,  //A GDBusProxy
+    if (proxy_ != NULL) {
+        value = g_dbus_proxy_call_sync(proxy_,  //A GDBusProxy
             "Get",                             //Name of method to invoke
             g_variant_new("(ss)", "com.qualcomm.qti.adk.audiomanager.global_controller", "Mute"),
             G_DBUS_CALL_FLAGS_NONE,
@@ -1096,7 +1096,7 @@ void MediaPlayerPrivate::InitialiseMuteStatus() {
         gboolean mute;
         g_variant_get(value, "((b))", &mute);
 
-        mute_state = mute;
+        mute_state_ = mute;
     }
 
     if (value)

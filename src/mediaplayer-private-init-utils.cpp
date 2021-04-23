@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2020-2021, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -27,6 +27,9 @@
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+#include <cinttypes>
+#include <cmath>
+
 #include "mediaplayer-private.h"
 
 namespace adk {
@@ -34,21 +37,21 @@ namespace adk {
 void MediaPlayerPrivate::InitPPPropMatchTables() {
     using std::placeholders::_1;
     PPTable dap_prop_match = {
-        {"Mode", std::make_tuple(GstElemPropType::kDirect, "dap-profile", Types::kInt32, nullptr)},
-        {"SpeakerPresenceMask", std::make_tuple(GstElemPropType::kDirect, "output-speaker-mask", Types::kUint64, nullptr)},
-        {"VirtualizationMode", std::make_tuple(GstElemPropType::kDirect, "virtualizer-enable", Types::kInt32, nullptr)},
-        {"FrontSpeakerAngle", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::VirtualizerFrontSpeakerAngle, this, _1))},
-        {"SurroundSpeakerAngle", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::VirtualizerSurroundSpeakerAngle, this, _1))},
-        {"RearSurroundSpeaker", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::VirtualizerRearSurroundSpeakerAngle, this, _1))},
-        {"HeightSpeakerAngle", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::VirtualizerHeightSpeakerAngle, this, _1))},
-        {"RearHeightSpeakerAngle", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::VirtualizerRearHeightSpeakerAngle, this, _1))},
-        {"HeightFilterEn", std::make_tuple(GstElemPropType::kDirect, "height-filter", Types::kInt32, nullptr)},
-        {"VlampEn", std::make_tuple(GstElemPropType::kDirect, "volume-leveler-enable", Types::kBool, nullptr)},
+        {"Mode", std::make_tuple(GstElemPropType::kDirect, "dap-profile", Types::kInt32, std::bind(&MediaPlayerPrivate::SetDapMode, this, _1))},
+        {"SpeakerPresenceMask", std::make_tuple(GstElemPropType::kDirect, "output-speaker-mask", Types::kUint64, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "SpeakerPresenceMask", _1))},
+        {"VirtualizationMode", std::make_tuple(GstElemPropType::kDirect, "virtualizer-enable", Types::kInt32, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "VirtualizationMode", _1))},
+        {"FrontSpeakerAngle", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "FrontSpeakerAngle", _1))},
+        {"SurroundSpeakerAngle", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "SurroundSpeakerAngle", _1))},
+        {"RearSurroundSpeaker", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "RearSurroundSpeaker", _1))},
+        {"HeightSpeakerAngle", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "HeightSpeakerAngle", _1))},
+        {"RearHeightSpeakerAngle", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "RearHeightSpeakerAngle", _1))},
+        {"HeightFilterEn", std::make_tuple(GstElemPropType::kDirect, "height-filter", Types::kInt32, std::bind(&MediaPlayerPrivate::HeightFilterEn, this, _1))},
+        {"VlampEn", std::make_tuple(GstElemPropType::kDirect, "volume-leveler", Types::kBool, std::bind(&MediaPlayerPrivate::VolumeLevelerVlampEn, this, _1))},
         {"UpmixEnable", std::make_tuple(GstElemPropType::kDirect, "surround-decoder-enable", Types::kBool, nullptr)},
-        {"VmCal", std::make_tuple(GstElemPropType::kDirect, "volume-modeler-calibration", Types::kInt32, nullptr)},
-        {"XmlFile", std::make_tuple(GstElemPropType::kDirect, "xml-file-location", Types::kStr, nullptr)},
-        {"IntelligentEqEnable", std::make_tuple(GstElemPropType::kPointer, "intelligent-equalizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::IntelligentEqEnable, this, _1))},
-        {"IntelligentEqAmount", std::make_tuple(GstElemPropType::kPointer, "intelligent-equalizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::IntelligentEqAmount, this, _1))},
+        {"Vmcal", std::make_tuple(GstElemPropType::kDirect, "volume-modeler-calibration", Types::kInt32, std::bind(&MediaPlayerPrivate::VolumeModelerCalibrationVmCal, this, _1))},
+        {"XmlFile", std::make_tuple(GstElemPropType::kDirect, "xml-file-location", Types::kStr, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "XmlFile", _1))},
+        {"IntelligentEqEnable", std::make_tuple(GstElemPropType::kPointer, "intelligent-equilizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::IntelligentEqEnable, this, _1))},
+        {"IntelligentEqAmount", std::make_tuple(GstElemPropType::kPointer, "intelligent-equilizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::IntelligentEqAmount, this, _1))},
         {"VolLevelerAmount", std::make_tuple(GstElemPropType::kPointer, "volume-leveler", Types::kVoidptr, std::bind(&MediaPlayerPrivate::VolumeLevelerAmount, this, _1))},
         {"VolLevelerInTarget", std::make_tuple(GstElemPropType::kPointer, "volume-leveler", Types::kVoidptr, std::bind(&MediaPlayerPrivate::VolumeLevelerInTarget, this, _1))},
         {"VolLevelerOutTarget", std::make_tuple(GstElemPropType::kPointer, "volume-leveler", Types::kVoidptr, std::bind(&MediaPlayerPrivate::VolumeLevelerOutTarget, this, _1))},
@@ -63,9 +66,9 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"SurroundCompressorEnable", std::make_tuple(GstElemPropType::kPointer, "media-intelligence", Types::kVoidptr, std::bind(&MediaPlayerPrivate::MiSurroundBoostEn, this, _1))},
         {"VolumeModelerEnable", std::make_tuple(GstElemPropType::kDirect, "volume-modeler-enable", Types::kBool, nullptr)},
         {"VolumeMaxBoost", std::make_tuple(GstElemPropType::kDirect, "volume-boost", Types::kInt32, nullptr)},
-        {"BassExtractionEnable", std::make_tuple(GstElemPropType::kDirect, "bass-extraction-enable", Types::kBool, nullptr)},
-        {"BassLfeGain", std::make_tuple(GstElemPropType::kDirect, "bass-extraction-lfe-gain", Types::kInt32, nullptr)},
-        {"BassCutoffFreq", std::make_tuple(GstElemPropType::kDirect, "bass-extraction-cutoff-freq", Types::kInt32, nullptr)},
+        {"BassExtractionEnable", std::make_tuple(GstElemPropType::kDirect, "bass-extraction-enable", Types::kBool, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "BassExtractionEnable", _1))},
+        {"BassLfeGain", std::make_tuple(GstElemPropType::kDirect, "bass-extraction-lfe-gain", Types::kInt32, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "BassLfeGain", _1))},
+        {"BassCutoffFreq", std::make_tuple(GstElemPropType::kDirect, "bass-extraction-cutoff-freq", Types::kInt32, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "BassCutoffFreq", _1))},
         {"BassEnhancementEnable", std::make_tuple(GstElemPropType::kPointer, "bass-enhancer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BassEnhancerEnable, this, _1))},
         {"BassEnhancementBoost", std::make_tuple(GstElemPropType::kPointer, "bass-enhancer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BassEnhancerBoostSet, this, _1))},
         {"BassEnhancementCutoffFreq", std::make_tuple(GstElemPropType::kPointer, "bass-enhancer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BassEnhancerCutoffFreq, this, _1))},
@@ -79,11 +82,17 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"RegulatorRelaxationAmount", std::make_tuple(GstElemPropType::kPointer, "audio-regulator", Types::kVoidptr, std::bind(&MediaPlayerPrivate::RegulatorRelaxationAmount, this, _1))},
         {"RegulatorTimbrePreservation", std::make_tuple(GstElemPropType::kPointer, "audio-regulator", Types::kVoidptr, std::bind(&MediaPlayerPrivate::RegulatorTimbrePreservation, this, _1))}};
 
+    PPTable adsppostproc_prop_match {
+        {"Strength", std::make_tuple(GstElemPropType::kDirect, "EffectParams", Types::kInt32, std::bind(&MediaPlayerPrivate::SetAudioSphereStrength, this, _1))},
+    };
     PPTable soundx_prop_match = {
+        {"Interleaved", std::make_tuple(GstElemPropType::kDirect, "interleaved", Types::kBool, nullptr)},
+        {"TlaTesting", std::make_tuple(GstElemPropType::kDirect, "tla-testing", Types::kBool, nullptr)},
+        {"SoundxEn", std::make_tuple(GstElemPropType::kDirect, "soundx-en", Types::kBool, nullptr)},
         {"Discard", std::make_tuple(GstElemPropType::kDirect, "soundx-discard", Types::kBool, nullptr)},
         {"HeightDiscard", std::make_tuple(GstElemPropType::kDirect, "soundx-height-discard", Types::kBool, nullptr)},
-        {"InMode", std::make_tuple(GstElemPropType::kDirect, "soundx-in-mode", Types::kInt32, nullptr)},
-        {"OutMode", std::make_tuple(GstElemPropType::kDirect, "soundx-out-mode", Types::kInt32, nullptr)},
+        {"InMode", std::make_tuple(GstElemPropType::kDirect, "soundx-in-mode", Types::kInt32, std::bind(&MediaPlayerPrivate::SoundxInMode, this, _1))},
+        {"OutMode", std::make_tuple(GstElemPropType::kDirect, "soundx-out-mode", Types::kInt32, std::bind(&MediaPlayerPrivate::SoundxOutMode, this, _1))},
         {"InGain", std::make_tuple(GstElemPropType::kDirect, "soundx-in-gain", Types::kDouble, nullptr)},
         {"OutGain", std::make_tuple(GstElemPropType::kDirect, "soundx-out-gain", Types::kDouble, nullptr)},
         {"DownMixCoEff", std::make_tuple(GstElemPropType::kDirect, "soundx-downmix-coeff", Types::kDouble, nullptr)},
@@ -142,6 +151,7 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"Tshd2HorizFrtShpfFreq", std::make_tuple(GstElemPropType::kDirect, "soundx-tshd2-horiz-frt-shpf-freq", Types::kInt32, nullptr)},
         {"Tshd2HorizSurShpfEnable", std::make_tuple(GstElemPropType::kDirect, "soundx-tshd2-horiz-sur-shpf-en", Types::kBool, nullptr)},
         {"Tshd2HorizSurShpfFreq", std::make_tuple(GstElemPropType::kDirect, "soundx-tshd2-horiz-sur-shpf-freq", Types::kInt32, nullptr)},
+        {"InputSampleRate", std::make_tuple(GstElemPropType::kDirect, "soundx-input-sample-rate", Types::kInt32, nullptr)},
         {"AppFrtSpacehpfFreq", std::make_tuple(GstElemPropType::kDirect, "soundx-app-frt-spacehpf-freq", Types::kDouble, nullptr)},
         {"AppSurSpacehpfFreq", std::make_tuple(GstElemPropType::kDirect, "soundx-app-sur-spacehpf-freq", Types::kDouble, nullptr)},
         {"AppFrtTbhdxSpkSize", std::make_tuple(GstElemPropType::kDirect, "soundx-app-frt-tbhdx-spksize", Types::kInt32, nullptr)},
@@ -159,10 +169,12 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"AppSubTbhdxSpkSize", std::make_tuple(GstElemPropType::kDirect, "soundx-app-sub-tbhdx-spksize", Types::kInt32, nullptr)},
         {"AppSubTbhdxGain", std::make_tuple(GstElemPropType::kDirect, "soundx-app-sub-tbhdx-tgain", Types::kDouble, nullptr)},
         {"AppSubTbhdxHpr", std::make_tuple(GstElemPropType::kDirect, "soundx-app-sub-tbhdx-hpr", Types::kDouble, nullptr)},
-        {"AppSubTbhdxExtBass", std::make_tuple(GstElemPropType::kDirect, "soundx-app-sub-tbhdx-extbass", Types::kDouble, nullptr)}};
+        {"AppSubTbhdxExtBass", std::make_tuple(GstElemPropType::kDirect, "soundx-app-sub-tbhdx-extbass", Types::kDouble, nullptr)},
+        {"OutSampleFreq", std::make_tuple(GstElemPropType::kDirect, "out-sample-freq", Types::kInt32, nullptr)}};
 
     PPTable mcdyn_prop_match = {
-        {"MbhlIoMode", std::make_tuple(GstElemPropType::kDirect, "mcd-mbhl-io-mode", Types::kInt32, nullptr)},
+        {"McdProcessEnable", std::make_tuple(GstElemPropType::kDirect, "mcd-process-en", Types::kInt32, nullptr)},
+        {"MbhlIoMode", std::make_tuple(GstElemPropType::kDirect, "mcd-mbhl-io-mode", Types::kInt32, std::bind(&MediaPlayerPrivate::McdMbhlIoMode, this, _1))},
         {"MbhlMVolEnable", std::make_tuple(GstElemPropType::kDirect, "mcd-mbhl-mvol-en", Types::kInt32, nullptr)},
         {"MbhlMVol", std::make_tuple(GstElemPropType::kDirect, "mcd-mbhl-mvol-step", Types::kInt32, nullptr)},
         {"MbhlMVolMute", std::make_tuple(GstElemPropType::kDirect, "mcd-mbhl-mvol-mute", Types::kInt32, nullptr)},
@@ -183,100 +195,395 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"MbhlHighCompThresh", std::make_tuple(GstElemPropType::kDirect, "mcd-mbhl-highcompthresh", Types::kDouble, nullptr)},
         {"MbhlCompMakeUpGain", std::make_tuple(GstElemPropType::kDirect, "mcd-mbhl-compmakeupgain", Types::kDouble, nullptr)},
         {"SoundXAppFrtMcdynLowCross", std::make_tuple(GstElemPropType::kDirect, "soundx-app-frt-mcdyn-lowcross", Types::kDouble, nullptr)},
-        {"SoundXAppFrtMcdynMidCross", std::make_tuple(GstElemPropType::kDirect, "soundx-app-frt-mcdyn-midcross", Types::kDouble, nullptr)}
-    };
+        {"SoundXAppFrtMcdynMidCross", std::make_tuple(GstElemPropType::kDirect, "soundx-app-frt-mcdyn-midcross", Types::kDouble, nullptr)}};
 #ifdef BASEMACHINE_qcs40x
     PPTable melod_prop_match = {
-        {"BassManagementEnable", std::make_tuple(GstElemPropType::kPointer, "enable", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "enable", _1))},
-        {"BassManagementSubWooferOut", std::make_tuple(GstElemPropType::kPointer, "sub_woofer_out", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "sub_woofer_out", _1))},
-        {"BassManagementSurroundSpeakerLeft", std::make_tuple(GstElemPropType::kPointer, "surr_spk_left", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "surr_spk_left", _1))},
-        {"BassManagementSurroundSpeakerRight ", std::make_tuple(GstElemPropType::kPointer, "surr_spk_right", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "surr_spk_right", _1))},
-        {"BassManagementSpkSurrHeightLeft", std::make_tuple(GstElemPropType::kPointer, "surr_h_left", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "surr_h_left", _1))},
-        {"BassManagementSpkSurrHeightRight", std::make_tuple(GstElemPropType::kPointer, "surr_h_right", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "surr_h_right", _1))},
-        {"BassManagementCornerFreqBass", std::make_tuple(GstElemPropType::kPointer, "freq", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "freq", _1))},
+        {"BassManagementEnable", std::make_tuple(GstElemPropType::kPointer, "enable", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "enable", _1, true))},
+        {"BassManagementSubWooferOut", std::make_tuple(GstElemPropType::kPointer, "sub_woofer_out", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "sub_woofer_out", _1, true))},
+        {"BassManagementSurroundSpeakerLeft", std::make_tuple(GstElemPropType::kPointer, "surr_spk_left", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "surr_spk_left", _1, true))},
+        {"BassManagementSurroundSpeakerRight", std::make_tuple(GstElemPropType::kPointer, "surr_spk_right", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "surr_spk_right", _1, true))},
+        {"BassManagementSpkSurrHeightLeft", std::make_tuple(GstElemPropType::kPointer, "surr_h_left", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "surr_h_left", _1, true))},
+        {"BassManagementSpkSurrHeightRight", std::make_tuple(GstElemPropType::kPointer, "surr_h_right", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "surr_h_right", _1, true))},
+        {"BassManagementCornerFreqBass", std::make_tuple(GstElemPropType::kPointer, "freq", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "freq", _1, true))},
 
-        {"DRCEnable", std::make_tuple(GstElemPropType::kPointer, "enable", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DRCHelper, this, "enable", _1))},
-        {"DRCMode", std::make_tuple(GstElemPropType::kPointer, "mode", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DRCHelper, this, "mode", _1))},
-        {"DRCRefLevel", std::make_tuple(GstElemPropType::kPointer, "ref_level", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DRCHelper, this, "ref_level", _1))},
+        {"DRCEnable", std::make_tuple(GstElemPropType::kPointer, "enable", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DRCHelper, this, "enable", _1, true))},
+        {"DRCMode", std::make_tuple(GstElemPropType::kPointer, "mode", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DRCHelper, this, "mode", _1, true))},
+        {"DRCRefLevel", std::make_tuple(GstElemPropType::kPointer, "ref_level", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DRCHelper, this, "ref_level", _1, true))},
 
-        {"MatrixEnable", std::make_tuple(GstElemPropType::kPointer, "enable", Types::kVoidptr, std::bind(&MediaPlayerPrivate::MatrixHelper, this, "enable", _1))},
-        {"MatrixMode", std::make_tuple(GstElemPropType::kPointer, "mode", Types::kVoidptr, std::bind(&MediaPlayerPrivate::MatrixHelper, this, "mode", _1))},
+        {"MatrixEnable", std::make_tuple(GstElemPropType::kPointer, "enable", Types::kVoidptr, std::bind(&MediaPlayerPrivate::MatrixHelper, this, "enable", _1, true))},
+        {"MatrixMode", std::make_tuple(GstElemPropType::kPointer, "mode", Types::kVoidptr, std::bind(&MediaPlayerPrivate::MatrixHelper, this, "mode", _1, true))},
 
-        {"AroundProEnable", std::make_tuple(GstElemPropType::kPointer, "enable", Types::kVoidptr, std::bind(&MediaPlayerPrivate::AroundHelper, this, "enable", _1))},
-        {"AroundProEffect", std::make_tuple(GstElemPropType::kPointer, "effect", Types::kVoidptr, std::bind(&MediaPlayerPrivate::AroundHelper, this, "effect", _1))},
-        {"AroundProMode", std::make_tuple(GstElemPropType::kPointer, "mode", Types::kVoidptr, std::bind(&MediaPlayerPrivate::AroundHelper, this, "mode", _1))}
-
+        {"AroundProEnable", std::make_tuple(GstElemPropType::kPointer, "enable", Types::kVoidptr, std::bind(&MediaPlayerPrivate::AroundHelper, this, "enable", _1, true))},
+        {"AroundProEffect", std::make_tuple(GstElemPropType::kPointer, "effect", Types::kVoidptr, std::bind(&MediaPlayerPrivate::AroundHelper, this, "effect", _1, true))},
+        {"AroundProMode", std::make_tuple(GstElemPropType::kPointer, "mode", Types::kVoidptr, std::bind(&MediaPlayerPrivate::AroundHelper, this, "mode", _1, true))}
     };
+
+    PPTable oar_prop_match = {{"MaxBlockSize", std::make_tuple(GstElemPropType::kDirect, "max-block-size", Types::kUint32, nullptr)}, {"ProcessingBlockSize", std::make_tuple(GstElemPropType::kDirect, "processing-block-size", Types::kUint32, nullptr)}, {"SpeakerBitfield", std::make_tuple(GstElemPropType::kDirect, "speaker-bitfield", Types::kUint32, nullptr)}, {"MaxObjects", std::make_tuple(GstElemPropType::kDirect, "max-objects", Types::kUint32, nullptr)}, {"MaxObjectsWithSize", std::make_tuple(GstElemPropType::kDirect, "max-objects-with-size", Types::kUint32, nullptr)}, {"MaxNumOamdPayloads", std::make_tuple(GstElemPropType::kDirect, "max-num-oamd-payloads", Types::kUint32, nullptr)}, {"MinPeriodMdUpdate", std::make_tuple(GstElemPropType::kDirect, "min-period-md-update", Types::kUint32, nullptr)}, {"BLimiterEnable", std::make_tuple(GstElemPropType::kDirect, "b-limiter-enable", Types::kUint32, nullptr)}, {"BassExtractionMode", std::make_tuple(GstElemPropType::kDirect, "bass-extraction-mode", Types::kInt32, nullptr)}, {"OutbufferType", std::make_tuple(GstElemPropType::kDirect, "outbuffer-type", Types::kUint32, nullptr)}, {"NbElements", std::make_tuple(GstElemPropType::kDirect, "nb-elements", Types::kUint32, nullptr)}, {"Usecase", std::make_tuple(GstElemPropType::kDirect, "usecase", Types::kUint32, nullptr)}, {"OamdEncodeEnable", std::make_tuple(GstElemPropType::kDirect, "oamd-encode-enable", Types::kBool, nullptr)}, {"Upmixenable", std::make_tuple(GstElemPropType::kDirect, "upmixenable", Types::kBool, nullptr)}, {"HeightLrOnWallEnable", std::make_tuple(GstElemPropType::kDirect, "height-lr-on-wall-enable", Types::kBool, nullptr)}, {"EnableLatencySync", std::make_tuple(GstElemPropType::kDirect, "enable-latency-sync", Types::kBool, nullptr)}};
 #endif
     pp_prop_match = {
 #ifdef BASEMACHINE_qcs40x
         {std::string(adk::mediaplayerlib::kMelodBin), melod_prop_match},
+        {std::string(adk::mediaplayerlib::kOar), oar_prop_match},
 #endif
         {std::string(adk::mediaplayerlib::kDap), dap_prop_match},
         {std::string(adk::mediaplayerlib::kSoundx), soundx_prop_match},
-        {std::string(adk::mediaplayerlib::kMcdynamics), mcdyn_prop_match}
-    };
+        {std::string(adk::mediaplayerlib::kMcdyn), mcdyn_prop_match},
+        {std::string(adk::mediaplayerlib::kADspPostProc), adsppostproc_prop_match}};
+}
+
+static uint64_t delayFunctionPulseDirectSrc([[maybe_unused]] GstElement* element) {
+    return 1000;
+}
+
+static uint64_t delayFunctionIec([[maybe_unused]] GstElement* element) {
+    // TODO(jbing): need to have that value for the parser
+    // Because of alignement and size difference between IEC and audio frames,
+    // the parser must buffer some amount of the packet, i.e. add some amount
+    // of delay. Can the amount of buffering/delay fixed?
+    // The chosen value assumes that:
+    //   1. the IEC frame are 5ms or less
+    //   2. and that at most one extra IEC frame is needed to get the full
+    //      audio packet, i.e. that the delay is at most one IEC frame.
+    return 5000;
+}
+
+static uint64_t delayFunctionADspPostProc([[maybe_unused]] GstElement* element) {
+    guint latency_us = 0;
+    g_object_get(G_OBJECT(element), "latency", &latency_us, nullptr);
+    ADK_LOG_DEBUG(" ADspPostProc reported latency : %u us", latency_us);
+    return (uint64_t)latency_us;
+}
+
+static uint64_t delayFunctionDdp([[maybe_unused]] GstElement* element) {
+    return 8000;
+}
+
+static uint64_t delayFunctionDsd([[maybe_unused]] GstElement* element) {
+    return 60000;
+}
+
+static uint64_t delayFunctionMat([[maybe_unused]] GstElement* element) {
+    return 600;
+}
+
+static uint64_t delayFunctionThd([[maybe_unused]] GstElement* element) {
+    guint latency_ms;
+    g_object_get(G_OBJECT(element), "system-latency", &latency_ms, nullptr);
+    // TODO(jbing): use reported latency once we get the correct latency data
+    ADK_LOG_DEBUG("THD reported latency (won't be used): %ums", latency_ms);
+    //return latency_ms * 1000;
+    return 62878;  // given everything else, this gives 118ms, to match LE1.2 KPI
+}
+
+static uint64_t delayFunctionDtsx([[maybe_unused]] GstElement* element) {
+    gdouble dts_latency;
+    g_object_get(G_OBJECT(element), "get-dts-decoder-latency", &dts_latency, nullptr);
+
+    dts_latency *= 1000 * 1000;  // Convert from sec to usec
+
+    // TODO(jbing): use reported latency once we get the correct latency data
+    // For now, use a min value to gives us 70ms, to match LE1.3 target KPI
+    uint64_t latency = std::ceil(std::max(35739.0, dts_latency));
+    ADK_LOG_DEBUG("DTS latency: got %g, using %" PRIu64, dts_latency, latency);
+    return latency;
+}
+
+static uint64_t delayFunctionAac([[maybe_unused]] GstElement* element) {
+    return 5000;
+}
+
+static uint64_t delayFunctionMp3([[maybe_unused]] GstElement* element) {
+    return 5000;
+}
+
+static uint64_t delayFunctionDap([[maybe_unused]] GstElement* element) {
+    // From experiment, it looks like DAP has ~10.5ms of back buffer (TODO(jbing)
+    // measured with Dolby DDP demo clip, so need to check with other formats
+    // (both encoding and sample rate/size) and ~1ms of processing).
+    return 12000;
+}
+
+static uint64_t delayFunctionSoundx([[maybe_unused]] GstElement* element) {
+    return 2000;
+}
+
+static uint64_t delayFunctionMcdynamics([[maybe_unused]] GstElement* element) {
+    return 6000;
+}
+
+static uint64_t delayFunctionOar([[maybe_unused]] GstElement* element) {
+    // TODO(jbing): input and output timestamps don't match, so this is a
+    // manual rough estimation. Re-investigate once we have a better "relative
+    // latency" graph
+    return 2000;
 }
 
 void MediaPlayerPrivate::InitDelayTables() {
-    DecoderDelayTable ddp_delay_table = {
-        {{48000, 8, ""}, 20}
-    };
-    DecoderDelayTable dsd_delay_table = {
-        {{48000, 8, ""}, 60}
-    };
-    DecoderDelayTable mat_delay_table = {
-        {{48000, 8, ""}, 10}
-    };
-    DecoderDelayTable thd_delay_table = {
-        {{126000, 12, ""}, 20}
-    };
-    DecoderDelayTable dtsx_delay_table = {
-        {{48000, 8, ""}, 40}
-    };
-    DecoderDelayTable aac_delay_table = {
-        {{48000, 2, ""}, 5},
-        {{44100, 2, ""}, 5},
-        {{24000, 2, ""}, 5}
-    };
-    DecoderDelayTable mp3_delay_table = {
-        {{48000, 2, ""}, 5},
-        {{44100, 2, ""}, 5}
-    };
-    decode_bin_delay_map = {
-        {std::string(adk::mediaplayerlib::kDsd), dsd_delay_table},
-        {std::string(adk::mediaplayerlib::kDdp), ddp_delay_table},
-        {std::string(adk::mediaplayerlib::kMat), mat_delay_table},
-        {std::string(adk::mediaplayerlib::kTrueHd), thd_delay_table},
-        {std::string(adk::mediaplayerlib::kDts), dtsx_delay_table},
-        {std::string(adk::mediaplayerlib::kAac), aac_delay_table},
-        {std::string(adk::mediaplayerlib::kMp3), mp3_delay_table}
-    };
+    delay_map_ = {
+        {mediaplayerlib::kDsd, delayFunctionDsd},
+        {mediaplayerlib::kDdp, delayFunctionDdp},
+        {mediaplayerlib::kMat, delayFunctionMat},
+        {mediaplayerlib::kTrueHd, delayFunctionThd},
+        {mediaplayerlib::kDts, delayFunctionDtsx},
+        {mediaplayerlib::kAac, delayFunctionAac},
+        {mediaplayerlib::kMp3, delayFunctionMp3},
+
+        // Plugins delay functions
+        // src and sink strings
+        {mediaplayerlib::kPulseSrc, {}},
+        {mediaplayerlib::kPulseDirectSrc, delayFunctionPulseDirectSrc},
+        {mediaplayerlib::kPulseSink, {}},
+        {mediaplayerlib::kPulseDirectSink, {}},
+        // Miscellaneous plugins
+        {mediaplayerlib::kIecParser, delayFunctionIec},
+        {mediaplayerlib::kPcmDetector, {}},
+        {mediaplayerlib::kIdentitySrc, {}},
+        {mediaplayerlib::kIdentitySink, {}},
+        {mediaplayerlib::kCapsFilter, {}},      // <350-400us
+        {mediaplayerlib::kTppOffsetAdder, {}},  // <400-450us
+        {mediaplayerlib::kADspPostProc, delayFunctionADspPostProc},
+        // Decoder bin element strings
+        {mediaplayerlib::kAvdecDsd, delayFunctionDsd},
+        {mediaplayerlib::kDdpDecoder, delayFunctionDdp},
+        {mediaplayerlib::kMatDecoder, delayFunctionMat},
+        {mediaplayerlib::kTrueHdDecoder, delayFunctionThd},
+        {mediaplayerlib::kDtsxDecoder, delayFunctionDtsx},
+        {mediaplayerlib::kOar, delayFunctionOar},
+        {mediaplayerlib::kAacDecoder, delayFunctionAac},
+        {mediaplayerlib::kMp3Decoder, delayFunctionMp3},
+        {mediaplayerlib::kDap, delayFunctionDap},
+        {mediaplayerlib::kDatDownmix, {}},      // no latency to speak of
+        {mediaplayerlib::kAudioResampler, {}},  // no latency to speak of
+        {mediaplayerlib::kDatDownmixPassthrough, {}},
+        {mediaplayerlib::kAudioResamplerPassthrough, {}},
+        {mediaplayerlib::kSoundx, delayFunctionSoundx},
+        {mediaplayerlib::kMcdynamics, delayFunctionMcdynamics},
+        {mediaplayerlib::kMcdyn, {}},  // <450us
 #ifdef BASEMACHINE_qcs40x
-    PPDelayTable melod_delay_table = {
-        {{48000, 8}, 6}
-    };
+        {mediaplayerlib::kMelodMultibandDrc, {}},  // <100us
+        {mediaplayerlib::kMelodAudioConvDrc, {}},  // <400us
 #endif
-    PPDelayTable dap_delay_table = {
-        {{48000, 8}, 6}
     };
-    PPDelayTable soundx_delay_table = {
-        {{48000, 8}, 6}
+}
+
+void MediaPlayerPrivate::DapPropInitialize() {
+     /* initialize everything to '0' */
+     memset(&dap_props, 0, sizeof(dap_dbus_handle));
+
+    /* set default values*/
+    dap_props.dynamic_params.b_vlamp = false;
+    dap_props.static_params.virt_mode = DATMOS_VIRT_SPEAKER;
+    dap_props.static_params.front_angle = 15;
+    dap_props.static_params.height_angle = 15;
+    dap_props.static_params.rear_height_angle = 0;
+    dap_props.static_params.surr_angle = 30;
+    dap_props.static_params.rear_surr_angle = 0;
+    dap_props.dynamic_params.mode = DATMOS_DAP_OFF;
+
+    dap_props.dynamic_params.b_height_filter = true;
+    dap_props.static_params.speakers = 1039;
+    dap_props.static_params.updated_speakers = 0;
+    dap_props.static_params.is_speakers_updated = false;
+    dap_props.static_params.b_bass_extraction_enable = true;
+    dap_props.static_params.bass_cutoff = 200;
+    dap_props.static_params.bass_lfe_gain = 0;
+    dap_props.static_params.xml_file_set = false;
+    dap_props.static_params.xml_file_success = false;
+    dap_props.static_params.endpoint_name_set = false;
+    dap_props.static_params.endpoint_name_success = false;
+    dap_props.static_params.xml_file_name = "";
+    dap_props.static_params.endpoint_name = "";
+    //strlcpy(dap_props.static_params.xml_file_name, "", MAX_XML_FILE_NAME_LENGTH);
+    //strlcpy(dap_props.static_params.endpoint_name, "", MAX_ENDPOINT_NAME_LENGTH);
+    dap_props.dynamic_params.b_media_intelligence = false;
+
+    dap_props.dynamic_params.surround_boost = 0;
+    dap_props.dynamic_params.volume_leveler_en = 0;
+    dap_props.dynamic_params.volume_leveler_amount = 7;
+    dap_props.dynamic_params.volume_leveler_in_target = QAP_DAP_LEVELER_IN_TARGET_DOLBY;
+    dap_props.dynamic_params.volume_leveler_out_target = QAP_DAP_LEVELER_OUT_TARGET_DOLBY_NO_AMP;
+    dap_props.dynamic_params.b_volume_modeler = 0;
+    dap_props.dynamic_params.vmcal = 0.0;
+    dap_props.dynamic_params.intelligent_equalizer_en = 0;
+    dap_props.dynamic_params.intelligent_equalizer_amount = 0;
+    dap_props.dynamic_params.b_dialog_enhancer = 0;
+    dap_props.dynamic_params.dialog_enhancer_amount = 0;
+    dap_props.dynamic_params.dialog_enhancer_ducking = 0;
+    dap_props.dynamic_params.b_surroundmode = true;
+    dap_props.dynamic_params.b_surroundcenterspread = false;
+    dap_props.dynamic_params.b_bass_enhancement_enable = false;
+    dap_props.dynamic_params.bass_enhancement_boost = 0;
+    dap_props.dynamic_params.bass_enhancement_cutoff_freq = 0;
+    dap_props.dynamic_params.bass_enhancement_width = 0;
+    dap_props.dynamic_params.vol_max_boost = QAP_DAP_CPDP_VOLMAX_BOOST_MIN;
+    dap_props.dynamic_params.pregain = QAP_DAP_CPDP_PREGAIN_DEFAULT;
+    dap_props.dynamic_params.post_gain = QAP_DAP_CPDP_POSTGAIN_DEFAULT;
+    dap_props.dynamic_params.system_gain = QAP_DAP_CPDP_SYSTEM_GAIN_DEFAULT;
+    dap_props.dynamic_params.volume_cal_boost = QAP_DAP_CPDP_CALIBRATION_BOOST_DEFAULT;
+
+    dap_props.dynamic_params.mi_vol_leveler_en = 0;
+    dap_props.dynamic_params.mi_ieq_en = 0;
+    dap_props.dynamic_params.mi_dialog_enhancer_en = 0;
+    dap_props.dynamic_params.mi_surround_boost_en = 1;
+    dap_props.dynamic_params.audio_regulator_en = 0;
+    dap_props.dynamic_params.audio_regulator_relaxation_amount = QAP_DAP_CPDP_REGULATOR_RELAXATION_AMOUNT_DEFAULT;
+    dap_props.dynamic_params.audio_regulator_speaker_dist_en = 0;
+    dap_props.dynamic_params.audio_regulator_timbre_preservation = QAP_DAP_CPDP_REGULATOR_TP_AMOUNT_DEFAULT;
+}
+
+void MediaPlayerPrivate::MelodPropInitialize() {
+
+    //Note : The below default values are expected to be same as the
+    //       corresponding db's default values. so if the default value in
+    //       db changes, then would have to change it here as well
+
+    //update the default values of melod props
+    am_melod_props_.bass_management.enable = 0;
+    am_melod_props_.bass_management.sub_woofer_out = false;
+    am_melod_props_.bass_management.surround_speaker_left = "no";
+    am_melod_props_.bass_management.surround_speaker_right = "no";
+    am_melod_props_.bass_management.spk_surr_height_left = false;
+    am_melod_props_.bass_management.spk_surr_height_right = false;
+    am_melod_props_.bass_management.corner_freq_bass = 100;
+
+    am_melod_props_.drc.enable = 1;
+    am_melod_props_.drc.mode = "night_plus";
+    am_melod_props_.drc.ref_level = -25;
+
+    am_melod_props_.matrix.enable = 1;
+    am_melod_props_.matrix.mode = "movie";
+
+    am_melod_props_.around_pro.enable = 1;
+    am_melod_props_.around_pro.effect = 66;
+    am_melod_props_.around_pro.mode = "movie";
+}
+
+void MediaPlayerPrivate::InitDecPropMatchTables() {
+    using std::placeholders::_1;
+    using std::placeholders::_2;
+    // For better readability, every entry of DTable, is intentionally arranged as follows:
+    // Line 1: <Dbus property name>
+    // Line 2: <property name, property type>
+    // Line 3: <get API, if any>
+    // Line 4: <set API, if any>
+    DTable ddp_prop_match = {
     };
-    PPDelayTable mcdynamics_delay_table = {
-        {{48000, 8}, 6}
+
+    DTable mat_prop_match = {
     };
-    PPDelayTable oar_delay_table = {
-        {{48000, 8}, 6}
+
+    DTable thd_prop_match = {
     };
-    pp_bin_delay_map = {
-#ifdef BASEMACHINE_qcs40x
-        {std::string(adk::mediaplayerlib::kMelodBin), melod_delay_table},
-#endif
-        {std::string(adk::mediaplayerlib::kDap), dap_delay_table},
-        {std::string(adk::mediaplayerlib::kOar), oar_delay_table},
-        {std::string(adk::mediaplayerlib::kSoundx), soundx_delay_table},
-        {std::string(adk::mediaplayerlib::kMcdynamics), mcdynamics_delay_table}
+
+    DTable dtsx_prop_match = {
     };
+
+    DTable dtsx_pro_prop_match = {
+    };
+
+    DTable pcm_prop_match = {
+    };
+
+    DTable dsd_prop_match = {
+    };
+
+    DTable idec_prop_match = {
+        {"DecSamplFreq",
+            std::make_tuple("DecSamplFreq", Types::kUint32,
+            std::bind(&MediaPlayerPrivate::GetIDECDecSamplFreq, this, _1, _2),
+            nullptr)
+        },
+        {"OutputSamplingFrequency",
+            std::make_tuple("OutputSamplingFrequency", Types::kUint32,
+            std::bind(&MediaPlayerPrivate::GetIDECOutputSamplingFrequency, this, _1, _2),
+            nullptr)
+        },
+        {"DecChConfig",
+            std::make_tuple("DecChConfig", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetIDECDecChConfig, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetIDECDecChConfig, this, _1, _2))
+        },
+        {"DolbyDirectDecodingEn",
+            std::make_tuple("DolbyDirectDecodingEn", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetIDECDolbyDirectDecodingEn, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetIDECDolbyDirectDecodingEn, this, _1, _2))
+        },
+        {"DetectedFormat",
+            std::make_tuple("DetectedFormat", Types::kStr,
+            std::bind(&MediaPlayerPrivate::GetDetectedFormat, this, _1, _2),
+            nullptr)
+        },
+        {"SamplingRate",
+            std::make_tuple("SamplingRate", Types::kUint32,
+            std::bind(&MediaPlayerPrivate::GetIDECSamplingRate, this, _1, _2),
+            nullptr)
+        },
+        {"ChConfig",
+            std::make_tuple("ChConfig", Types::kUint32,
+            std::bind(&MediaPlayerPrivate::GetIDECChConfig, this, _1, _2),
+            nullptr)
+        },
+        {"DsdType",
+            std::make_tuple("DsdType", Types::kUint32,
+            std::bind(&MediaPlayerPrivate::GetIDECDsdType, this, _1, _2),
+            nullptr)
+        },
+        {"DtsxProblindparma",
+            std::make_tuple("DtsxProblindparma", Types::kBool,
+            std::bind(&MediaPlayerPrivate::GetDtsxProblindparma, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetDtsxProblindparma, this, _1, _2))
+        },
+        {"DtsxProdirectmode",
+            std::make_tuple("DtsxProdirectmode", Types::kBool,
+            std::bind(&MediaPlayerPrivate::GetDtsxProdirectmode, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetDtsxProdirectmode, this, _1, _2))
+        },
+        {"PcmSamplingRate",
+            std::make_tuple("PcmSamplingRate", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetPcmSamplingRate, this, _1, _2),
+            nullptr)
+        },
+        {"PcmChConfig",
+            std::make_tuple("PcmChConfig", Types::kStr,
+            std::bind(&MediaPlayerPrivate::GetPcmChConfig, this, _1, _2),
+            nullptr)
+        },
+        {"EnforcePCM",
+            std::make_tuple("EnforcePCM", Types::kBool,
+            std::bind(&MediaPlayerPrivate::GetIDECEnforcePCM, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetIDECEnforcePCM, this, _1, _2))
+        },
+        {"UnknownPCMSampleCount",
+            std::make_tuple("UnknownPCMSampleCount", Types::kUint32,
+            nullptr,
+            std::bind(&MediaPlayerPrivate::SetUnknownPCMSampleCount, this, _1, _2))
+        },
+        {"DecRestart",
+            std::make_tuple("DecRestart", Types::kStr,
+            nullptr,
+            std::bind(&MediaPlayerPrivate::IDECDecRestart, this, _1, _2))
+        },
+        {"DSDPath",
+            std::make_tuple("DSDPath", Types::kStr,
+            nullptr,
+            std::bind(&MediaPlayerPrivate::IDECDSDPath, this, _1, _2))
+        },
+#ifdef DUALMONO_ENABLED
+        {"DualMonoChannelMode",
+            std::make_tuple("DualMonoChannelMode", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetIDECDualMonoChannelMode, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetIDECDualMonoChannelMode, this, _1, _2))
+        }
+#endif /* DUALMONO_ENABLED */
+    };
+
+    dec_prop_match[decoder_t::DDP] = ddp_prop_match;
+    dec_prop_match[decoder_t::MAT] = mat_prop_match;
+    dec_prop_match[decoder_t::THD] = thd_prop_match;
+    dec_prop_match[decoder_t::DTSX] = dtsx_prop_match;
+    dec_prop_match[decoder_t::DTSX_PRO] = dtsx_pro_prop_match;
+    dec_prop_match[decoder_t::PCM] = pcm_prop_match;
+    dec_prop_match[decoder_t::DSD] = dsd_prop_match;
+    dec_prop_match[decoder_t::IDEC] = idec_prop_match;
 }
 }  // namespace adk

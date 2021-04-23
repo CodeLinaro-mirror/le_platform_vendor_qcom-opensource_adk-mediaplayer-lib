@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018-2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2018-2021, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -32,10 +32,12 @@
 
 #include <chrono>
 #include <functional>
+#include <list>
 #include <map>
 #include <memory>
 #include <string>
 #include <tuple>
+
 #include "mediaplayer_properties.h"
 /** \mainpage
  *
@@ -56,6 +58,7 @@
  */
 
 namespace adk {
+
 /** \cond */
 class MediaPlayerPrivate;
 /** \endccond */
@@ -134,6 +137,10 @@ class MediaPlayer {
         /**< EnableLiveSource will enable dolby and dts decoders in the
          *gstreamer pipeline */
         EnableLiveSource = 0x04,
+
+        /** In livesource path, DolbyPostProcessing flag will disable dolby and dts decoders,
+         * post processing plugins in the mediapplayer  */
+        DisableDolbyPostProcessing = 0x08,
 
     };
 
@@ -395,6 +402,48 @@ class MediaPlayer {
      * sink latency changes
      */
     void SetOnPipelineDelayChangeCb(std::function<void(uint64_t)> onPipelineDelayChangeCb);
+
+    /** Sets the callback to be called which gives total end-to-end TTP offset
+     * This may occur when source sample specification or sink
+     * sink latency changes
+     */
+    void SetOnPlaybackLatencyChangeCb(std::function<void(uint64_t)> onPlaybackLatencyChange);
+
+    /** Application should call this api to configure src delay. For example HDMI Player
+     *has to call this fuction with total delay of dsp hdmi packet capture to it reaches  gstreamer
+    */
+    void SetSrcDelay(uint64_t delay);
+
+    /**Sets decoder property
+     *decoder - is a enum(decoder_t) of decoders, defined in mediaplayer_properties.h,
+     *property_name - is the name of the decoder property exposed by mediaplayer,
+     *value - is the pointer(provided by caller) to the value to be set for the property_name,
+     *type - is the type of the property*/
+    int HandleDecoderSetProp(decoder_t decoder, std::string property_name, void *value, Types type);
+
+    /**Gets decoder property
+     *decoder - is a enum(decoder_t) of decoders, defined in mediaplayer_properties.h,
+     *property_name - is the name of the decoder property exposed by mediaplayer,
+     *value - is the pointer(provided by caller) in which the value of queried property is filled,
+     *type - is the type of the property*/
+    int HandleDecoderGetProp(decoder_t decoder, std::string property_name, void *value, Types type);
+
+    /** Message indication from media player library to caller / client.
+     */
+    enum MessageSignal {
+        NONE = 0,
+#ifdef DUALMONO_ENABLED
+        DUALMONO = 1,
+#endif
+        PAUSE_BURST = 2,
+        DETECTED_FORMAT = 3,
+    };
+
+    /** Sets the callback to be called when <MessageSignal> happens.
+     * Better to optimize with a input structure for callback's parameters.
+     */
+    void RegisterMessageSignalCallback(std::function<void(MediaPlayer::MessageSignal msg_signal,
+        bool status, std::string detected_format)> onMessageSignalCb);
 
  private:
     MediaPlayer();

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018-2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2018-2021, The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -192,19 +192,35 @@ void MediaPlayer::SetMetadata(std::map<Tag, std::string> m) {
 }
 
 bool MediaPlayer::GetMute() {
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     return priv_->GetMute();
+#else
+    return false;
+#endif
 }
 
 bool MediaPlayer::SetMute(bool value) {
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     return priv_->SetMute(value);
+#else
+    return false;
+#endif
 }
 
 double MediaPlayer::GetVolume() {
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     return priv_->GetVolume();
+#else
+    return false;
+#endif
 }
 
 bool MediaPlayer::SetVolume(double value) {
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     return priv_->SetVolume(value);
+#else
+    return false;
+#endif
 }
 
 uint64_t MediaPlayer::GetPipelineDelay() {
@@ -277,4 +293,40 @@ void MediaPlayer::SetOnRateChangeRequestCallback(std::function<void(double)> onR
 void MediaPlayer::SetOnPipelineDelayChangeCb(std::function<void(uint64_t)> onPipelineDelayChangeCb) {
     priv_->SetOnTotalPipelineDelayChangeCb(onPipelineDelayChangeCb);
 }
+
+void MediaPlayer::SetOnPlaybackLatencyChangeCb(std::function<void(uint64_t)> onPlaybackLatencyChange) {
+    priv_->SetOnPlaybackLatencyChangeCb(onPlaybackLatencyChange);
+}
+
+void MediaPlayer::SetSrcDelay(uint64_t delay) {
+    priv_->SetSrcDelay(delay);
+}
+
+int MediaPlayer::HandleDecoderSetProp(decoder_t decoder, std::string property_name, void *value,
+    Types type) {
+    g_print("MediaPlayer::HandleDecoderSetProp\n");
+    if (value != NULL)
+        return priv_->HandleDecoderSetProp(decoder, property_name, value, type);
+    else {
+        g_printerr("pointer holding value is NULL\n");
+        return -1;
+    }
+}
+
+int MediaPlayer::HandleDecoderGetProp(decoder_t decoder, std::string property_name, void *value,
+    Types type) {
+    g_print("MediaPlayer::HandleDecoderGetProp\n");
+    if (value != NULL)
+        return priv_->HandleDecoderGetProp(decoder, property_name, value, type);
+    else {
+        g_printerr("pointer holding value is NULL\n");
+        return -1;
+    }
+}
+
+void MediaPlayer::RegisterMessageSignalCallback(
+        std::function<void(MediaPlayer::MessageSignal msg_signal, bool status, std::string detected_format)> onMessageSignalCb) {
+    priv_->RegisterMessageSignalCallback(onMessageSignalCb);
+}
+
 }  // namespace adk
