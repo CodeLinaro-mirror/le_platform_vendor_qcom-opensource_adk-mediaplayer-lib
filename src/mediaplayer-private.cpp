@@ -175,7 +175,7 @@ void MediaPlayerPrivate::WakeLockToggle(
     bool lock, std::string lock_name, int delay_ms) {
     if (lock_name.empty())
         return;
-    syslog(LOG_INFO, "Wakelock: %s, status:%s, timeout:%ums \n",
+    syslog(LOG_INFO, "Wakelock: %s, status:%s, timeout:%dms \n",
         lock_name.c_str(), lock ? "lock" : "unlock", delay_ms);
     ADK_LOG_INFO(LOGTAG "Wakelock: %s, status:%s, timeout:%ums \n",
         lock_name.c_str(), lock ? "lock" : "unlock", delay_ms);
@@ -939,7 +939,6 @@ void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
             channels = g_value_get_int(val);
             priv->channel_count_ = channels;
         }
-        val = NULL;
         val = gst_structure_get_value(s, "rate");
         if (val) {
             priv->sample_rate_ = g_value_get_int(val);
@@ -1115,11 +1114,6 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                     " Compressed-offload flag is disabled "
                     "playbin will be created");
 
-                GstPad *melodsrcpad;
-                GstPad *playsinkpad;
-                GstPadTemplate *templ;
-                GstElementClass *klass;
-
                 // Creating pipeline with uridecodebin
                 uridecodebin_ = gst_element_factory_make("uridecodebin", "player");
 
@@ -1155,11 +1149,10 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                     } else {
                         ADK_LOG_ERROR(LOGTAG " melod_postproc_bin is added to pipeline\n");
                     }
-                    melodsrcpad = gst_element_get_static_pad(melod_postproc_bin_, "src");
-
-                    klass = GST_ELEMENT_GET_CLASS(playsink_);
-                    templ = gst_element_class_get_pad_template(klass, "audio_sink");
-                    playsinkpad = gst_element_request_pad(playsink_, templ, NULL, NULL);
+                    GstPad *melodsrcpad = gst_element_get_static_pad(melod_postproc_bin_, "src");
+                    GstElementClass *klass = GST_ELEMENT_GET_CLASS(playsink_);
+                    GstPadTemplate *templ = gst_element_class_get_pad_template(klass, "audio_sink");
+                    GstPad *playsinkpad = gst_element_request_pad(playsink_, templ, NULL, NULL);
 
                     if(gst_pad_link(melodsrcpad, playsinkpad) != GST_PAD_LINK_OK) {
                         ADK_LOG_ERROR(LOGTAG " linking melod_postproc_bin to playsink failed\n");
@@ -1171,6 +1164,8 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                         is_melod_bm_present_ = false;
                         disable_drc_ = true;
                     }
+                    gst_object_unref(melodsrcpad);
+                    gst_object_unref(playsinkpad);
                 }
 #endif
                 if(type == MediaPlayer::StreamType::Music){
@@ -1298,7 +1293,6 @@ guint64 MediaPlayerPrivate::GetChannelMaskFromChannelMap(guint8 channels,
     GstAudioChannelPosition gst_channel_positions[channels];
     guint8 channel_index = 0;
     guint64 channel_mask = 0;
-    gchar *word;
 
     for (auto i = 0; i < channel_map.size(); i++) {
         gst_channel_positions[channel_index++] =
@@ -1652,7 +1646,6 @@ int MediaPlayerPrivate::CreateSourceBin(setup_info_t info) {
 }
 
 bool MediaPlayerPrivate::SetSource(setup_info_t info) {
-    GstPad *pad;
     ADK_LOG_INFO(LOGTAG "%s: Device added", __func__);
 
     if (!is_live_src_) {
@@ -2084,14 +2077,9 @@ double MediaPlayerPrivate::GetMaxPlaybackRate() {
 }
 
 bool MediaPlayerPrivate::SetRate(double rate) {
-    if (stream_type_ == MediaPlayer::StreamType::ControlOnly
-        || set_source_buffer_) {
-        rate_ = rate;
-    } else {
-        // TODO: Set the rate on pipeline based on the rate provide if the type
-        // is URI
-        rate_ = rate;
-    }
+    // TODO: Set the rate on pipeline based on the rate provide if the type
+    // is URI
+    rate_ = rate;
 
 #if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
     EmitPropertyChangeSignal("Rate");
@@ -3198,7 +3186,6 @@ void MediaPlayerPrivate::EncodedStreamDecodebinPadAddedCb(
     val = gst_structure_get_value(s, "rate");
     if (val)
         priv->sample_rate_ = g_value_get_int(val);
-    val = NULL;
     val = gst_structure_get_value(s, "channels");
     if (val)
         priv->channel_count_ = g_value_get_int(val);
@@ -3293,11 +3280,9 @@ GstPadProbeReturn MediaPlayerPrivate::MelodBinPadProbeCallback(
             val = gst_structure_get_value(s, "rate");
             if (val)
                 priv->sample_rate_ = g_value_get_int(val);
-            val = NULL;
             val = gst_structure_get_value(s, "channels");
             if (val)
                 priv->channel_count_ = g_value_get_int(val);
-            val = NULL;
              val = gst_structure_get_value(s, "format");
             if (val){
                 g_print("The format now is %s\n", priv->format_);
@@ -3326,10 +3311,8 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     GstStructure *s;
     const GstStructure *structure = NULL;
     GstElement *decoder;
-    GstElement *element;
     const gchar *name;
     const gchar *ele_name;
-    const gchar *pp_name;
     const gchar *decoder_name;
     GstStateChangeReturn state;
 
@@ -3670,11 +3653,9 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
             val = gst_structure_get_value(s, "rate");
             if (val)
                 priv->sample_rate_ = g_value_get_int(val);
-            val = NULL;
             val = gst_structure_get_value(s, "channels");
             if (val)
                 priv->channel_count_ = g_value_get_int(val);
-            val = NULL;
              val = gst_structure_get_value(s, "format");
             if (val){
                 g_print("The format now is %s\n", priv->format_);
@@ -4079,7 +4060,6 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
 
     if(is_melod_bm_present_){
         ADK_LOG_DEBUG(LOGTAG "Melod BM is present in topology for PCM\n");
-        GstAudioChannelPosition gst_channel_positions[hw_channel_count_];
 
         std::string channel_str, key;
         std::vector<std::string> channel_vector;
@@ -4351,7 +4331,6 @@ int MediaPlayerPrivate::AddDolbyPP() {
 }
 
 void MediaPlayerPrivate::setSnakeTopoProps(GstElement *element, uint32_t topo_id) {
-    GstStructure *effect_params, *paramdata, *effect_persist;
     gboolean topo_supported = FALSE;
     for (auto it = dsp_topos_.begin(); it != dsp_topos_.end(); it++) {
         if(topo_id == it->topoid) {
@@ -4462,8 +4441,6 @@ bool MediaPlayerPrivate::CheckCodec(){
 
 bool MediaPlayerPrivate::SetDefaultPPElements() {
     ADK_LOG_INFO(LOGTAG "MediaPlayerPrivate::SetDefaultPPElements\n");
-    gchar *name;
-    GstElement *element;
 
     if(!CheckCodec()){
         ADK_LOG_DEBUG(LOGTAG " Current codec is not found in topology, so current codec is changed to Others\n");
@@ -5310,6 +5287,8 @@ void MediaPlayerPrivate::SetAudioSphereStrength(void *value) {
             }
         }
     }
+    gst_structure_free(paramdata);
+    gst_structure_free(effect_params);
 }
 
 void MediaPlayerPrivate::ADSPPostProcHelper(std::string key, void *value) {
@@ -5319,19 +5298,11 @@ void MediaPlayerPrivate::ADSPPostProcHelper(std::string key, void *value) {
             __func__, __LINE__);
         return;
     }
-    GstElement *elem = NULL;
     std::string uuid;
     uint32_t paramid = 0;
     uint16_t datasize = 0;
-    GstStructure *effect_params, *paramdata;
+    GstStructure *effect_params = NULL, *paramdata = NULL;
     uint32_t topoid = 0;
-    pa_qti_effect_param_t *values;
-    effect_param_payload_t e_params_set = {{0x985e018c, 0x5584, 0x4c5d, 0xaa84, {0x52, 0xf3, 0x4c, 0xbb, 0xd2, 0x1a}}};
-    effect_param_t *param;
-    /**
-     * TODO:
-     *
-     */
 
     ADK_LOG_INFO("key: %s", key.c_str());
     if (key == "XOverFilterEnable") {
@@ -5491,8 +5462,8 @@ void MediaPlayerPrivate::ADSPPostProcHelper(std::string key, void *value) {
             }
         }
     }
-    g_free(e_params_set.cmd_data);
-    g_free(e_params_set.reply_data);
+    gst_structure_free(paramdata);
+    gst_structure_free(effect_params);
     ADK_LOG_DEBUG(LOGTAG " Done setting property for adsppostproc");
 }
 
@@ -7535,10 +7506,7 @@ void MediaPlayerPrivate::InitDolbyRelated(){
 
     /* For regular graph there is a limited set of speaker-mask, if the mask is not valid wil get
         set to 5.1.2 and OAR has to be updated*/
-    if ( dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP && dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP  )
-     spkr_mask_ = dlb_dap_update_static (&dap_props, dap_, dolby_graph_);
-    else
-        dlb_dap_update_static (&dap_props, dap_, dolby_graph_);
+    spkr_mask_ = dlb_dap_update_static (&dap_props, dap_, dolby_graph_);
 
     g_print("IN DolBY:- dolby_graph_ :%d\n", dolby_graph_);
     g_print("IN DolBY:- spkr_mask_ :%llu\n", spkr_mask_);
