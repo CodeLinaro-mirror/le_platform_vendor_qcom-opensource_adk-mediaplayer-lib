@@ -7605,8 +7605,6 @@ void MediaPlayerPrivate::UpdateVolumeRelatedPropsOnDapModeUpdate(int32_t mode) {
 
 void MediaPlayerPrivate::DirectDecodingConfigure(uint64_t *ch_mask) {
     ADK_LOG_INFO(LOGTAG " In %s\n", __func__);
-    GstElement *element;
-    element = gst_bin_get_by_name(GST_BIN(pipeline_), "datdownmix");
     direct_decoding_config_t direct_dec_params = {0};
     if (livesrc_decoders_.ddpdec) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "Setting DDP for direct-decoding mode");
@@ -7615,8 +7613,6 @@ void MediaPlayerPrivate::DirectDecodingConfigure(uint64_t *ch_mask) {
         /* Set Ddpdec for direct-decoding */
         g_object_set(G_OBJECT(livesrc_decoders_.ddpdec), "direct-decode-enable", TRUE, "joc-enable", FALSE, "running-mode", 0, "channel-config",
             direct_dec_params.dec_ch_config, "lfe", direct_dec_params.v_lfe, NULL);
-        g_object_set(G_OBJECT(element), "bypass", direct_dec_params.dmx_bypass, "speakers",
-            direct_dec_params.dmx_config, "matpcmmode", FALSE, NULL);
     } else{
         GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby Digital Plus decoder not found! No direct decoding mode will be supported!");
         ADK_LOG_WARNING(LOGTAG "Dolby Digital Plus decoder not found! No direct decoding mode will be supported!\n");
@@ -7813,10 +7809,11 @@ void MediaPlayerPrivate::SetIDECDolbyDirectDecodingEn(void *value, int *r){
     if((*(static_cast<int32_t *>(value)))  >= 1){
         is_doldy_direct_decoding_enabled_ = true;
         ADK_LOG_DEBUG(LOGTAG " %s:%d Dolby direct decoding is enabled\n", __func__, __LINE__);
-        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR;
+        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_ONLY;
     } else {
         ADK_LOG_DEBUG(LOGTAG " Dolby direct decoding is not enabled\n");
         is_doldy_direct_decoding_enabled_ = false;
+        dolby_graph_ = GST_GRAPH_TYPE_IIDK;
     }
     ADK_LOG_DEBUG(LOGTAG " Relaunching the pipeline now for dolby direct decoding to come into effect\n");
     if(!RelaunchPipeline())
