@@ -890,7 +890,7 @@ static const sd_bus_vtable control_only_mediaplayer_vtable[] = {
     SD_BUS_VTABLE_END};
 
 void MediaPlayerPrivate::MPRISInit() {
-    int res;
+    int res = 0;
 
     do {
         if (d_bus) {
@@ -1294,6 +1294,8 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p, bool update_fr
         g_print("\n");
         if (!config || !spkr_map) {
             g_printerr("Line: %d :: %s, config or spkr_map is null \n", __LINE__, __func__);
+            if (config) g_free(config);
+            if (spkr_map) g_free(spkr_map);
             return;
         }
         if (key.compare("surr_spk_left") == 0) {
@@ -2147,6 +2149,9 @@ void MediaPlayerPrivate::MelodInit() {
             __func__, am_melod_props_.bass_management.corner_freq_bass_stage2);
         BMHelper("freq_stage2", &am_melod_props_.bass_management.corner_freq_bass_stage2);
     }
+    if (position) {
+        free(position);
+    }
 }  // namespace adk
 
 
@@ -2386,7 +2391,7 @@ std::vector<std::string> MediaPlayerPrivate::GetEnabledPPElementsList() {
     std::vector<std::string> enabled_effects;
     if (d_bus) {
         int r;
-        sd_bus_message *reply;
+        sd_bus_message *reply = nullptr;
         sd_bus_error *err = nullptr;
         {
             std::lock_guard<std::mutex> bus_lock(dbus_mutex_);
@@ -2416,6 +2421,9 @@ std::vector<std::string> MediaPlayerPrivate::GetEnabledPPElementsList() {
                     // exit variant container
                     sd_bus_message_exit_container(reply);
                 }
+            }
+            if (reply) {
+                sd_bus_message_unref(reply);
             }
         }
     }
@@ -2717,7 +2725,7 @@ void MediaPlayerPrivate::DBusDeinit() {
     }
     if (pa_d_bus) {
         sd_bus_flush_close_unref(pa_d_bus);
-        d_bus = NULL;
+        pa_d_bus = NULL;
     }
 }
 
@@ -2727,7 +2735,7 @@ gboolean MediaPlayerPrivate::ProcessDBusRequest(gint fd G_GNUC_UNUSED, GIOCondit
     {
         std::lock_guard<std::mutex> bus_lock(priv->dbus_mutex_);
         // Process requests
-        r = sd_bus_process(priv->d_bus, NULL);
+        r = sd_bus_process(priv->d_bus, NULL); // potential leak
     }
 
     if (r < 0 && priv->onError) {
@@ -3113,6 +3121,10 @@ void MediaPlayerPrivate::MelodLink() {
     if (gst_audio_channel_positions_from_mask(channel_count_, channel_mask_, position) < 0) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, " %s :: Line %d, failed to get position from channel mask", __func__, __LINE__);
         ADK_LOG_ERROR(LOGTAG " %s failed to get position from channel mask", __func__);
+        if (position) {
+            free(position);
+            position = NULL;
+        }
         return;
     } else {
         g_print("got position from channel mask\n");
@@ -3139,6 +3151,10 @@ void MediaPlayerPrivate::MelodLink() {
             default:
                 break;
         }
+    }
+    if (position) {
+        free(position);
+        position = NULL;
     }
     g_print("The input height channels initially is %d\n", input_height_channels);
 
@@ -3179,7 +3195,7 @@ void MediaPlayerPrivate::MelodLink() {
         }
     }
 
-    ADK_LOG_DEBUG(LOGTAG " CHANNEL_COUNT:%d, INPUT_HEIGHT_CHANNELs:%d, HW_CHANNEL_COUNT:%d, HW_HEIGHT_CHANNELS:%d \n", 
+    ADK_LOG_DEBUG(LOGTAG " CHANNEL_COUNT:%d, INPUT_HEIGHT_CHANNELs:%d, HW_CHANNEL_COUNT:%d, HW_HEIGHT_CHANNELS:%d \n",
         channel_count_, input_height_channels, hw_channel_count_, hw_height_channels_);
     if (melod_matrix_ && melod_audioconvert_matrix_ && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ < (hw_channel_count_ - hw_height_channels_))) {
         g_print("melod matrix is present and channel count is 2, height channels are 0\n");
@@ -3253,7 +3269,6 @@ void MediaPlayerPrivate::MelodLink() {
         gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_);
         elements_order.push_back(melod_audioconvert_around_);
     }
-    GstAudioChannelPosition gst_channel_positions[hw_channel_count_];
 
     std::string channel_str, key;
     std::vector<std::string> channel_vector;
@@ -3331,7 +3346,7 @@ void MediaPlayerPrivate::MelodLink() {
                 ADK_LOG_ERROR(LOGTAG "%s-->%s failed in linking", gst_element_get_name(melod_current), gst_element_get_name(elements_order[i]));
                 return;
             } else{
-               g_print("%s-->%s linked", gst_element_get_name(melod_current), gst_element_get_name(elements_order[i])); 
+               g_print("%s-->%s linked", gst_element_get_name(melod_current), gst_element_get_name(elements_order[i]));
             }
             melod_current = melod_matrix_;
             gst_caps_unref(i_caps_matrix);
@@ -3414,6 +3429,7 @@ void MediaPlayerPrivate::MelodLink() {
         g_object_get(
             G_OBJECT(melod_drc_), "mode", &payload_ptr1, NULL);
         ADK_LOG_DEBUG(LOGTAG " The new reference value is %d\n", payload_ptr1->refLevel);
+        g_free(payload_ptr1);
     }
     gst_element_sync_state_with_parent(melod_postproc_bin_);
 }
@@ -3778,6 +3794,9 @@ void MediaPlayerPrivate::ReadTopology() {
             codec_topology_.CodecPluginVector.push_back(cp);
         }
     }
+    if (m) {
+        sd_bus_message_unref(m);
+    }
 }
 
 void MediaPlayerPrivate::ParseDbusReplyDSPTopologies(sd_bus_message *reply) {
@@ -3859,8 +3878,8 @@ void MediaPlayerPrivate::ParseDbusReplyDSPTopologies(sd_bus_message *reply) {
 void MediaPlayerPrivate::ReadDSPTopologies() {
     int r;
     sd_bus_error error = SD_BUS_ERROR_NULL;
-    sd_bus_message *m = NULL;
-    sd_bus_message *reply = NULL;
+    sd_bus_message *m = NULL; // Need to check
+    sd_bus_message *reply = NULL; // Need to check
     if (pa_d_bus) {
         r = sd_bus_message_new_method_call(pa_d_bus,
             &m,
@@ -3884,6 +3903,9 @@ void MediaPlayerPrivate::ReadDSPTopologies() {
             }
             sd_bus_error_free(&error);
         }
+        if (m) {
+            sd_bus_message_unref(m);
+        }
     }
 }
 
@@ -3905,6 +3927,9 @@ void MediaPlayerPrivate::GetPPElementInfo(std::string element_name) {
         PPElement pp_info = ProcessPPElementInfo(m);
         pp_info.name = element_name;
         DisplayPPElement(pp_info);
+    }
+    if (m) {
+        sd_bus_message_unref(m);
     }
 
     return;
@@ -4115,6 +4140,7 @@ void MediaPlayerPrivate::GetPPTopologyList() {
             DisplayPPTopology(*iter);
         }
     }
+    sd_bus_message_unref(m);
 
     return;
 }
@@ -4125,8 +4151,8 @@ void MediaPlayerPrivate::UpdatePlaybackStatus(std::string player_name) {
     sd_bus_error error = SD_BUS_ERROR_NULL;
     sd_bus_message *m = NULL;
     do {
-        if (d_bus) {    
-            
+        if (d_bus) {
+
             if (player_name.find(app_name_) != std::string::npos) {
                 //ADK_LOG_INFO("%s" LOGTAG " %s Not sending get PlaybackStatus to self",app_name_.c_str(),__func__);
                 break;
@@ -4251,8 +4277,6 @@ void MediaPlayerPrivate::GetActivePlayers() {
 
 bool MediaPlayerPrivate::StopActivePlayers() {
     int ret = 0;
-    sd_bus_error error = SD_BUS_ERROR_NULL;
-    sd_bus_message *m = NULL;
     ADK_LOG_INFO(LOGTAG " %s Stream type is %d",__func__, stream_type_);
     if (stream_type_ != MediaPlayer::StreamType::Music) {
         ADK_LOG_INFO(LOGTAG " Current player stream is not Music, not stopping active player");
@@ -4267,7 +4291,7 @@ bool MediaPlayerPrivate::StopActivePlayers() {
         ret = sd_bus_call_method_async(d_bus, NULL, active_player_.c_str(), "/org/mpris/MediaPlayer2",
                 "org.mpris.MediaPlayer2.Player", "Stop", MethodHandlerCb, this, nullptr);
         if (ret < 0) {
-            ADK_LOG_ERROR(LOGTAG "Failed to issue method call for Stop. %s\n",error.message);
+            ADK_LOG_ERROR(LOGTAG "Failed to issue method call for Stop.\n");
             return false;
         }
         std::unique_lock<std::mutex> lock(mutex_playing_);
@@ -4285,7 +4309,7 @@ bool MediaPlayerPrivate::StopActivePlayers() {
                 return false;
             }
             else {
-                //spurious wake up. 
+                //spurious wake up.
                 ADK_LOG_ERROR(LOGTAG " %s Unexpected wake up from cond wait. return - %u",status);
                 continue;
             }
