@@ -1273,6 +1273,7 @@ class MediaPlayerPrivate {
     GstElement *ttpoffsetadder_ = NULL;
     GstElement *playsink_ = NULL;
     GstElement *accumulator_ = NULL;
+    GstElement *bm_capsfilter_ = NULL;
 
     // Dummy ppbin
     GstElement *postprocbin_ = NULL;
