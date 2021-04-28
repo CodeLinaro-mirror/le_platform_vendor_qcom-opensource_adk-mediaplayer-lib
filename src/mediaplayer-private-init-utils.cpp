@@ -282,7 +282,10 @@ static uint64_t delayFunctionMat([[maybe_unused]] GstElement* element) {
 static uint64_t delayFunctionThd([[maybe_unused]] GstElement* element) {
     guint latency = 0;
     g_object_get(G_OBJECT(element), "latency", &latency, nullptr);
-    return latency;
+
+    guint chosen = std::max(latency, 62878u);
+    ADK_LOG_DEBUG("THD latency: got %uus, using %uus", latency, chosen);
+    return chosen;
 }
 
 static uint64_t delayFunctionDtsx([[maybe_unused]] GstElement* element) {
