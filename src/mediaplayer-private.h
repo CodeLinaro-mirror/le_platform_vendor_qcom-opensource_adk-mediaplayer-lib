@@ -1873,6 +1873,10 @@ class MediaPlayerPrivate {
     //Returns the E2E TTP offset
     uint64_t GetTTPOffset();
 
+    //member variables to hold delay values
+    uint64_t ddp_delay_;
+    uint64_t dts_delay_;
+
     //Decoder properties handlers
     void InitDecPropMatchTables();
     DTable GetDecPropMatchTable(decoder_t decoder);
