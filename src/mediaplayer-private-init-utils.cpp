@@ -267,8 +267,9 @@ static uint64_t delayFunctionADspPostProc([[maybe_unused]] GstElement* element) 
     return (uint64_t)latency_us;
 }
 
-static uint64_t delayFunctionDdp([[maybe_unused]] GstElement* element) {
-    return 8000;
+static uint64_t delayFunctionDdp([[maybe_unused]] GstElement* element,
+    [[maybe_unused]] MediaPlayerPrivate *priv) {
+    return priv->ddp_delay_;
 }
 
 static uint64_t delayFunctionDsd([[maybe_unused]] GstElement* element) {
@@ -285,7 +286,8 @@ static uint64_t delayFunctionThd([[maybe_unused]] GstElement* element) {
     return latency;
 }
 
-static uint64_t delayFunctionDtsx([[maybe_unused]] GstElement* element) {
+static uint64_t delayFunctionDtsx([[maybe_unused]] GstElement* element,
+    [[maybe_unused]] MediaPlayerPrivate *priv) {
     gdouble dts_latency;
     g_object_get(G_OBJECT(element), "get-dts-decoder-latency", &dts_latency, nullptr);
 
@@ -293,7 +295,7 @@ static uint64_t delayFunctionDtsx([[maybe_unused]] GstElement* element) {
 
     // TODO(jbing): use reported latency once we get the correct latency data
     // For now, use a min value to gives us 70ms, to match LE1.3 target KPI
-    uint64_t latency = std::ceil(std::max(35739.0, dts_latency));
+    uint64_t latency = std::ceil(std::max(static_cast<double>(priv->dts_delay_), dts_latency));
     ADK_LOG_DEBUG("DTS latency: got %g, using %" PRIu64, dts_latency, latency);
     return latency;
 }
@@ -331,10 +333,14 @@ static uint64_t delayFunctionOar([[maybe_unused]] GstElement* element) {
 void MediaPlayerPrivate::InitDelayTables() {
     delay_map_ = {
         {mediaplayerlib::kDsd, delayFunctionDsd},
-        {mediaplayerlib::kDdp, delayFunctionDdp},
+        {mediaplayerlib::kDdp, [this](GstElement* element) {
+         return delayFunctionDdp(element, this);
+        }},
         {mediaplayerlib::kMat, delayFunctionMat},
         {mediaplayerlib::kTrueHd, delayFunctionThd},
-        {mediaplayerlib::kDts, delayFunctionDtsx},
+        {mediaplayerlib::kDts, [this](GstElement* element) {
+         return delayFunctionDtsx(element, this);
+        }},
         {mediaplayerlib::kAac, delayFunctionAac},
         {mediaplayerlib::kMp3, delayFunctionMp3},
 
@@ -354,10 +360,14 @@ void MediaPlayerPrivate::InitDelayTables() {
         {mediaplayerlib::kADspPostProc, delayFunctionADspPostProc},
         // Decoder bin element strings
         {mediaplayerlib::kAvdecDsd, delayFunctionDsd},
-        {mediaplayerlib::kDdpDecoder, delayFunctionDdp},
+        {mediaplayerlib::kDdpDecoder, [this](GstElement* element) {
+         return delayFunctionDdp(element, this);
+        }},
         {mediaplayerlib::kMatDecoder, delayFunctionMat},
         {mediaplayerlib::kTrueHdDecoder, delayFunctionThd},
-        {mediaplayerlib::kDtsxDecoder, delayFunctionDtsx},
+        {mediaplayerlib::kDtsxDecoder, [this](GstElement* element) {
+         return delayFunctionDtsx(element, this);
+        }},
         {mediaplayerlib::kOar, delayFunctionOar},
         {mediaplayerlib::kAacDecoder, delayFunctionAac},
         {mediaplayerlib::kMp3Decoder, delayFunctionMp3},
@@ -615,6 +625,28 @@ void MediaPlayerPrivate::SetPropertiesFromDB() {
     } else {
         ADK_LOG_ERROR(LOGTAG " Unable to read dts disable imax key - %s from DB, value is : %d\n",
             adk::mediaplayerlib::kDtsDisableImax, dtsdecprops_.dts_disable_imax_);
+    }
+
+    int value_int;
+    // Get ddp decoder delay
+    if (config_->Read(&value_int, adk::mediaplayerlib::kDdpDelay)) {
+        ddp_delay_ = static_cast<uint64_t>(value_int);
+        ADK_LOG_INFO(LOGTAG " Read ddp delay (key - %s) from DB, value is : %" PRIu64,
+            adk::mediaplayerlib::kDdpDelay, ddp_delay_);
+    } else {
+        ddp_delay_ = 8000;
+        ADK_LOG_ERROR(LOGTAG " Unable to read ddp delay (key - %s) from DB, value is : %" PRIu64,
+            adk::mediaplayerlib::kDdpDelay, ddp_delay_);
+    }
+    // Get ddp decoder delay
+    if (config_->Read(&value_int, adk::mediaplayerlib::kDtsDelay)) {
+        dts_delay_ = static_cast<uint64_t>(value_int);
+        ADK_LOG_INFO(LOGTAG " Read dts delay (key - %s) from DB, value is : %" PRIu64,
+            adk::mediaplayerlib::kDtsDelay, dts_delay_);
+    } else {
+        dts_delay_ = 35739;
+        ADK_LOG_ERROR(LOGTAG " Unable to read dts delay (key - %s) from DB, value is : %" PRIu64,
+            adk::mediaplayerlib::kDtsDelay, dts_delay_);
     }
 }
 
