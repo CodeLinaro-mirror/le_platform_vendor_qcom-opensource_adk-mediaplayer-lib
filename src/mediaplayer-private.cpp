@@ -4613,6 +4613,13 @@ cleanup:
         GST_BIN_NUMCHILDREN(GST_BIN(pipeline_)));
     //sem_post(&pipeline_sem_);
     ADK_LOG_ERROR(LOGTAG "DeviceRemoved sem_post\n");
+    /*
+     * If the active player is myself, then set the active player to empty.
+     * The other MPL instances will update the active player status when "Stopped" player state signal received.
+     */
+    if(active_player_.length() && player_list_[active_player_] == app_name_) {
+        active_player_ = "";
+    }
 }
 
 GstCaps *MediaPlayerPrivate::SetDSDNonNativeCaps(GstCaps *caps) {

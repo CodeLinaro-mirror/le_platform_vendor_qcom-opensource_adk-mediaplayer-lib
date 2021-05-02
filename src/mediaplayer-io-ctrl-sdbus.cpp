@@ -4220,38 +4220,46 @@ bool MediaPlayerPrivate::StopActivePlayers() {
         ADK_LOG_INFO(LOGTAG " Current player stream is not Music, not stopping active player");
         return true;
     }
-    if(active_player_.length()){
+    ADK_LOG_INFO(LOGTAG " Current active player: %s", active_player_.c_str());
+    if(active_player_.length()) {
+        if (player_list_[active_player_] != app_name_) {
 
-        if (!d_bus) {
-            ADK_LOG_ERROR(LOGTAG "%s no active dbus connection",__func__);
-            return false;
-        }
-        ret = sd_bus_call_method_async(d_bus, NULL, active_player_.c_str(), "/org/mpris/MediaPlayer2",
-                "org.mpris.MediaPlayer2.Player", "Stop", MethodHandlerCb, this, nullptr);
-        if (ret < 0) {
-            ADK_LOG_ERROR(LOGTAG "Failed to issue method call for Stop.\n");
-            return false;
-        }
-        std::unique_lock<std::mutex> lock(mutex_playing_);
-        std::uint8_t time_sec = 10;
-        std::cv_status ret;
-        do{
-            std::cv_status status = cond_playing_.wait_for(lock,std::chrono::seconds(time_sec));
-            if (active_player_.length() == 0) {
-                //no active player
-                break;
-            }
-            else if (status == std::cv_status::timeout) {
-                //timed out
-                ADK_LOG_ERROR(LOGTAG "%s Timedout before stopping active player");
+            if (!d_bus) {
+                ADK_LOG_ERROR(LOGTAG "%s no active dbus connection",__func__);
                 return false;
             }
-            else {
-                //spurious wake up.
-                ADK_LOG_ERROR(LOGTAG " %s Unexpected wake up from cond wait. return - %u",status);
-                continue;
+            ret = sd_bus_call_method_async(d_bus, NULL, active_player_.c_str(), "/org/mpris/MediaPlayer2",
+                    "org.mpris.MediaPlayer2.Player", "Stop", MethodHandlerCb, this, nullptr);
+            if (ret < 0) {
+                ADK_LOG_ERROR(LOGTAG "Failed to issue method call for Stop.\n");
+                return false;
             }
-        } while(true);
+            std::unique_lock<std::mutex> lock(mutex_playing_);
+            std::uint8_t time_sec = 10;
+            std::cv_status ret;
+            do{
+                std::cv_status status = cond_playing_.wait_for(lock,std::chrono::seconds(time_sec));
+                if (active_player_.length() == 0) {
+                    //no active player
+                    break;
+                }
+                else if (status == std::cv_status::timeout) {
+                    //timed out
+                    ADK_LOG_ERROR(LOGTAG "%s Timedout before stopping active player");
+                    return false;
+                }
+                else {
+                    //spurious wake up.
+                    ADK_LOG_ERROR(LOGTAG " %s Unexpected wake up from cond wait. return - %u",status);
+                    continue;
+                }
+            } while(true);
+        } else {
+            /*
+             * I'm the active player. Invoking "Stop" instead of dbus call
+             */
+            Stop();
+        }
     }
     return true;
 }//StopActivePlayers
