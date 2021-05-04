@@ -3743,11 +3743,13 @@ void MediaPlayerPrivate::ReadTopology() {
                     /* Adding the necessary elements for AudioSphere topology */
                     if (topoId == 0x11000102) {
                         pp.factoryname = "audioconvert";
-                        pp.plugin_name = iter1->name + "audioconvert";
+                        pp.plugin_name = "audioconvert_" + iter1->name;
                         cp.PPPluginVector.push_back(pp);
+                        PluginNameToElement.insert({pp.plugin_name, NULL});
                         pp.factoryname = "capsfilter";
-                        pp.plugin_name = iter1->name + "capsfilter";
+                        pp.plugin_name = "capsfilter_" + iter1->name;
                         cp.PPPluginVector.push_back(pp);
+                        PluginNameToElement.insert({pp.plugin_name, NULL});
                     }
                     pp.plugin_name = iter1->name;
                     pp.factoryname = "adsppostproc";

@@ -4426,9 +4426,9 @@ bool MediaPlayerPrivate::MakePPPlugins() {
                                 ADK_LOG_INFO(LOGTAG "setting properties for snake topology");
                                 setSnakeTopoProps(temp, k->topologyId);
                             }
-                            if ((k->plugin_name.compare("capsfilter")) == 0) {
-                                ADK_LOG_INFO(LOGTAG " capsfilter factory make:%p", temp);
+                            if (k->plugin_name.rfind("capsfilter_adsppostproc", 0) == 0) {
                                 ADK_LOG_INFO(LOGTAG "setting capsfilter properties for snake topology");
+                                GST_CAT_DEBUG(GST_CAT_DEFAULT, "setting capsfilter properties for snake topology");
                                 GstCaps *temp_caps = gst_caps_new_simple("audio/x-raw",
                                     "format", G_TYPE_STRING, "S16LE", NULL);
                                 g_object_set(G_OBJECT(temp), "caps", temp_caps, NULL);
@@ -5892,6 +5892,10 @@ uint64_t MediaPlayerPrivate::WalkPipeline(GstElement *elt, std::string indent) {
         gst_object_unref(upstream);
     }
     g_value_unset(&item);
+    // To handle the multi-instance availability for Snake Topology plugin
+    if (name.rfind(adk::mediaplayerlib::kADspPostProc, 0) == 0) {
+        name = adk::mediaplayerlib::kADspPostProc;
+    }
 
     // Add this element latency
     auto delay_iter = delay_map_.find(name);

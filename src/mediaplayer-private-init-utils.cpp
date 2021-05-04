@@ -268,9 +268,11 @@ static uint64_t delayFunctionDsd([[maybe_unused]] GstElement* element) {
 
 #ifdef MELOD_DOLBY_PP_PLUGINS
 static uint64_t delayFunctionADspPostProc([[maybe_unused]] GstElement* element) {
+    // TODO: As this plugin is generic for all the Snake topology effects, it is
+    // needed that the latency property get should also consider the snake topo
+    // effect for which the latency is being queried.
     guint latency_us = 0;
     g_object_get(G_OBJECT(element), "latency", &latency_us, nullptr);
-    ADK_LOG_DEBUG(" ADspPostProc reported latency : %u us", latency_us);
     return (uint64_t)latency_us;
 }
 
