@@ -3407,18 +3407,7 @@ void MediaPlayerPrivate::MelodLink() {
             ADK_LOG_INFO(LOGTAG " %s: The current source is type: NON-LIVESOURCE\n", app_name_);
             #ifdef TARGET-NF
                 ADK_LOG_DEBUG(LOGTAG " %s:%d The current target is SSRD\n", __func__, __LINE__);
-                if((app_name_.compare("AllPlaySlave")) == 0){
-                    ADK_LOG_DEBUG(LOGTAG " %s:%d The current player is Allplay\n", __func__, __LINE__);
-                    DRCHelper("enable", 0);
-                    mbdrc_par_drc_state_t payload;
-                    payload.enable = 0;
-                    ADK_LOG_INFO(LOGTAG " value %d ", payload.enable);
-                    g_object_set(
-                    G_OBJECT(melod_drc_), "enable", &payload, NULL);
-                } else {
-                    ADK_LOG_DEBUG(LOGTAG " %s:%d The current player is not Allplay\n", __func__, __LINE__);
-                    ref_level = 0;
-                }
+                ref_level = 0;
             #else
                 ADK_LOG_DEBUG(LOGTAG " %s:%d The current target is SBRD\n",__func__, __LINE__);
                 ref_level = -31;
