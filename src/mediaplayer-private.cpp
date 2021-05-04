@@ -133,6 +133,7 @@ MediaPlayerPrivate::MediaPlayerPrivate() {
     DapPropInitialize();
     MelodPropInitialize();
     InitDelayTables();
+    SetPropertiesFromDB();
 }
 
 MediaPlayerPrivate::~MediaPlayerPrivate() {

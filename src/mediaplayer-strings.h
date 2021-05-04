@@ -146,6 +146,10 @@ const char kPAVoicePlusUUID[] = "25a114a1-00ce-424f-a6b0-531c4493b9ff";
 const char kPAMultiBandLimiterUUID[] = "15ffc53e-7109-41c2-8c90-dbf3207fcd88";
 const char kPAXOverUUID[] = "e3d46964-b567-48ca-ba56-87d66f756f00";
 
+// DB keys
+const char kDtsDisableImax[] = "mediaplayer.dts_disable_imax";
+const char kDdpDelay[] = "mediaplayer.ddp_delay";
+const char kDtsDelay[] = "mediaplayer.dts_delay";
 }  // namespace mediaplayerlib
 }  // namespace adk
 #endif  //MEDIAPLAYER_STRINGS_H_

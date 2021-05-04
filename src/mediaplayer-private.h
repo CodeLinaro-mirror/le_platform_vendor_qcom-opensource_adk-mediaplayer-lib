@@ -1492,6 +1492,7 @@ class MediaPlayerPrivate {
     std::function<void(uint64_t)> onTotalPipelineDelayChange;
     std::function<void(uint64_t)> onPlaybackLatencyChange;
 
+    void SetPropertiesFromDB();
     void WakeLockToggle(bool lock, std::string lock_name, int delay_ms);
 #ifdef BASEMACHINE_qcs40x
     void CreateMelodPostprocBin();
@@ -1872,6 +1873,10 @@ class MediaPlayerPrivate {
     uint64_t GetTotalDelay();
     //Returns the E2E TTP offset
     uint64_t GetTTPOffset();
+
+    //member variables to hold delay values
+    uint64_t ddp_delay_;
+    uint64_t dts_delay_;
 
     //Decoder properties handlers
     void InitDecPropMatchTables();
