@@ -2877,8 +2877,8 @@ uint64_t MediaPlayerPrivate::ComputeTTPOffset(uint64_t mpldelay, bool get_params
 }
 
  void MediaPlayerPrivate::GetLatencyPropsFromAm() {
-    sd_bus_message *m = NULL;
-    sd_bus_error error = SD_BUS_ERROR_NULL;
+    __attribute__((cleanup(sd_bus_message_unrefp))) sd_bus_message *m = NULL;
+    __attribute__((cleanup(sd_bus_error_free))) sd_bus_error error = SD_BUS_ERROR_NULL;
     int r;
     uint64_t usr_delay, snk_grph_delay;
     do {
@@ -2907,6 +2907,8 @@ uint64_t MediaPlayerPrivate::ComputeTTPOffset(uint64_t mpldelay, bool get_params
                 ADK_LOG_ERROR(LOGTAG "Failed to read PADelay");
                 break;
             }
+            sd_bus_error_free(&error);
+            m = sd_bus_message_unref(m);
             r = sd_bus_get_property(d_bus, adk::mediaplayerlib::kAMServiceName,
                 adk::mediaplayerlib::kAMDeviceControllerObjPath, adk::mediaplayerlib::kAMDeviceControllerIface,
                 "UserLatency", &error, &m, "t");
