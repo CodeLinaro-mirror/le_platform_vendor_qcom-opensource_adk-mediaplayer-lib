@@ -4060,6 +4060,9 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
     gchar *name;
     gchar *name2;
 
+    g_object_get(G_OBJECT(element), "name", &name, NULL);
+    std::unique_ptr<const gchar, gcharFree> name_ptr {name};
+
     if (is_ttp_enabled_) {
         ADK_LOG_INFO(LOGTAG "Sink used is pulsedirectsink");
         sink = pulsedirectsink_;
@@ -4099,6 +4102,7 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
         ADK_LOG_DEBUG(" The channel mask from calculation is %0x\n", channel_mask);
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "channel mask from calculation is = %0x", channel_mask);
 
+
         if (melod_bassmanagement_ && melod_audioconvert_bm_) {
             g_print("Melod BassManagement will be added\n");
             i_caps_bm = gst_caps_new_simple("audio/x-raw",
@@ -4119,6 +4123,7 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
             g_object_set_property(G_OBJECT(melod_audioconvert_bm_), "mix-matrix", &v);
             g_value_unset(&v);
 
+            EmptyMelodBin();
             if(!gst_bin_add(GST_BIN(pipeline_), melod_audioconvert_bm_)){
                 ADK_LOG_ERROR(LOGTAG "melod_audioconvert_bm is not added pipeline\n");
                 return -1;
