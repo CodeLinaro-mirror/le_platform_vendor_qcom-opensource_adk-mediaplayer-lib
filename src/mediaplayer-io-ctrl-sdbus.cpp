@@ -3375,14 +3375,22 @@ void MediaPlayerPrivate::MelodLink() {
     MelodInit();
     //modify drc reference level of DTS and PCM for device volume
     if(!disable_drc_){
-        if(cur_codec_type_ == GST_CODEC_TYPE_DTSX || cur_codec_type_ == GST_CODEC_TYPE_DTS_CD){
+        int16_t ref_level;
+        if(!is_live_src_){
+            ADK_LOG_INFO(LOGTAG " The current source is of type non-livesource\n");
+            ref_level = -31; //tuned value for AVS volume normalization
+        } else if((cur_codec_type_ == GST_CODEC_TYPE_DTSX && cur_stream_type_ == GST_STREAM_TYPE_ENCODED) ||
+            (cur_codec_type_ == GST_CODEC_TYPE_DTS_CD && cur_stream_type_ == GST_STREAM_TYPE_DTS_CD)){
             ADK_LOG_INFO(LOGTAG " The current codec is DTS\n");
-            ModifyDrcReferenceLevel(-30);
+            ref_level = -30;
         } else if(cur_stream_type_ == GST_STREAM_TYPE_PCM){
             ADK_LOG_INFO(LOGTAG " The current stream is PCM\n");
-            ModifyDrcReferenceLevel(-35);
+            ref_level = -35;
+        } else {
+            ADK_LOG_INFO(LOGTAG " The current stream is neither PCM nor DTS\n");
+            ref_level = -25;  //default value of reference level
         }
-
+        ModifyDrcReferenceLevel(ref_level);
         mbdrc_par_mode_t *payload_ptr1 = NULL;
         g_object_get(
             G_OBJECT(melod_drc_), "mode", &payload_ptr1, NULL);
