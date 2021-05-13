@@ -28,11 +28,12 @@
  */
 
 #include <adk/mediaplayer.h>
+#ifdef MELOD_DOLBY_PP_PLUGINS
 #include <melod/bass_management_calibration_api.h>
 #include <melod/meloD_matrix_calibration_api.h>
 #include <melod/meloD_multiband_drc_calibration_api.h>
 #include <melod/melod_around_calibration_api.h>
-
+#endif
 #include "mediaplayer-private.h"
 
 #define LOGTAG "MEDIAPLAYER_IO_CTRL_SDBUS"
@@ -1241,6 +1242,7 @@ int MediaPlayerPrivate::PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, voi
     return 0;
 }
 
+#ifdef MELOD_DOLBY_PP_PLUGINS
 void MediaPlayerPrivate::BMHelper(std::string key, void *value_p, bool update_from_audio_manager) {
     if (!melod_bassmanagement_ || key.empty() || !value_p) {
         ADK_LOG_ERROR(LOGTAG
@@ -2140,8 +2142,7 @@ void MediaPlayerPrivate::MelodInit() {
         BMHelper("freq_stage2", &am_melod_props_.bass_management.corner_freq_bass_stage2);
     }
 }  // namespace adk
-
-
+#endif  // MELOD_DOLBY_PP_PLUGINS
 
 int MediaPlayerPrivate::HandleEffectsPropertyUpdate(sd_bus_message *m) {
     const char *contents = NULL;
@@ -2353,10 +2354,12 @@ int MediaPlayerPrivate::HandlePropertyUpdateOnGstElement(std::string elem_name, 
             case SD_BUS_TYPE_BYTE:
                 uint8_t val_uint8;
                 r = sd_bus_message_read_basic(m, 'y', &val_uint8);
+#ifdef MELOD_DOLBY_PP_PLUGINS
                 if((!is_live_src_) && (elem_name.compare("dap") == 0)  && (key.compare("Mode") == 0)){
                    ADK_LOG_INFO(LOGTAG " AVS volume will be updated\n");
                    UpdateVolumeRelatedPropsOnDapModeUpdate((int32_t)val_uint8);
                 }
+#endif
                 UpdateGstElemPropertyInt(elem_name, key, val_uint8);
                 break;
             default:
@@ -2429,7 +2432,7 @@ void MediaPlayerPrivate::InitPPElementWithSystemValue(std::string elem_name) {
         }
     }
 }
-
+#ifdef MELOD_DOLBY_PP_PLUGINS
 int MediaPlayerPrivate::DapGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error) {
     auto priv = (MediaPlayerPrivate *)userdata;
     const sd_bus_error *err;
@@ -2536,6 +2539,7 @@ void MediaPlayerPrivate::InitPPsWithSystemValue() {
             adk::mediaplayerlib::kOar);
     }*/
 }
+#endif
 
 /**
  * Initializes the dbus connection needed for the communication with Pulse Audio.
@@ -2575,15 +2579,18 @@ int MediaPlayerPrivate::DBusInit() {
 #endif /* PP_CONFIG_ENABLED */
 
     effects_uuid_map = {
+#ifdef MELOD_DOLBY_PP_PLUGINS
         {adk::mediaplayerlib::kMelodUuid, adk::mediaplayerlib::kMelodBin},
         {adk::mediaplayerlib::kDapUuid, adk::mediaplayerlib::kDap},
         {adk::mediaplayerlib::kSoundxUuid, adk::mediaplayerlib::kSoundx},
         {adk::mediaplayerlib::kMcdynamicsUuid, adk::mediaplayerlib::kMcdynamics},
         {adk::mediaplayerlib::kOarUuid, adk::mediaplayerlib::kOar},
         {adk::mediaplayerlib::kAudioSphereUuid, adk::mediaplayerlib::kADspPostProc}
+#endif
     };
 
     pp_elem_dbus_params_map = {
+#ifdef MELOD_DOLBY_PP_PLUGINS
         {adk::mediaplayerlib::kMelodBin,
             std::make_tuple(adk::mediaplayerlib::kMelodUuid, adk::mediaplayerlib::kAMMelodIface, &MediaPlayerPrivate::MelodGetAllCb)},
         {adk::mediaplayerlib::kDap,
@@ -2595,7 +2602,9 @@ int MediaPlayerPrivate::DBusInit() {
         {adk::mediaplayerlib::kOar,
             std::make_tuple(adk::mediaplayerlib::kOarUuid, adk::mediaplayerlib::kAMOarIface, &MediaPlayerPrivate::OarGetAllCb)},
         {adk::mediaplayerlib::kADspPostProc,
-            std::make_tuple(adk::mediaplayerlib::kAudioSphereUuid, adk::mediaplayerlib::kAMAudioSphereIface, &MediaPlayerPrivate::AudioSphereGetAllCb)}};
+            std::make_tuple(adk::mediaplayerlib::kAudioSphereUuid, adk::mediaplayerlib::kAMAudioSphereIface, &MediaPlayerPrivate::AudioSphereGetAllCb)}
+#endif
+    };
 
     do {
         // Connect to the user bus this time
@@ -3032,6 +3041,7 @@ int MediaPlayerPrivate::MethodHandlerCb(sd_bus_message *m, void *userdata, sd_bu
     return 1;
 }
 
+#ifdef MELOD_DOLBY_PP_PLUGINS
 void MediaPlayerPrivate::EmptyMelodBin() {
     ADK_LOG_INFO(LOGTAG "%s ", __func__);
     if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodaudioconvertu32le")) {
@@ -3462,6 +3472,8 @@ void MediaPlayerPrivate::CreateMelodPostprocBin() {
     return;
 }
 
+#endif //MELOD_DOLBY_PP_PLUGINS
+
 #ifdef PP_CONFIG_ENABLED
 //PP Elemenet and topology configuration related
 std::string SdBusGetString(sd_bus_message *msg) {
@@ -3592,6 +3604,9 @@ int MediaPlayerPrivate::PPConfigInterfaceAddedCb(
             priv->app_name_.c_str(), __func__, -r, strerror(-r));
         return r;
     }
+
+#ifdef MELOD_DOLBY_PP_PLUGINS
+
     if (object_path == adk::mediaplayerlib::kAMPPConfigurationObjPath) {
         /* Possible start / restart of audio manager, re-initialize pp configuration */
         // GetPPElementsList();
@@ -3620,7 +3635,9 @@ int MediaPlayerPrivate::PPConfigInterfaceAddedCb(
     }*/ else if (std::string(object_path) == std::string(adk::mediaplayerlib::kAMEffectsControllerObjPath) + "/" + std::string(adk::mediaplayerlib::kAudioSphereUuid)) {
         return priv->HandlePPInterfaceAddedSignal(msg, adk::mediaplayerlib::kADspPostProc,
             adk::mediaplayerlib::kAMAudioSphereIface);
-    } else {
+    } else
+#endif
+    {
         //obj path not of interest, hence skip processing
         sd_bus_message_skip(msg, "a{sa{sv}}");
     }

@@ -71,7 +71,7 @@ void MediaPlayer::DeviceRemoved() {
 bool MediaPlayer::SetSource(std::function<void(size_t size)> needDataCb, std::function<void(uint64_t size)> seekDataCb, std::function<void(void)> enoughDataCb) {
     return priv_->SetSource(needDataCb, seekDataCb, enoughDataCb);
 }
-
+#ifdef MELOD_DOLBY_PP_PLUGINS
 void MediaPlayer::SetDolbyGraph(std::string graph) {
     priv_->SetDolbyGraph(graph);
 }
@@ -79,7 +79,7 @@ void MediaPlayer::SetDolbyGraph(std::string graph) {
 void MediaPlayer::SetVirtualXGraph(std::string graph) {
     priv_->SetVirtualXGraph(graph);
 }
-
+#endif
 bool MediaPlayer::PushBuffer(void *data, size_t size) {
     return priv_->PushBuffer(data, size);
 }
