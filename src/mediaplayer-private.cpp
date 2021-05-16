@@ -965,23 +965,38 @@ void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
         gst_caps_unref(caps);
     }
 
+
+    if(priv->stream_type_ == MediaPlayer::StreamType::Music){
 #ifdef BASEMACHINE_qcs40x
 #ifdef MELOD_DOLBY_PP_PLUGINS
-    if (priv->plugin_vector_.size() > 0) {
-        sinkpad = gst_element_get_static_pad(priv->plugin_vector_.front(), "sink");
-    }
-    if (priv->melod_postproc_bin_) {
-        ADK_LOG_DEBUG(LOGTAG " %s:%d MelodBin is not NULL\n",__func__, __LINE__);
-        priv->MelodLink();
-        if (!sinkpad)
-            sinkpad = gst_element_get_static_pad(priv->melod_postproc_bin_, "sink");
-    }
+        ADK_LOG_DEBUG(LOGTAG " %s:%d Stream type is MUSIC %d and player is %s\n", __func__,
+            __LINE__ , priv->stream_type_, priv->app_name_.c_str());
+        if (priv->plugin_vector_.size() > 0) {
+            ADK_LOG_INFO(LOGTAG " Post processing is enabled\n");
+            sinkpad = gst_element_get_static_pad(priv->plugin_vector_.front(), "sink");
+        }
+        if (priv->melod_postproc_bin_) {
+            ADK_LOG_DEBUG(LOGTAG " %s:%d MelodBin is not NULL\n",__func__, __LINE__);
+            priv->MelodLink();
+            if (!sinkpad){
+                ADK_LOG_INFO(LOGTAG " Melod Post processing is enabled\n");
+                sinkpad = gst_element_get_static_pad(priv->melod_postproc_bin_, "sink");
+            }
+        } else {
+            // for allplay slave players
+            ADK_LOG_INFO(LOGTAG " No Post processing is enabled\n");
+            sinkpad = gst_element_get_static_pad(priv->pulsesink_, "sink");
+        }
 #endif
 #endif
-
-    if (!sinkpad) {
+    } else {
+        double gst_vol2;
         ADK_LOG_DEBUG(LOGTAG " %s:%d MelodBin is NULL\n",__func__, __LINE__);
-        sinkpad = gst_element_get_static_pad(priv->pulsesink_, "sink");
+        ADK_LOG_DEBUG(LOGTAG " %s:%d Stream type is non-MUSIC %d and player is %s\n", __func__,
+            __LINE__ , priv->stream_type_, priv->app_name_.c_str());
+        g_object_get(G_OBJECT(priv->volume_plugin_), "volume", &gst_vol2, NULL);
+        ADK_LOG_DEBUG(LOGTAG " The volume set now is %f\n", gst_vol2);
+        sinkpad = gst_element_get_static_pad(priv->volume_plugin_, "sink");
     }
     GstPadLinkReturn link_ret = gst_pad_link(pad, sinkpad);
     if (link_ret != GST_PAD_LINK_OK) {
@@ -1076,11 +1091,13 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
             around->audioconvert->bassmanagement)
         DRC is always required for live source path for volume control
         */
+        ADK_LOG_DEBUG(LOGTAG " %s:%d Stream type is %d and player is %s\n", __func__,
+            __LINE__, type, name.c_str());
         if (type == MediaPlayer::StreamType::Music) {
             CreateMelodPostprocBin();
         }
         if((name.compare("AllPlaySlave")) == 0){
-           ADK_LOG_INFO(LOGTAG "AllplaySlave player\n");
+           ADK_LOG_INFO(LOGTAG " AllplaySlave player and Stream type is %d\n", type);
            g_object_unref(melod_postproc_bin_);
            melod_postproc_bin_ = NULL;
            PluginNameToElement[adk::mediaplayerlib::kMelodBin] = NULL;
@@ -1189,6 +1206,12 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                 }
 #endif
 #endif
+                if (type != MediaPlayer::StreamType::Music) {
+                    ADK_LOG_DEBUG(LOGTAG " %s:%d Stream type is non-MUSIC\n", __func__, __LINE__);
+                    if(!HandleNonMusicStreamVolume(name)){
+                        ADK_LOG_ERROR(LOGTAG " Volume handling in non-Music stream is failed\n");
+                    }
+                }
                 g_signal_connect(uridecodebin_, "pad-added", G_CALLBACK(PadAdded), this);
             }
         }
@@ -1322,6 +1345,30 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
         else
             return false;
     }
+}
+
+bool MediaPlayerPrivate::HandleNonMusicStreamVolume(std::string name){
+    ADK_LOG_DEBUG(LOGTAG " %s:%d Stream type is non-MUSIC type %s\n", __func__, __LINE__, name.c_str());
+    volume_plugin_ = gst_element_factory_make("volume", "volume_plugin");
+    if (config_) {
+        config_->Read(
+            &avs_speech_volume_, "mediaplayer.avs_speech_volume");
+    }
+    g_print("The value of AVS speech volume is %f\n", avs_speech_volume_);
+    g_object_set(G_OBJECT(volume_plugin_), "volume", avs_speech_volume_, NULL);
+    if (!gst_bin_add(GST_BIN(pipeline_), volume_plugin_)) {
+        ADK_LOG_ERROR(LOGTAG " volume_plugin is not added to pipeline\n");
+        return false;
+    } else {
+        ADK_LOG_DEBUG(LOGTAG " volume_plugin is added to pipeline\n");
+    }
+    if (!gst_element_link(volume_plugin_, pulsesink_)) {
+        ADK_LOG_ERROR(LOGTAG " Could not link volume_plugin to sink\n");
+        return false;
+    } else {
+        ADK_LOG_INFO(LOGTAG "linked volume_plugin to sink\n");
+    }
+    return true;
 }
 
 void MediaPlayerPrivate::SetPreferredSinkLatencyInMilliSeconds(
