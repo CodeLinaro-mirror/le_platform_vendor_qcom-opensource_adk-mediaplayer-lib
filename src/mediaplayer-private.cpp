@@ -1061,6 +1061,12 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
             CreateMelodPostprocBin();
 #endif
         }
+        if((name.compare("AllPlaySlave")) == 0){
+           ADK_LOG_INFO(LOGTAG "AllplaySlave player\n");
+           g_object_unref(melod_postproc_bin_);
+           melod_postproc_bin_ = NULL;
+           PluginNameToElement[adk::mediaplayerlib::kMelodBin] = NULL;
+        }
 #endif
         if (flags & MediaPlayer::Flags::EnableLiveSource) {
             is_live_src_ = true;
@@ -1225,15 +1231,10 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
     //       factory making post processing elements appropriately. the below is added as by the
     //       time InitPPElementWithSystemValue is called, dbus connection was not yet established.
 #ifdef MELOD_DOLBY_PP_PLUGINS
-    if (is_live_src_) {
-        if(!(flags & MediaPlayer::Flags::DisableDolbyPostProcessing)){
-            ADK_LOG_INFO(LOGTAG " %s:%d Dolby is not disabled\n", __func__, __LINE__);
+    if (type != MediaPlayer::StreamType::ControlOnly) {
             if (IsAudioManagerAvailable()) {
                 InitPPsWithSystemValue();
             }
-        } else {
-            ADK_LOG_INFO(LOGTAG " %s:%d Dolby is disabled for BT\n", __func__, __LINE__);
-        }
     }
 #endif
 #ifdef DUALMONO_ENABLED
