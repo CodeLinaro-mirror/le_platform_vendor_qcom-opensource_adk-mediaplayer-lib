@@ -924,6 +924,14 @@ void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
     priv->SetHigherSampleRate(false);
 
     caps = gst_pad_get_current_caps(pad);
+    gchar *caps_str = gst_caps_to_string(caps);
+    ADK_LOG_INFO(LOGTAG " %s: %s -- %s pad of %s Caps: %s",
+        __func__,
+        priv->app_name_.c_str(),
+        GST_PAD_NAME(pad),
+        GST_ELEMENT_NAME(GST_PAD_PARENT(pad)),
+        caps_str);
+    g_free(caps_str);
     if (caps) {
         const GstStructure *s = NULL;
         const GValue *val = NULL;
@@ -959,10 +967,14 @@ void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
 
 #ifdef BASEMACHINE_qcs40x
 #ifdef MELOD_DOLBY_PP_PLUGINS
+    if (priv->plugin_vector_.size() > 0) {
+        sinkpad = gst_element_get_static_pad(priv->plugin_vector_.front(), "sink");
+    }
     if (priv->melod_postproc_bin_) {
         ADK_LOG_DEBUG(LOGTAG " %s:%d MelodBin is not NULL\n",__func__, __LINE__);
         priv->MelodLink();
-        sinkpad = gst_element_get_static_pad(priv->melod_postproc_bin_, "sink");
+        if (!sinkpad)
+            sinkpad = gst_element_get_static_pad(priv->melod_postproc_bin_, "sink");
     }
 #endif
 #endif
@@ -971,18 +983,24 @@ void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
         ADK_LOG_DEBUG(LOGTAG " %s:%d MelodBin is NULL\n",__func__, __LINE__);
         sinkpad = gst_element_get_static_pad(priv->pulsesink_, "sink");
     }
-
-    if (gst_pad_link(pad, sinkpad) != GST_PAD_LINK_OK) {
-        ADK_LOG_ERROR(LOGTAG "%s :: Line %d, gst_pad_link failed", __func__, __LINE__);
+    GstPadLinkReturn link_ret = gst_pad_link(pad, sinkpad);
+    if (link_ret != GST_PAD_LINK_OK) {
+        ADK_LOG_ERROR(LOGTAG "%s :: Line %d, gst_pad_link failed -- (%d):%s",
+            __func__, __LINE__, link_ret, gst_pad_link_get_name (link_ret));
+        ADK_LOG_ERROR(LOGTAG " %s: %s pad of %s --> %s pad of %s  failed...", __func__,
+            GST_PAD_NAME(pad), GST_ELEMENT_NAME(GST_PAD_PARENT(pad)),
+            GST_PAD_NAME(sinkpad), GST_ELEMENT_NAME(GST_PAD_PARENT(sinkpad)));
     } else {
-        ADK_LOG_INFO(LOGTAG " gst_pad_link successfull\n");
+        ADK_LOG_INFO(LOGTAG " %s: %s pad of %s --> %s pad of %s  success...", __func__,
+            GST_PAD_NAME(pad), GST_ELEMENT_NAME(GST_PAD_PARENT(pad)),
+            GST_PAD_NAME(sinkpad), GST_ELEMENT_NAME(GST_PAD_PARENT(sinkpad)));
     }
     gst_object_unref(sinkpad);
 }
 
 bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
     MediaPlayer::Flags flags, MediaPlayer::Properties props) {
-    ADK_LOG_INFO(LOGTAG " %s", __func__);
+    ADK_LOG_INFO(LOGTAG " %s: Player name:%s flags:0x%04x", __func__, name.c_str(), flags);
     player_flags_ = flags;
     // Read value of compressed offload flag from database.
     GstPad *pad;
@@ -1211,12 +1229,61 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
         ADK_LOG_DEBUG(LOGTAG " Final TTP offset: %" PRIu64, ttp_offset);
 
 #ifdef MELOD_DOLBY_PP_PLUGINS
-        if (is_live_src_) {
-            if (!MakePPPlugins()) {
-                ADK_LOG_ERROR(LOGTAG "Couldn't create all PP plugins from topology\n");
-                return -1;
+        if (!MakePPPlugins()) {
+            ADK_LOG_ERROR(LOGTAG "Couldn't create all PP plugins from topology\n");
+            return -1;
+        } else {
+            ADK_LOG_INFO(LOGTAG "Created required PP plugins from topology\n");
+        }
+        if ( !(flags & MediaPlayer::Flags::EnableLiveSource)
+            && !compressed_offload_flag_ ) {
+            // Add PP elements to the pipeline
+            if (!SetDefaultPPElements()) {
+                ADK_LOG_ERROR(LOGTAG " %s: SetDefaultPPElements failed", __func__);
             } else {
-                ADK_LOG_INFO(LOGTAG "Created required PP plugins from topology\n");
+                ADK_LOG_INFO(LOGTAG " %s: SetDefaultPPElements successfull\n", __func__);
+            }
+            // Link the PP elements
+            if (plugin_vector_.size() > 0) {
+                if (link_topology_plugins() < 0) {
+                    ADK_LOG_ERROR(LOGTAG "PP plugins were not linked properly\n");
+                    return -1;
+                } else {
+                    ADK_LOG_INFO(LOGTAG "PP plugins linked properly\n");
+                }
+                // Link the last element to meloD bin if meloD bin is present
+                if (melod_postproc_bin_) {
+                    GstPad *srcpad = gst_element_get_static_pad(plugin_vector_.back(), "src");
+                    GstPad *melodbin_sinkpad = gst_element_get_static_pad(melod_postproc_bin_, "sink");
+                    GstPadLinkReturn link_ret = gst_pad_link(srcpad, melodbin_sinkpad);
+                    if (link_ret != GST_PAD_LINK_OK) {
+                        ADK_LOG_ERROR(LOGTAG "%s :: Line %d, gst_pad_link failed", __func__, __LINE__);
+                        ADK_LOG_ERROR(LOGTAG " %s: %s pad of %s --> %s pad of %s  failed...",
+                            __func__,
+                            GST_PAD_NAME(srcpad), GST_ELEMENT_NAME(GST_PAD_PARENT(srcpad)),
+                            GST_PAD_NAME(melodbin_sinkpad), GST_ELEMENT_NAME(GST_PAD_PARENT(melodbin_sinkpad)));
+                        ADK_LOG_ERROR(LOGTAG " %s: Failed -- %d:%s", __func__,
+                            link_ret, gst_pad_link_get_name (link_ret));
+                    } else {
+                        ADK_LOG_INFO(LOGTAG " %s: %s pad of %s --> %s pad of %s  success...",
+                            __func__,
+                            GST_PAD_NAME(srcpad), GST_ELEMENT_NAME(GST_PAD_PARENT(srcpad)),
+                            GST_PAD_NAME(melodbin_sinkpad), GST_ELEMENT_NAME(GST_PAD_PARENT(melodbin_sinkpad)));
+                    }
+                    gst_object_unref(srcpad);
+                    gst_object_unref(melodbin_sinkpad);
+                } else {
+                    // If meloD not present, link last element to pulsedirectsink
+                    if (!gst_element_link(plugin_vector_.back(), pulsesink_)) {
+                        ADK_LOG_ERROR(LOGTAG " %s: Could not link %s -> %s", __func__,
+                            GST_ELEMENT_NAME(plugin_vector_.back()),
+                            GST_ELEMENT_NAME(pulsesink_));
+                    } else {
+                        ADK_LOG_INFO(LOGTAG " %s: Linked success %s -> %s", __func__,
+                            GST_ELEMENT_NAME(plugin_vector_.back()),
+                            GST_ELEMENT_NAME(pulsesink_));
+                    }
+                }
             }
         }
 #endif
@@ -4434,6 +4501,7 @@ bool MediaPlayerPrivate::MakePPPlugins() {
                                 GstCaps *temp_caps = gst_caps_new_simple("audio/x-raw",
                                     "format", G_TYPE_STRING, "S16LE", NULL);
                                 g_object_set(G_OBJECT(temp), "caps", temp_caps, NULL);
+                                gst_caps_unref(temp_caps);
                             }
 #endif
                         }
@@ -4484,6 +4552,7 @@ bool MediaPlayerPrivate::SetDefaultPPElements() {
         ADK_LOG_DEBUG(LOGTAG " For %s codec bm is enabled\n", current_codec_.c_str());
         is_melod_bm_present_ =  true;
     } else {
+        ADK_LOG_DEBUG(LOGTAG " For %s codec bm is disabled\n", current_codec_.c_str());
         is_melod_bm_present_ =  false;
     }
 #endif

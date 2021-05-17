@@ -2637,12 +2637,7 @@ int MediaPlayerPrivate::DBusInit() {
                 // GetPPElementsList();
                 // GetPPElementInfo("dap");
                 // GetPPElementInfo("improper");
-                if (is_live_src_) {
-                    GetPPTopologyList();
-                    ReadTopology();
-                }
-                // GetPPTopologyInfo("x-dts");
-                // GetPPTopologyInfo("improper");
+                ReadTopology();
             }
 
 #if 1
@@ -3620,10 +3615,7 @@ int MediaPlayerPrivate::PPConfigInterfaceAddedCb(
         // GetPPElementsList();
         // GetPPElementInfo("dap");
         // GetPPElementInfo("improper");
-        priv->GetPPTopologyList();
         priv->ReadTopology();
-        // GetPPTopologyInfo("x-dts");
-        // GetPPTopologyInfo("improper");
     } else if (std::string(object_path) == std::string(adk::mediaplayerlib::kAMEffectsControllerObjPath) + "/" + std::string(adk::mediaplayerlib::kDapUuid)) {
         return priv->HandlePPInterfaceAddedSignal(msg, adk::mediaplayerlib::kDap,
             adk::mediaplayerlib::kAMDapIface);
@@ -3741,6 +3733,24 @@ void MediaPlayerPrivate::ReadTopology() {
                 && (player_flags_ & MediaPlayer::Flags::DisableDecoder)) {
                 if (cp.codec_name != "Others") {
                     ADK_LOG_INFO(LOGTAG " Skip the codec %s topology \n", cp.codec_name.c_str());
+                    continue;
+                }
+            }
+            // For non-livesource players
+            if ( !(player_flags_ & MediaPlayer::Flags::EnableLiveSource) ) {
+                if ( app_name_ == "VoiceUI-QTI-AudioMediaPlayer"
+                    || app_name_ == "mediaplayer-cli"
+                    || app_name_ == "AllPlay") {
+                    // Do not create entry in CodecPluginVector except for "Others"
+                    if (cp.codec_name != "Others") {
+                        ADK_LOG_INFO("%s, " LOGTAG " %s: Skip PP for the codec %s topology \n",
+                            app_name_.c_str(), __func__, cp.codec_name.c_str());
+                        continue;
+                    }
+                } else {
+                    // Skip PP for all codecs for other non-LSS players
+                    ADK_LOG_INFO("%s, " LOGTAG " %s: Skip PP for the codec %s topology \n",
+                        app_name_.c_str(), __func__, cp.codec_name.c_str());
                     continue;
                 }
             }
@@ -4027,30 +4037,6 @@ void MediaPlayerPrivate::GetPPElementsList() {
     return;
 }
 
-void MediaPlayerPrivate::GetPPTopologyInfo(std::string codec_name) {
-    /* read PP topology information */
-    sd_bus_message *m = NULL;
-    int r = sd_bus_call_method(d_bus,
-        adk::mediaplayerlib::kAMServiceName,
-        adk::mediaplayerlib::kAMPPConfigurationObjPath,
-        adk::mediaplayerlib::kAMPPConfigurationInterface,
-        "PPTopology",
-        NULL,
-        &m,
-        dbus_type_to_str<SD_BUS_TYPE_STRING>::value,
-        codec_name.c_str());
-    if (r < 0) {
-        g_print("PPTopology failed : %d - %s\n", -r, strerror(-r));
-    } else {
-        PPTopology pp_info;
-        pp_info.codec = codec_name;
-        pp_info.elements = ProcessPPElementList(m);
-        DisplayPPTopology(pp_info);
-    }
-
-    return;
-}
-
 std::list<PPTopology> MediaPlayerPrivate::ProcessPPTopologyList(sd_bus_message *msg) {
     std::list<PPTopology> elements;
 
@@ -4099,28 +4085,6 @@ std::list<PPTopology> MediaPlayerPrivate::ProcessPPTopologyList(sd_bus_message *
     return elements;
 }
 
-void MediaPlayerPrivate::GetPPTopologyList() {
-    /* read pp topology list */
-    __attribute__((cleanup(sd_bus_message_unrefp))) sd_bus_message *m = nullptr;
-    int r = sd_bus_call_method(d_bus,
-        adk::mediaplayerlib::kAMServiceName,
-        adk::mediaplayerlib::kAMPPConfigurationObjPath,
-        adk::mediaplayerlib::kAMPPConfigurationInterface,
-        "AvailablePPTopologies",
-        NULL,
-        &m,
-        NULL);
-    if (r < 0) {
-        g_print("AvailablePPTopologies failed : %d - %s", -r, strerror(-r));
-    } else {
-        std::list<PPTopology> elements = ProcessPPTopologyList(m);
-        for (auto iter = elements.begin(); iter != elements.end(); ++iter) {
-            DisplayPPTopology(*iter);
-        }
-    }
-
-    return;
-}
 #endif /* PP_CONFIG_ENABLED */
 
 void MediaPlayerPrivate::UpdatePlaybackStatus(std::string player_name) {
