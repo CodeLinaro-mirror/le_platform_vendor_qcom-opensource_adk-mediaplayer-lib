@@ -1892,6 +1892,7 @@ class MediaPlayerPrivate {
     //member variables to hold delay values
     uint64_t ddp_delay_;
     uint64_t dts_delay_;
+    uint64_t neuralx_delay_;
 
     //Decoder properties handlers
     void InitDecPropMatchTables();
