@@ -138,9 +138,9 @@ class MediaPlayer {
          *gstreamer pipeline */
         EnableLiveSource = 0x04,
 
-        /** In livesource path, DolbyPostProcessing flag will disable dolby and dts decoders,
+        /** In livesource path, DisableDecoder flag will disable dolby and dts decoders,
          * post processing plugins in the mediapplayer  */
-        DisableDolbyPostProcessing = 0x08,
+        DisableDecoder = 0x08,
 
     };
 

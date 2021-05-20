@@ -1638,6 +1638,8 @@ class MediaPlayerPrivate {
     static void PadAdded(GstElement *dec, GstPad *pad, gpointer data);
     int DBusInit();
     void MPRISInit();
+
+    MediaPlayer::Flags player_flags_;
 #ifdef PP_CONFIG_ENABLED
     bool IsAudioManagerAvailable();
     PPElement ProcessPPElementInfo(sd_bus_message *msg);

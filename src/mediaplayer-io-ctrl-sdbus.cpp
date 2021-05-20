@@ -3732,6 +3732,18 @@ void MediaPlayerPrivate::ReadTopology() {
         for (auto iter = topos.begin(); iter != topos.end(); ++iter) {
             CodecPlugin cp;
             cp.codec_name = iter->codec;
+
+            //for live source players which are having DisableDecoder flag,
+            //only considering topology with codec type "others" and
+            //for other live source players, considering all codecs topologies.
+            //Currently BT player only using DisableDecoder flag as of now.
+            if( (player_flags_ & MediaPlayer::Flags::EnableLiveSource)
+                && (player_flags_ & MediaPlayer::Flags::DisableDecoder)) {
+                if (cp.codec_name != "Others") {
+                    ADK_LOG_INFO(LOGTAG " Skip the codec %s topology \n", cp.codec_name.c_str());
+                    continue;
+                }
+            }
             g_print("For Codec:%s, the plugins available are\n", cp.codec_name.c_str());
             for (auto iter1 = iter->elements.begin(); iter1 != iter->elements.end(); ++iter1) {
                 PPPlugins pp;

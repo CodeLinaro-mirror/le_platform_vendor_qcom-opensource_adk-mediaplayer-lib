@@ -983,6 +983,7 @@ void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
 bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
     MediaPlayer::Flags flags, MediaPlayer::Properties props) {
     ADK_LOG_INFO(LOGTAG " %s", __func__);
+    player_flags_ = flags;
     // Read value of compressed offload flag from database.
     GstPad *pad;
     if (config_) {
@@ -1077,7 +1078,7 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                 ADK_LOG_INFO(LOGTAG "%s:Init Elements failed", __func__);
                 return false;
             }
-            if(!(flags & MediaPlayer::Flags::DisableDolbyPostProcessing)){
+            if(!(flags & MediaPlayer::Flags::DisableDecoder)){
                 ADK_LOG_INFO(LOGTAG " %s:%d Dolby is not disabled\n", __func__, __LINE__);
                 /* Create decoder-bin and different decoder elements */
                 if (CreateDecoders() < 0) {
@@ -1211,16 +1212,11 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
 
 #ifdef MELOD_DOLBY_PP_PLUGINS
         if (is_live_src_) {
-            if(!(flags & MediaPlayer::Flags::DisableDolbyPostProcessing)){
-                ADK_LOG_INFO(LOGTAG " %s:%d Dolby is not disabled\n", __func__, __LINE__);
-                if (!MakePPPlugins()) {
-                    ADK_LOG_ERROR(LOGTAG "Couldn't create all PP plugins from topology\n");
-                    return -1;
-                } else {
-                    ADK_LOG_INFO(LOGTAG "Created required PP plugins from topology\n");
-                }
+            if (!MakePPPlugins()) {
+                ADK_LOG_ERROR(LOGTAG "Couldn't create all PP plugins from topology\n");
+                return -1;
             } else {
-                ADK_LOG_INFO(LOGTAG " %s:%d Dolby is disabled for BT\n", __func__, __LINE__);
+                ADK_LOG_INFO(LOGTAG "Created required PP plugins from topology\n");
             }
         }
 #endif
