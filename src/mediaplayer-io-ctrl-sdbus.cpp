@@ -3366,32 +3366,25 @@ void MediaPlayerPrivate::MelodLink() {
     gst_pad_set_active(melod_bin_src_pad_, TRUE);
     gst_object_unref(pad);
 
+    if(!disable_drc_){
+        g_print("DRC is not disabled\n");
+        if(is_live_src_){
+            if(cur_stream_type_ == GST_STREAM_TYPE_ENCODED && cur_codec_type_ != GST_CODEC_TYPE_DTSX && cur_codec_type_ != GST_CODEC_TYPE_DTS_CD){
+                ADK_LOG_INFO(LOGTAG " The current codec is dolby\n");
+                am_melod_props_.drc.ref_level = -25; //tuned value for dolby extended graph volume normalization
+            } else if((cur_codec_type_ == GST_CODEC_TYPE_DTSX && cur_stream_type_ == GST_STREAM_TYPE_ENCODED) ||
+                (cur_codec_type_ == GST_CODEC_TYPE_DTS_CD && cur_stream_type_ == GST_STREAM_TYPE_DTS_CD)){
+                ADK_LOG_INFO(LOGTAG " The current codec is DTS\n");
+                am_melod_props_.drc.ref_level = -30; //tuned value for DTS stream volume normalization
+            } else if(cur_stream_type_ == GST_STREAM_TYPE_PCM){
+                ADK_LOG_INFO(LOGTAG " The current stream is PCM\n");
+                am_melod_props_.drc.ref_level = -35; //tuned value for PCM stream volume normalization
+            }
+        }
+        ADK_LOG_DEBUG(LOGTAG " %s:%d The new reference value is %d\n", __func__, __LINE__, am_melod_props_.drc.ref_level);
+    }
     // initialize melod plugins
     MelodInit();
-    //modify drc reference level of DTS and PCM for device volume
-    if(!disable_drc_){
-        int16_t ref_level;
-        if(!is_live_src_){
-            ADK_LOG_INFO(LOGTAG " The current source is of type non-livesource\n");
-            ref_level = -31; //tuned value for AVS volume normalization
-        } else if((cur_codec_type_ == GST_CODEC_TYPE_DTSX && cur_stream_type_ == GST_STREAM_TYPE_ENCODED) ||
-            (cur_codec_type_ == GST_CODEC_TYPE_DTS_CD && cur_stream_type_ == GST_STREAM_TYPE_DTS_CD)){
-            ADK_LOG_INFO(LOGTAG " The current codec is DTS\n");
-            ref_level = -30;
-        } else if(cur_stream_type_ == GST_STREAM_TYPE_PCM){
-            ADK_LOG_INFO(LOGTAG " The current stream is PCM\n");
-            ref_level = -35;
-        } else {
-            ADK_LOG_INFO(LOGTAG " The current stream is neither PCM nor DTS\n");
-            ref_level = -25;  //default value of reference level
-        }
-        ModifyDrcReferenceLevel(ref_level);
-        mbdrc_par_mode_t *payload_ptr1 = NULL;
-        g_object_get(
-            G_OBJECT(melod_drc_), "mode", &payload_ptr1, NULL);
-        ADK_LOG_DEBUG(LOGTAG " The new reference value is %d\n", payload_ptr1->refLevel);
-        g_free(payload_ptr1);
-    }
     gst_element_sync_state_with_parent(melod_postproc_bin_);
 }
 
