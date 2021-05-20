@@ -3395,7 +3395,7 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     if (strcmp(name, "audio/x-ac3") == 0) {
         ADK_LOG_INFO(LOGTAG "DD content is detected");
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "DD content is detected");
-        priv->new_codec_type_ = GST_CODEC_TYPE_DDP;
+        priv->new_codec_type_ = GST_CODEC_TYPE_DD;
         decoder = priv->livesrc_decoders_.ddpdec;
         priv->current_codec_ = "x-ac3";
         ADK_LOG_INFO(LOGTAG "iec61937parser got new caps - %s\n", priv->current_codec_.c_str());
