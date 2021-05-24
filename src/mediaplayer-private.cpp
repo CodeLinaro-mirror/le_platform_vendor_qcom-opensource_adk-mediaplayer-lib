@@ -5000,7 +5000,7 @@ void MediaPlayerPrivate::VolumeLevelerOutTarget(void *value) {
         ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, vol->volume_leveler_out_target);
 }
 
-void MediaPlayerPrivate::VolumeLevelerVlampEn(void *value) {
+void MediaPlayerPrivate::VolumeLevelerEn(void *value) {
     ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
     volume_leveler_t vol_leveler = {0};
     int32_t val = *static_cast<int32_t *>(value);
@@ -5290,6 +5290,13 @@ void MediaPlayerPrivate::RegulatorTimbrePreservation(void *value) {
         ADK_LOG_INFO("%s, " LOGTAG " %s could not extract value", app_name_.c_str(), __func__);
     else
         ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, reg->regulator_timbre_preservation);
+}
+
+void MediaPlayerPrivate::DapVlampEn(void *value) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    dap_props.dynamic_params.b_vlamp = *static_cast<int32_t *>(value);
+    ADK_LOG_INFO("%s, " LOGTAG " %s, value of dap_props.dynamic_params.b_vlamp is %d",
+        app_name_.c_str(), __func__, dap_props.dynamic_params.b_vlamp);
 }
 
 void MediaPlayerPrivate::SetAudioSphereStrength(void *value) {
@@ -5788,11 +5795,33 @@ void MediaPlayerPrivate::DapStaticPropUpdate(std::string key, void *value) {
         ADK_LOG_INFO("%s, " LOGTAG " %s, value is - %d", app_name_.c_str(),
             __func__, dap_props.static_params.virt_mode);
     } else if (key == "XmlFile") {
-        dap_props.static_params.xml_file_name = static_cast<char *>(value);
+        std::string s(static_cast<char *>(value));
+        if (!s.empty()) {
+            dap_props.static_params.xml_file_name = s;
+        } else {
+            ADK_LOG_ERROR("%s, " LOGTAG " %s, value is empty", app_name_.c_str(), __func__);
+            if (!dap_props.static_params.xml_file_name.empty()) {
+                dap_props.static_params.xml_file_name.clear();
+            }
+        }
         //strlcpy(dap_props.static_params.xml_file_name, value, MAX_XML_FILE_NAME_LENGTH);
         dap_props.static_params.xml_file_set = true;
         ADK_LOG_INFO("%s, " LOGTAG " %s, value is - %s", app_name_.c_str(),
-            __func__, dap_props.static_params.xml_file_name);
+            __func__, dap_props.static_params.xml_file_name.c_str());
+    } else if (key == "EndpointName") {
+        std::string s(static_cast<char *>(value));
+        if (!s.empty()) {
+            dap_props.static_params.endpoint_name = s;
+        } else {
+            ADK_LOG_ERROR("%s, " LOGTAG " %s, value is empty", app_name_.c_str(), __func__);
+            if (!dap_props.static_params.endpoint_name.empty()) {
+                dap_props.static_params.endpoint_name.clear();
+            }
+        }
+        //strlcpy(dap_props.static_params.endpoint_name, value, MAX_ENDPOINT_NAME_LENGTH);
+        dap_props.static_params.endpoint_name_set = true;
+        ADK_LOG_INFO("%s, " LOGTAG " %s, value is - %s", app_name_.c_str(),
+            __func__, dap_props.static_params.endpoint_name.c_str());
     } else {
         ADK_LOG_INFO("%s, " LOGTAG " %s, property not being handled", app_name_.c_str(),
             __func__, key.c_str());
@@ -6547,25 +6576,25 @@ std::string MediaPlayerPrivate::get_current_stream_format( ) {
     {
 #ifdef MELOD_DOLBY_PP_PLUGINS
       case STREAM_FORMAT_DD_CH :
-             return "DD-CH";
+             return "DD CH";
       case STREAM_FORMAT_DD_ATMOS:
-             return "DD-ATMOS";
+             return "DD ATMOS";
       case STREAM_FORMAT_DDP_CH:
-             return "DDP-CH";
+             return "DDP CH";
       case STREAM_FORMAT_DDP_ATMOS:
-             return "DDP-ATMOS";
+             return "DDP ATMOS";
       case STREAM_FORMAT_MAT_CH:
-             return "MAT-CH";
+             return "MAT CH";
       case STREAM_FORMAT_MAT_ATMOS:
-             return "MAT-ATMOS";
+             return "MAT ATMOS";
       case STREAM_FORMAT_THD_CH:
-             return "THD-CH";
+             return "THD CH";
       case STREAM_FORMAT_THD_ATMOS:
-             return "THD-ATMOS";
+             return "THD ATMOS";
       case STREAM_FORMAT_DTSX:
              return "DTSX";
       case STREAM_FORMAT_DTS_CD:
-             return "DTS-CD";
+             return "DTS CD";
       case STREAM_FORMAT_DSD:
              return "DSD";
 #endif
@@ -7139,21 +7168,35 @@ uint64_t MediaPlayerPrivate::dlb_dap_update_static (struct dap_dbus_handle *u, G
 
     if(u->static_params.endpoint_name_set) {
         gchar *strval;
-        g_object_set(G_OBJECT(dap), "xml-endpoint", u->static_params.endpoint_name, NULL );
+        ADK_LOG_DEBUG("%s, " LOGTAG " %s u->static_params.endpoint_name is : %s",
+            app_name_.c_str(), __func__, u->static_params.endpoint_name.c_str());
+        g_object_set(G_OBJECT(dap), "xml-endpoint", u->static_params.endpoint_name.c_str(), NULL );
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "Retrieving the endpoint name from DAP context\n");
+        ADK_LOG_DEBUG("%s, " LOGTAG " %s Retrieving the endpoint name from DAP context",
+            app_name_.c_str(), __func__);
         g_object_get(G_OBJECT(dap), "xml-endpoint", &strval, NULL );
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "endpoint name in DAP context is  = %s\n", strval);
-        GST_CAT_DEBUG(GST_CAT_DEFAULT, "endpoint name in DBus context is  = %s\n", u->static_params.endpoint_name);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "endpoint name in DBus context is  = %s\n", u->static_params.endpoint_name.c_str());
+        ADK_LOG_DEBUG("%s, " LOGTAG " %s endpoint name in DAP context is  = %s",
+            app_name_.c_str(), __func__, strval);
+        ADK_LOG_DEBUG("%s, " LOGTAG " %s endpoint name in DBus context is  = %s",
+            app_name_.c_str(), __func__, u->static_params.endpoint_name.c_str());
         if(strval != NULL) {
-            if (!strcmp(strval, u->static_params.endpoint_name)){
+            if (!strcmp(strval, u->static_params.endpoint_name.c_str())){
                 u->static_params.endpoint_name_success = true;
                 GST_CAT_DEBUG(GST_CAT_DEFAULT, "endpoint name set as per user\n");
+                ADK_LOG_DEBUG("%s, " LOGTAG " %s endpoint name set as per user",
+                    app_name_.c_str(), __func__);
             }
         }
-        if (!u->static_params.endpoint_name_success)
+        if (!u->static_params.endpoint_name_success) {
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "failed to set endpoint name\n");
+            ADK_LOG_ERROR("%s, " LOGTAG " %s failed to set endpoint name",
+                app_name_.c_str(), __func__);
+        }
         /* xml-endpoint property will be set only when user sets a new endpoint */
         u->static_params.endpoint_name_set = false;
+        g_free (strval);
     }
     GST_CAT_DEBUG(GST_CAT_DEFAULT, " DAP virtualisation mode set to : %d ",u->static_params.virt_mode);
     g_object_set(G_OBJECT(dap), "virtualizer-enable", u->static_params.virt_mode, NULL );
@@ -7161,24 +7204,37 @@ uint64_t MediaPlayerPrivate::dlb_dap_update_static (struct dap_dbus_handle *u, G
     if (u->static_params.xml_file_set) {
         gchar *strval;
         unsigned char dap_property_value_byte;
-        g_object_set(G_OBJECT(dap), "xml-file-location", u->static_params.xml_file_name, NULL );
+        ADK_LOG_DEBUG("%s, " LOGTAG " %s u->static_params.xml_file_name is : %s",
+            app_name_.c_str(), __func__, u->static_params.xml_file_name.c_str());
+        g_object_set(G_OBJECT(dap), "xml-file-location", u->static_params.xml_file_name.c_str(), NULL );
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "Retrieving the xml file from DAP context\n");
+        ADK_LOG_DEBUG("%s, " LOGTAG " %s Retrieving the xml file from DAP context",
+            app_name_.c_str(), __func__);
         g_object_get(G_OBJECT(dap), "xml-file-location", &strval, NULL );
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "xml file in DAP context is  = %s\n", strval);
-        GST_CAT_DEBUG(GST_CAT_DEFAULT, "xml file in DBus context is  = %s\n", u->static_params.xml_file_name);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "xml file in DBus context is  = %s\n", u->static_params.xml_file_name.c_str());
+        ADK_LOG_DEBUG("%s, " LOGTAG " %s xml file in DAP context is  = %s",
+            app_name_.c_str(), __func__, strval);
+        ADK_LOG_DEBUG("%s, " LOGTAG " %s xml file in DBus context is  = %s",
+            app_name_.c_str(), __func__, u->static_params.xml_file_name.c_str());
         if(strval != NULL) {
-            if (!strcmp(strval, u->static_params.xml_file_name)){
+            if (!strcmp(strval, u->static_params.xml_file_name.c_str())){
                 u->static_params.xml_file_success = true;
                 GST_CAT_DEBUG(GST_CAT_DEFAULT, "xml file successfully parsed\n");
+                ADK_LOG_DEBUG("%s, " LOGTAG " %s xml file successfully parsed",
+                    app_name_.c_str(), __func__);
                 /* DAP profile needs to be set after the XML file is parsed */
                 g_object_set(G_OBJECT(dap), "dap-profile", u->dynamic_params.mode, NULL );
                 UpdateVolumeRelatedPropsOnDapModeUpdate(u->dynamic_params.mode);
             }
         }
-        if (!u->static_params.xml_file_success)
+        if (!u->static_params.xml_file_success) {
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "xml file parse failed\n");
+            ADK_LOG_ERROR("%s, " LOGTAG " %s xml file parse failed", app_name_.c_str(), __func__);
+        }
         /* xml-file-location property will be set only when user sets a new xml file name */
         u->static_params.xml_file_set = false;
+        g_free (strval);
     }
 
     dlb_dap_get_channel_format_ar_mask(u->static_params.speakers, &out_ch_fmt);
