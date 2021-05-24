@@ -278,7 +278,9 @@ static uint64_t delayFunctionADspPostProc([[maybe_unused]] GstElement* element) 
 
 static uint64_t delayFunctionDdp([[maybe_unused]] GstElement* element,
     MediaPlayerPrivate *priv) {
-    return priv->ddp_delay_;
+    guint latency_us = 0;
+    g_object_get(G_OBJECT(element), "latency", &latency_us, nullptr);
+    return latency_us;
 }
 
 static uint64_t delayFunctionMat([[maybe_unused]] GstElement* element) {
