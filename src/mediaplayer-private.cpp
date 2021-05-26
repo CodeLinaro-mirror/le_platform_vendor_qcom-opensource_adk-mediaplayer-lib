@@ -1051,15 +1051,14 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
         gst_structure_free(st);
 
 #ifdef BASEMACHINE_qcs40x
+#ifdef MELOD_DOLBY_PP_PLUGINS
         /* Create melod post proc bin
         (audioconvert->drc->audioconvert->matrix->
             around->audioconvert->bassmanagement)
         DRC is always required for live source path for volume control
         */
         if (type == MediaPlayer::StreamType::Music) {
-#ifdef MELOD_DOLBY_PP_PLUGINS
             CreateMelodPostprocBin();
-#endif
         }
         if((name.compare("AllPlaySlave")) == 0){
            ADK_LOG_INFO(LOGTAG "AllplaySlave player\n");
@@ -1067,6 +1066,7 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
            melod_postproc_bin_ = NULL;
            PluginNameToElement[adk::mediaplayerlib::kMelodBin] = NULL;
         }
+#endif
 #endif
         if (flags & MediaPlayer::Flags::EnableLiveSource) {
             is_live_src_ = true;
