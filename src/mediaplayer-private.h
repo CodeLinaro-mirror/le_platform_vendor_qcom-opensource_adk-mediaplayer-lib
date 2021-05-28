@@ -927,9 +927,9 @@ typedef struct dpf_param_static_datmos_dap_s {
     uint64_t updated_speakers;
     bool is_speakers_updated;
     //char xml_file_name[MAX_XML_FILE_NAME_LENGTH];
-    char *xml_file_name;
+    std::string xml_file_name;
     //char endpoint_name[MAX_ENDPOINT_NAME_LENGTH];
-    char *endpoint_name;
+    std::string endpoint_name;
     bool xml_file_success;
     bool xml_file_set;
     int endpoint_name_set;
@@ -1849,7 +1849,7 @@ class MediaPlayerPrivate {
     void VolumeLevelerAmount(void *value);
     void VolumeLevelerInTarget(void *value);
     void VolumeLevelerOutTarget(void *value);
-    void VolumeLevelerVlampEn(void *value);
+    void VolumeLevelerEn(void *value);
     void DialogEnhancerEnable(void *value);
     void DialogEnhancerAmount(void *value);
     void DialogEnhancerDuckingAmt(void *value);
@@ -1865,6 +1865,7 @@ class MediaPlayerPrivate {
     void RegulatorSpeakerDistEnable(void *value);
     void RegulatorRelaxationAmount(void *value);
     void RegulatorTimbrePreservation(void *value);
+    void DapVlampEn(void *value);
     void HeightFilterEn(void *value);
     void VolumeModelerCalibrationVmCal(void *value);
     void SetDapMode(void *value);
