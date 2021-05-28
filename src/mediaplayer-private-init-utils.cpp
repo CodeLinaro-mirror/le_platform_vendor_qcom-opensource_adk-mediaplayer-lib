@@ -287,6 +287,11 @@ static uint64_t delayFunctionMat([[maybe_unused]] GstElement* element) {
     return 600;
 }
 
+static uint64_t delayFunctionNeuralX([[maybe_unused]] GstElement* element,
+    MediaPlayerPrivate *priv) {
+    return priv->neuralx_delay_;
+}
+
 static uint64_t delayFunctionThd([[maybe_unused]] GstElement* element) {
     guint latency = 0;
     g_object_get(G_OBJECT(element), "latency", &latency, nullptr);
@@ -383,6 +388,9 @@ void MediaPlayerPrivate::InitDelayTables() {
         {mediaplayerlib::kTrueHdDecoder, delayFunctionThd},
         {mediaplayerlib::kDtsxDecoder, [this](GstElement* element) {
             return delayFunctionDtsx(element, this);
+        }},
+        {mediaplayerlib::kNeuralx, [this](GstElement* element) {
+            return delayFunctionNeuralX(element, this);
         }},
         {mediaplayerlib::kOar, delayFunctionOar},
 #endif
@@ -673,6 +681,16 @@ void MediaPlayerPrivate::SetPropertiesFromDB() {
         dts_delay_ = 35739;
         ADK_LOG_ERROR(LOGTAG " Unable to read dts delay (key - %s) from DB, value is : %" PRIu64,
             adk::mediaplayerlib::kDtsDelay, dts_delay_);
+    }
+    // Get neuralx processing delay
+    if (config_->Read(&value_int, adk::mediaplayerlib::kNeuralxDelay)) {
+        neuralx_delay_ = static_cast<uint64_t>(value_int);
+        ADK_LOG_INFO(LOGTAG " Read neuralx delay (key - %s) from DB, value is : %" PRIu64,
+            adk::mediaplayerlib::kNeuralxDelay, neuralx_delay_);
+    } else {
+        neuralx_delay_ = 5000;
+        ADK_LOG_ERROR(LOGTAG " Unable to neuralx delay (key - %s) from DB, default value is : %" PRIu64,
+            adk::mediaplayerlib::kNeuralxDelay, neuralx_delay_);
     }
 #endif
 }

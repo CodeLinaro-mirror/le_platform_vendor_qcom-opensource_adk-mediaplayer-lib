@@ -150,6 +150,7 @@ const char kPAXOverUUID[] = "e3d46964-b567-48ca-ba56-87d66f756f00";
 const char kDtsDisableImax[] = "mediaplayer.dts_disable_imax";
 const char kDdpDelay[] = "mediaplayer.ddp_delay";
 const char kDtsDelay[] = "mediaplayer.dts_delay";
+const char kNeuralxDelay[] = "mediaplayer.neuralx_delay";
 }  // namespace mediaplayerlib
 }  // namespace adk
 #endif  //MEDIAPLAYER_STRINGS_H_
