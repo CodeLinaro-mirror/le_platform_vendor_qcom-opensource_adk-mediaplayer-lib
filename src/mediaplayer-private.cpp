@@ -7582,7 +7582,11 @@ void MediaPlayerPrivate::InitDolbyRelated(){
 
     /* For regular graph there is a limited set of speaker-mask, if the mask is not valid wil get
         set to 5.1.2 and OAR has to be updated*/
-    spkr_mask_ = dlb_dap_update_static (&dap_props, dap_, dolby_graph_);
+    //spkr_mask_ = dlb_dap_update_static (&dap_props, dap_, dolby_graph_);
+    if ( dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP && dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP  )
+        spkr_mask_ = dlb_dap_update_static (&dap_props, dap_, dolby_graph_);
+    else
+        dlb_dap_update_static (&dap_props, dap_, dolby_graph_);
 
     g_print("IN DolBY:- dolby_graph_ :%d\n", dolby_graph_);
     g_print("IN DolBY:- spkr_mask_ :%llu\n", spkr_mask_);
