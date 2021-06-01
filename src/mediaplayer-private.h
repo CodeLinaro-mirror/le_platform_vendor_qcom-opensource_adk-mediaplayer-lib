@@ -1302,12 +1302,10 @@ class MediaPlayerPrivate {
 
 #ifdef MELOD_DOLBY_PP_PLUGINS
     /* Live source PP elements */
-    GstElement *dolby_postproc_bin_ = NULL;
     GstElement *datdownmix_ = NULL;
     GstElement *dap_ = NULL;
     GstElement *oar_ = NULL;
     GstElement *audioresampler_ = NULL;
-    GstElement *virtualx_postproc_bin_ = NULL;
     GstElement *soundx_ = NULL;
     GstElement *mcdyn_ = NULL;
 
@@ -1359,11 +1357,6 @@ class MediaPlayerPrivate {
     setup_info_t player_info_;
 
     guint64 spkr_mask_ = 1039;
-
-    bool reg_graph_ = false;
-    bool ext_graph_ = false;
-    std::vector<int> reg = {1, 3, 5, 7, 9, 13, 11, 15, 25, 27, 29, 31, 524289, 1025, 524293, 1027, 1029, 1031, 524291, 524295, 1037, 1033, 2573, 2569, 524301, 524297, 1039, 2575, 2571, 524303, 524299, 1035, 1043, 1049, 2589, 2585, 1055, 1051, 2591, 2587};
-    std::vector<int> ext = {265, 269, 4617, 4621, 2313, 2317, 4361, 4365, 1545, 1549, 1289, 1293, 3081, 3085, 5129, 5133, 267, 271, 4619, 4623, 2315, 2319, 4363, 4367, 1547, 1551, 1291, 1295, 3083, 3087, 5131, 5135, 285, 287, 4635, 4639, 2331, 2335, 4379, 4383, 1563, 1567, 1307, 1311, 3099, 3103, 5147, 5151, 3743};
 
 #ifdef MELOD_DOLBY_PP_PLUGINS
     DTSDecoderProperty dtsdecprops_;
@@ -1504,8 +1497,6 @@ class MediaPlayerPrivate {
 #ifdef BASEMACHINE_qcs40x
     void CreateMelodPostprocBin();
 #endif
-    GstElement *CreateVirtualxPostprocBin();
-    GstElement *CreateDolbyPostprocBin();
     bool RelaunchPipeline();
     int CreateDolbyPPBin(GstElement *element);
     int CreateVirtualxPPBin(GstElement *element);
