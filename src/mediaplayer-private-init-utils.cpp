@@ -328,11 +328,20 @@ static uint64_t delayFunctionMp3([[maybe_unused]] GstElement* element) {
 }
 
 #ifdef MELOD_DOLBY_PP_PLUGINS
-static uint64_t delayFunctionDap([[maybe_unused]] GstElement* element) {
+static uint64_t delayFunctionDap([[maybe_unused]] GstElement* element,
+    MediaPlayerPrivate *priv) {
     // From experiment, it looks like DAP has ~10.5ms of back buffer (TODO(jbing)
     // measured with Dolby DDP demo clip, so need to check with other formats
     // (both encoding and sample rate/size) and ~1ms of processing).
-    return 12000;
+    //bool is_dap_pass_through;
+    gdouble dap_latency = 0;
+    //g_object_get(G_OBJECT(element), "pass-through", &is_dap_pass_through, NULL);
+    //ADK_LOG_INFO("DAP pass-through value is %d\n", is_dap_pass_through);
+    if(priv->is_dap_pass_through_)
+        dap_latency = 0;
+    else
+        dap_latency = 12000;
+    return dap_latency;
 }
 
 static uint64_t delayFunctionSoundx([[maybe_unused]] GstElement* element) {
@@ -402,7 +411,9 @@ void MediaPlayerPrivate::InitDelayTables() {
         {mediaplayerlib::kAudioResampler, {}},  // no latency to speak of
         {mediaplayerlib::kAudioResamplerPassthrough, {}},
 #ifdef MELOD_DOLBY_PP_PLUGINS
-        {mediaplayerlib::kDap, delayFunctionDap},
+        {mediaplayerlib::kDap, [this](GstElement* element) {
+            return delayFunctionDap(element, this);
+        }},
         {mediaplayerlib::kDatDownmix, {}},      // no latency to speak of
         {mediaplayerlib::kDatDownmixPassthrough, {}},
         {mediaplayerlib::kSoundx, delayFunctionSoundx},
@@ -624,6 +635,11 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::make_tuple("DSDPath", Types::kStr,
             nullptr,
             std::bind(&MediaPlayerPrivate::IDECDSDPath, this, _1, _2))
+        },
+        {"DolbyGraph",
+            std::make_tuple("DolbyGraph", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetIDECDolbyGraph, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetIDECDolbyGraph, this, _1, _2))
         },
 #ifdef DUALMONO_ENABLED
         {"DualMonoChannelMode",

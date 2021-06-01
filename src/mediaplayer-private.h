@@ -1390,6 +1390,8 @@ class MediaPlayerPrivate {
     bool is_doldy_direct_decoding_enabled_ = false;
     bool is_dap_enabled_ = false;
     bool is_relaunch_ = false;
+    bool is_decoder_dap_enabled_ =  false;
+    bool decode_only_ = false;
 
     // Gst Elements
     std::thread thread_;
@@ -1825,6 +1827,7 @@ class MediaPlayerPrivate {
     void ModifyDrcReferenceLevel(int melod_drc_vol);
 #endif
     void DirectDecodingConfigure(uint64_t *ch_mask);
+    void ResetDirectDecodingConfigure();
     void SetDirectDecodingCHConfig(uint64_t * ch_mask , direct_decoding_config_t *direct_dec_params,
     gst_codec_type_t codec_type);
     int validate_extended_graph_spkr_mask(uint64_t spkr_mask);
@@ -1887,6 +1890,7 @@ class MediaPlayerPrivate {
     uint64_t ddp_delay_;
     uint64_t dts_delay_;
     uint64_t neuralx_delay_;
+    bool is_dap_pass_through_ = false;
 
     //Decoder properties handlers
     void InitDecPropMatchTables();
@@ -1924,6 +1928,8 @@ class MediaPlayerPrivate {
 #endif
     void GetPcmSamplingRate(void *value, int *r);
     void GetPcmChConfig (void *value, int *r);
+    void GetIDECDolbyGraph(void *value, int *r);
+    void SetIDECDolbyGraph(void *value, int *r);
     dsd_props dsd_props_;
 #ifdef DUALMONO_ENABLED
     /* Elements for Dual Mono Audio */
