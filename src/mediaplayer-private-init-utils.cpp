@@ -36,6 +36,7 @@ namespace adk {
 
 void MediaPlayerPrivate::InitPPPropMatchTables() {
     using std::placeholders::_1;
+#ifdef MELOD_DOLBY_PP_PLUGINS
     PPTable dap_prop_match = {
         {"Mode", std::make_tuple(GstElemPropType::kDirect, "dap-profile", Types::kInt32, std::bind(&MediaPlayerPrivate::SetDapMode, this, _1))},
         {"SpeakerPresenceMask", std::make_tuple(GstElemPropType::kDirect, "output-speaker-mask", Types::kUint64, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "SpeakerPresenceMask", _1))},
@@ -46,7 +47,7 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"HeightSpeakerAngle", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "HeightSpeakerAngle", _1))},
         {"RearHeightSpeakerAngle", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "RearHeightSpeakerAngle", _1))},
         {"HeightFilterEn", std::make_tuple(GstElemPropType::kDirect, "height-filter", Types::kInt32, std::bind(&MediaPlayerPrivate::HeightFilterEn, this, _1))},
-        {"VlampEn", std::make_tuple(GstElemPropType::kDirect, "volume-leveler", Types::kBool, std::bind(&MediaPlayerPrivate::VolumeLevelerVlampEn, this, _1))},
+        {"VolLevelerEnable", std::make_tuple(GstElemPropType::kDirect, "volume-leveler", Types::kBool, std::bind(&MediaPlayerPrivate::VolumeLevelerEn, this, _1))},
         {"UpmixEnable", std::make_tuple(GstElemPropType::kDirect, "surround-decoder-enable", Types::kBool, nullptr)},
         {"Vmcal", std::make_tuple(GstElemPropType::kDirect, "volume-modeler-calibration", Types::kInt32, std::bind(&MediaPlayerPrivate::VolumeModelerCalibrationVmCal, this, _1))},
         {"XmlFile", std::make_tuple(GstElemPropType::kDirect, "xml-file-location", Types::kStr, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "XmlFile", _1))},
@@ -61,7 +62,7 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"SurroundBoost", std::make_tuple(GstElemPropType::kDirect, "surround-boost", Types::kInt32, nullptr)},
         {"CenterSpread", std::make_tuple(GstElemPropType::kDirect, "surround-decoder-center-spreading-enable", Types::kBool, nullptr)},
         {"DialogEnhancerEnable", std::make_tuple(GstElemPropType::kPointer, "media-intelligence", Types::kVoidptr, std::bind(&MediaPlayerPrivate::MiDialogEnhancerEn, this, _1))},
-        {"VolLevelerEnable", std::make_tuple(GstElemPropType::kPointer, "media-intelligence", Types::kVoidptr, std::bind(&MediaPlayerPrivate::MiVolLevelerEn, this, _1))},
+        {"MiVolLevelerEnable", std::make_tuple(GstElemPropType::kPointer, "media-intelligence", Types::kVoidptr, std::bind(&MediaPlayerPrivate::MiVolLevelerEn, this, _1))},
         {"IntEqEnable", std::make_tuple(GstElemPropType::kPointer, "media-intelligence", Types::kVoidptr, std::bind(&MediaPlayerPrivate::MiIeqEn, this, _1))},
         {"SurroundCompressorEnable", std::make_tuple(GstElemPropType::kPointer, "media-intelligence", Types::kVoidptr, std::bind(&MediaPlayerPrivate::MiSurroundBoostEn, this, _1))},
         {"VolumeModelerEnable", std::make_tuple(GstElemPropType::kDirect, "volume-modeler-enable", Types::kBool, nullptr)},
@@ -80,7 +81,10 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"AudioRegulatorEnable", std::make_tuple(GstElemPropType::kPointer, "audio-regulator", Types::kVoidptr, std::bind(&MediaPlayerPrivate::RegulatorEnable, this, _1))},
         {"RegulatorSpeakerDistortionEnable", std::make_tuple(GstElemPropType::kPointer, "audio-regulator", Types::kVoidptr, std::bind(&MediaPlayerPrivate::RegulatorSpeakerDistEnable, this, _1))},
         {"RegulatorRelaxationAmount", std::make_tuple(GstElemPropType::kPointer, "audio-regulator", Types::kVoidptr, std::bind(&MediaPlayerPrivate::RegulatorRelaxationAmount, this, _1))},
-        {"RegulatorTimbrePreservation", std::make_tuple(GstElemPropType::kPointer, "audio-regulator", Types::kVoidptr, std::bind(&MediaPlayerPrivate::RegulatorTimbrePreservation, this, _1))}};
+        {"RegulatorTimbrePreservation", std::make_tuple(GstElemPropType::kPointer, "audio-regulator", Types::kVoidptr, std::bind(&MediaPlayerPrivate::RegulatorTimbrePreservation, this, _1))},
+        {"VlampEn", std::make_tuple(GstElemPropType::kDirect, "volume-leveler", Types::kBool, std::bind(&MediaPlayerPrivate::DapVlampEn, this, _1))},
+        {"EndpointName", std::make_tuple(GstElemPropType::kDirect, "xml-endpoint", Types::kStr, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "EndpointName", _1))},
+        {"MediaIntelligenceEnable", std::make_tuple(GstElemPropType::kDirect, "disable-mi-process", Types::kBool, nullptr)}};
 
     PPTable adsppostproc_prop_match {
         {"Strength", std::make_tuple(GstElemPropType::kDirect, "EffectParams", Types::kInt32, std::bind(&MediaPlayerPrivate::SetAudioSphereStrength, this, _1))},
@@ -204,7 +208,8 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"BassManagementSurroundSpeakerRight", std::make_tuple(GstElemPropType::kPointer, "surr_spk_right", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "surr_spk_right", _1, true))},
         {"BassManagementSpkSurrHeightLeft", std::make_tuple(GstElemPropType::kPointer, "surr_h_left", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "surr_h_left", _1, true))},
         {"BassManagementSpkSurrHeightRight", std::make_tuple(GstElemPropType::kPointer, "surr_h_right", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "surr_h_right", _1, true))},
-        {"BassManagementCornerFreqBass", std::make_tuple(GstElemPropType::kPointer, "freq", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "freq", _1, true))},
+        {"BassManagementCornerFreqBassStage1", std::make_tuple(GstElemPropType::kPointer, "freq_stage1", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "freq_stage1", _1, true))},
+        {"BassManagementCornerFreqBassStage2", std::make_tuple(GstElemPropType::kPointer, "freq_stage2", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "freq_stage2", _1, true))},
 
         {"DRCEnable", std::make_tuple(GstElemPropType::kPointer, "enable", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DRCHelper, this, "enable", _1, true))},
         {"DRCMode", std::make_tuple(GstElemPropType::kPointer, "mode", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DRCHelper, this, "mode", _1, true))},
@@ -215,7 +220,19 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
 
         {"AroundProEnable", std::make_tuple(GstElemPropType::kPointer, "enable", Types::kVoidptr, std::bind(&MediaPlayerPrivate::AroundHelper, this, "enable", _1, true))},
         {"AroundProEffect", std::make_tuple(GstElemPropType::kPointer, "effect", Types::kVoidptr, std::bind(&MediaPlayerPrivate::AroundHelper, this, "effect", _1, true))},
-        {"AroundProMode", std::make_tuple(GstElemPropType::kPointer, "mode", Types::kVoidptr, std::bind(&MediaPlayerPrivate::AroundHelper, this, "mode", _1, true))}
+        {"AroundProMode", std::make_tuple(GstElemPropType::kPointer, "mode", Types::kVoidptr, std::bind(&MediaPlayerPrivate::AroundHelper, this, "mode", _1, true))},
+        /* DSP MeloD properties */
+        {"XOverFilterEnable", std::make_tuple(GstElemPropType::kPointer, "", Types::kVoidptr, std::bind(&MediaPlayerPrivate::ADSPPostProcHelper, this, "XOverFilterEnable", _1))},
+        {"MultiBandLimiterEnable", std::make_tuple(GstElemPropType::kPointer, "", Types::kVoidptr, std::bind(&MediaPlayerPrivate::ADSPPostProcHelper, this, "MultiBandLimiterEnable", _1))},
+        {"VoicePlusEnable", std::make_tuple(GstElemPropType::kPointer, "", Types::kVoidptr, std::bind(&MediaPlayerPrivate::ADSPPostProcHelper, this, "VoicePlusEnable", _1))},
+        {"VoicePlusEffectStrength", std::make_tuple(GstElemPropType::kPointer, "", Types::kVoidptr, std::bind(&MediaPlayerPrivate::ADSPPostProcHelper, this, "VoicePlusEffectStrength", _1))},
+        {"VoicePlusEffectStrengthRange", std::make_tuple(GstElemPropType::kPointer, "", Types::kVoidptr, std::bind(&MediaPlayerPrivate::ADSPPostProcHelper, this, "VoicePlusEffectStrengthRange", _1))},
+        {"BassPlusEnable", std::make_tuple(GstElemPropType::kPointer, "", Types::kVoidptr, std::bind(&MediaPlayerPrivate::ADSPPostProcHelper, this, "BassPlusEnable", _1))},
+        {"BassPlusBassContent", std::make_tuple(GstElemPropType::kPointer, "", Types::kVoidptr, std::bind(&MediaPlayerPrivate::ADSPPostProcHelper, this, "BassPlusBassContent", _1))},
+        {"BassPlusBassContentRange", std::make_tuple(GstElemPropType::kPointer, "", Types::kVoidptr, std::bind(&MediaPlayerPrivate::ADSPPostProcHelper, this, "BassPlusBassContentRange", _1))},
+        {"BassPlusHarmonicsContent", std::make_tuple(GstElemPropType::kPointer, "", Types::kVoidptr, std::bind(&MediaPlayerPrivate::ADSPPostProcHelper, this, "BassPlusHarmonicsContent", _1))},
+        {"BassPlusHarmonicsContentRange", std::make_tuple(GstElemPropType::kPointer, "", Types::kVoidptr, std::bind(&MediaPlayerPrivate::ADSPPostProcHelper, this, "BassPlusHarmonicsContentRange", _1))},
+        {"Strength", std::make_tuple(GstElemPropType::kDirect, "", Types::kInt32, std::bind(&MediaPlayerPrivate::SetAudioSphereStrength, this, _1))},
     };
 
     PPTable oar_prop_match = {{"MaxBlockSize", std::make_tuple(GstElemPropType::kDirect, "max-block-size", Types::kUint32, nullptr)}, {"ProcessingBlockSize", std::make_tuple(GstElemPropType::kDirect, "processing-block-size", Types::kUint32, nullptr)}, {"SpeakerBitfield", std::make_tuple(GstElemPropType::kDirect, "speaker-bitfield", Types::kUint32, nullptr)}, {"MaxObjects", std::make_tuple(GstElemPropType::kDirect, "max-objects", Types::kUint32, nullptr)}, {"MaxObjectsWithSize", std::make_tuple(GstElemPropType::kDirect, "max-objects-with-size", Types::kUint32, nullptr)}, {"MaxNumOamdPayloads", std::make_tuple(GstElemPropType::kDirect, "max-num-oamd-payloads", Types::kUint32, nullptr)}, {"MinPeriodMdUpdate", std::make_tuple(GstElemPropType::kDirect, "min-period-md-update", Types::kUint32, nullptr)}, {"BLimiterEnable", std::make_tuple(GstElemPropType::kDirect, "b-limiter-enable", Types::kUint32, nullptr)}, {"BassExtractionMode", std::make_tuple(GstElemPropType::kDirect, "bass-extraction-mode", Types::kInt32, nullptr)}, {"OutbufferType", std::make_tuple(GstElemPropType::kDirect, "outbuffer-type", Types::kUint32, nullptr)}, {"NbElements", std::make_tuple(GstElemPropType::kDirect, "nb-elements", Types::kUint32, nullptr)}, {"Usecase", std::make_tuple(GstElemPropType::kDirect, "usecase", Types::kUint32, nullptr)}, {"OamdEncodeEnable", std::make_tuple(GstElemPropType::kDirect, "oamd-encode-enable", Types::kBool, nullptr)}, {"Upmixenable", std::make_tuple(GstElemPropType::kDirect, "upmixenable", Types::kBool, nullptr)}, {"HeightLrOnWallEnable", std::make_tuple(GstElemPropType::kDirect, "height-lr-on-wall-enable", Types::kBool, nullptr)}, {"EnableLatencySync", std::make_tuple(GstElemPropType::kDirect, "enable-latency-sync", Types::kBool, nullptr)}};
@@ -229,6 +246,7 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {std::string(adk::mediaplayerlib::kSoundx), soundx_prop_match},
         {std::string(adk::mediaplayerlib::kMcdyn), mcdyn_prop_match},
         {std::string(adk::mediaplayerlib::kADspPostProc), adsppostproc_prop_match}};
+#endif // MELOD_DOLBY_PP_PLUGINS
 }
 
 static uint64_t delayFunctionPulseDirectSrc([[maybe_unused]] GstElement* element) {
@@ -247,35 +265,47 @@ static uint64_t delayFunctionIec([[maybe_unused]] GstElement* element) {
     return 5000;
 }
 
+static uint64_t delayFunctionDsd([[maybe_unused]] GstElement* element) {
+    return 60000;
+}
+
+#ifdef MELOD_DOLBY_PP_PLUGINS
 static uint64_t delayFunctionADspPostProc([[maybe_unused]] GstElement* element) {
+    // TODO: As this plugin is generic for all the Snake topology effects, it is
+    // needed that the latency property get should also consider the snake topo
+    // effect for which the latency is being queried.
     guint latency_us = 0;
     g_object_get(G_OBJECT(element), "latency", &latency_us, nullptr);
-    ADK_LOG_DEBUG(" ADspPostProc reported latency : %u us", latency_us);
     return (uint64_t)latency_us;
 }
 
-static uint64_t delayFunctionDdp([[maybe_unused]] GstElement* element) {
-    return 8000;
-}
-
-static uint64_t delayFunctionDsd([[maybe_unused]] GstElement* element) {
-    return 60000;
+static uint64_t delayFunctionDdp([[maybe_unused]] GstElement* element,
+    MediaPlayerPrivate *priv) {
+    guint latency_us = 0;
+    g_object_get(G_OBJECT(element), "latency", &latency_us, nullptr);
+    return latency_us;
 }
 
 static uint64_t delayFunctionMat([[maybe_unused]] GstElement* element) {
     return 600;
 }
 
-static uint64_t delayFunctionThd([[maybe_unused]] GstElement* element) {
-    guint latency_ms;
-    g_object_get(G_OBJECT(element), "system-latency", &latency_ms, nullptr);
-    // TODO(jbing): use reported latency once we get the correct latency data
-    ADK_LOG_DEBUG("THD reported latency (won't be used): %ums", latency_ms);
-    //return latency_ms * 1000;
-    return 62878;  // given everything else, this gives 118ms, to match LE1.2 KPI
+static uint64_t delayFunctionNeuralX([[maybe_unused]] GstElement* element,
+    MediaPlayerPrivate *priv) {
+    return priv->neuralx_delay_;
 }
 
-static uint64_t delayFunctionDtsx([[maybe_unused]] GstElement* element) {
+static uint64_t delayFunctionThd([[maybe_unused]] GstElement* element) {
+    guint latency = 0;
+    g_object_get(G_OBJECT(element), "latency", &latency, nullptr);
+
+    guint chosen = std::max(latency, 62878u);
+    ADK_LOG_DEBUG("THD latency: got %uus, using %uus", latency, chosen);
+    return chosen;
+}
+
+static uint64_t delayFunctionDtsx([[maybe_unused]] GstElement* element,
+    MediaPlayerPrivate *priv) {
     gdouble dts_latency;
     g_object_get(G_OBJECT(element), "get-dts-decoder-latency", &dts_latency, nullptr);
 
@@ -283,10 +313,11 @@ static uint64_t delayFunctionDtsx([[maybe_unused]] GstElement* element) {
 
     // TODO(jbing): use reported latency once we get the correct latency data
     // For now, use a min value to gives us 70ms, to match LE1.3 target KPI
-    uint64_t latency = std::ceil(std::max(35739.0, dts_latency));
+    uint64_t latency = std::ceil(std::max(static_cast<double>(priv->dts_delay_), dts_latency));
     ADK_LOG_DEBUG("DTS latency: got %g, using %" PRIu64, dts_latency, latency);
     return latency;
 }
+#endif
 
 static uint64_t delayFunctionAac([[maybe_unused]] GstElement* element) {
     return 5000;
@@ -296,11 +327,21 @@ static uint64_t delayFunctionMp3([[maybe_unused]] GstElement* element) {
     return 5000;
 }
 
-static uint64_t delayFunctionDap([[maybe_unused]] GstElement* element) {
+#ifdef MELOD_DOLBY_PP_PLUGINS
+static uint64_t delayFunctionDap([[maybe_unused]] GstElement* element,
+    MediaPlayerPrivate *priv) {
     // From experiment, it looks like DAP has ~10.5ms of back buffer (TODO(jbing)
     // measured with Dolby DDP demo clip, so need to check with other formats
     // (both encoding and sample rate/size) and ~1ms of processing).
-    return 12000;
+    //bool is_dap_pass_through;
+    gdouble dap_latency = 0;
+    //g_object_get(G_OBJECT(element), "pass-through", &is_dap_pass_through, NULL);
+    //ADK_LOG_INFO("DAP pass-through value is %d\n", is_dap_pass_through);
+    if(priv->is_dap_pass_through_)
+        dap_latency = 0;
+    else
+        dap_latency = 12000;
+    return dap_latency;
 }
 
 static uint64_t delayFunctionSoundx([[maybe_unused]] GstElement* element) {
@@ -317,14 +358,21 @@ static uint64_t delayFunctionOar([[maybe_unused]] GstElement* element) {
     // latency" graph
     return 2000;
 }
+#endif
 
 void MediaPlayerPrivate::InitDelayTables() {
     delay_map_ = {
         {mediaplayerlib::kDsd, delayFunctionDsd},
-        {mediaplayerlib::kDdp, delayFunctionDdp},
+#ifdef MELOD_DOLBY_PP_PLUGINS
+        {mediaplayerlib::kDdp, [this](GstElement* element) {
+            return delayFunctionDdp(element, this);
+        }},
         {mediaplayerlib::kMat, delayFunctionMat},
         {mediaplayerlib::kTrueHd, delayFunctionThd},
-        {mediaplayerlib::kDts, delayFunctionDtsx},
+        {mediaplayerlib::kDts, [this](GstElement* element) {
+            return delayFunctionDtsx(element, this);
+        }},
+#endif
         {mediaplayerlib::kAac, delayFunctionAac},
         {mediaplayerlib::kMp3, delayFunctionMp3},
 
@@ -341,21 +389,33 @@ void MediaPlayerPrivate::InitDelayTables() {
         {mediaplayerlib::kIdentitySink, {}},
         {mediaplayerlib::kCapsFilter, {}},      // <350-400us
         {mediaplayerlib::kTppOffsetAdder, {}},  // <400-450us
-        {mediaplayerlib::kADspPostProc, delayFunctionADspPostProc},
         // Decoder bin element strings
         {mediaplayerlib::kAvdecDsd, delayFunctionDsd},
-        {mediaplayerlib::kDdpDecoder, delayFunctionDdp},
+#ifdef MELOD_DOLBY_PP_PLUGINS
+        {mediaplayerlib::kADspPostProc, delayFunctionADspPostProc},
+        {mediaplayerlib::kDdpDecoder, [this](GstElement* element) {
+            return delayFunctionDdp(element, this);
+        }},
         {mediaplayerlib::kMatDecoder, delayFunctionMat},
         {mediaplayerlib::kTrueHdDecoder, delayFunctionThd},
-        {mediaplayerlib::kDtsxDecoder, delayFunctionDtsx},
+        {mediaplayerlib::kDtsxDecoder, [this](GstElement* element) {
+            return delayFunctionDtsx(element, this);
+        }},
+        {mediaplayerlib::kNeuralx, [this](GstElement* element) {
+            return delayFunctionNeuralX(element, this);
+        }},
         {mediaplayerlib::kOar, delayFunctionOar},
+#endif
         {mediaplayerlib::kAacDecoder, delayFunctionAac},
         {mediaplayerlib::kMp3Decoder, delayFunctionMp3},
-        {mediaplayerlib::kDap, delayFunctionDap},
-        {mediaplayerlib::kDatDownmix, {}},      // no latency to speak of
         {mediaplayerlib::kAudioResampler, {}},  // no latency to speak of
-        {mediaplayerlib::kDatDownmixPassthrough, {}},
         {mediaplayerlib::kAudioResamplerPassthrough, {}},
+#ifdef MELOD_DOLBY_PP_PLUGINS
+        {mediaplayerlib::kDap, [this](GstElement* element) {
+            return delayFunctionDap(element, this);
+        }},
+        {mediaplayerlib::kDatDownmix, {}},      // no latency to speak of
+        {mediaplayerlib::kDatDownmixPassthrough, {}},
         {mediaplayerlib::kSoundx, delayFunctionSoundx},
         {mediaplayerlib::kMcdynamics, delayFunctionMcdynamics},
         {mediaplayerlib::kMcdyn, {}},  // <450us
@@ -363,9 +423,11 @@ void MediaPlayerPrivate::InitDelayTables() {
         {mediaplayerlib::kMelodMultibandDrc, {}},  // <100us
         {mediaplayerlib::kMelodAudioConvDrc, {}},  // <400us
 #endif
+#endif //MELOD_DOLBY_PP_PLUGINS
     };
 }
 
+#ifdef MELOD_DOLBY_PP_PLUGINS
 void MediaPlayerPrivate::DapPropInitialize() {
      /* initialize everything to '0' */
      memset(&dap_props, 0, sizeof(dap_dbus_handle));
@@ -391,8 +453,8 @@ void MediaPlayerPrivate::DapPropInitialize() {
     dap_props.static_params.xml_file_success = false;
     dap_props.static_params.endpoint_name_set = false;
     dap_props.static_params.endpoint_name_success = false;
-    dap_props.static_params.xml_file_name = "";
-    dap_props.static_params.endpoint_name = "";
+    //dap_props.static_params.xml_file_name = "";
+    //dap_props.static_params.endpoint_name = "";
     //strlcpy(dap_props.static_params.xml_file_name, "", MAX_XML_FILE_NAME_LENGTH);
     //strlcpy(dap_props.static_params.endpoint_name, "", MAX_ENDPOINT_NAME_LENGTH);
     dap_props.dynamic_params.b_media_intelligence = false;
@@ -444,7 +506,8 @@ void MediaPlayerPrivate::MelodPropInitialize() {
     am_melod_props_.bass_management.surround_speaker_right = "no";
     am_melod_props_.bass_management.spk_surr_height_left = false;
     am_melod_props_.bass_management.spk_surr_height_right = false;
-    am_melod_props_.bass_management.corner_freq_bass = 100;
+    am_melod_props_.bass_management.corner_freq_bass_stage1 = 100;
+    am_melod_props_.bass_management.corner_freq_bass_stage2 = 250;
 
     am_melod_props_.drc.enable = 1;
     am_melod_props_.drc.mode = "night_plus";
@@ -457,6 +520,7 @@ void MediaPlayerPrivate::MelodPropInitialize() {
     am_melod_props_.around_pro.effect = 66;
     am_melod_props_.around_pro.mode = "movie";
 }
+#endif
 
 void MediaPlayerPrivate::InitDecPropMatchTables() {
     using std::placeholders::_1;
@@ -503,11 +567,13 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::bind(&MediaPlayerPrivate::GetIDECDecChConfig, this, _1, _2),
             std::bind(&MediaPlayerPrivate::SetIDECDecChConfig, this, _1, _2))
         },
+#ifdef MELOD_DOLBY_PP_PLUGINS
         {"DolbyDirectDecodingEn",
             std::make_tuple("DolbyDirectDecodingEn", Types::kInt32,
             std::bind(&MediaPlayerPrivate::GetIDECDolbyDirectDecodingEn, this, _1, _2),
             std::bind(&MediaPlayerPrivate::SetIDECDolbyDirectDecodingEn, this, _1, _2))
         },
+#endif
         {"DetectedFormat",
             std::make_tuple("DetectedFormat", Types::kStr,
             std::bind(&MediaPlayerPrivate::GetDetectedFormat, this, _1, _2),
@@ -528,6 +594,7 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::bind(&MediaPlayerPrivate::GetIDECDsdType, this, _1, _2),
             nullptr)
         },
+#ifdef MELOD_DOLBY_PP_PLUGINS
         {"DtsxProblindparma",
             std::make_tuple("DtsxProblindparma", Types::kBool,
             std::bind(&MediaPlayerPrivate::GetDtsxProblindparma, this, _1, _2),
@@ -538,6 +605,7 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::bind(&MediaPlayerPrivate::GetDtsxProdirectmode, this, _1, _2),
             std::bind(&MediaPlayerPrivate::SetDtsxProdirectmode, this, _1, _2))
         },
+#endif
         {"PcmSamplingRate",
             std::make_tuple("PcmSamplingRate", Types::kInt32,
             std::bind(&MediaPlayerPrivate::GetPcmSamplingRate, this, _1, _2),
@@ -568,6 +636,11 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             nullptr,
             std::bind(&MediaPlayerPrivate::IDECDSDPath, this, _1, _2))
         },
+        {"DolbyGraph",
+            std::make_tuple("DolbyGraph", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetIDECDolbyGraph, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetIDECDolbyGraph, this, _1, _2))
+        },
 #ifdef DUALMONO_ENABLED
         {"DualMonoChannelMode",
             std::make_tuple("DualMonoChannelMode", Types::kInt32,
@@ -576,14 +649,68 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
         }
 #endif /* DUALMONO_ENABLED */
     };
-
+#ifdef MELOD_DOLBY_PP_PLUGINS
     dec_prop_match[decoder_t::DDP] = ddp_prop_match;
     dec_prop_match[decoder_t::MAT] = mat_prop_match;
     dec_prop_match[decoder_t::THD] = thd_prop_match;
     dec_prop_match[decoder_t::DTSX] = dtsx_prop_match;
     dec_prop_match[decoder_t::DTSX_PRO] = dtsx_pro_prop_match;
+#endif
     dec_prop_match[decoder_t::PCM] = pcm_prop_match;
     dec_prop_match[decoder_t::DSD] = dsd_prop_match;
     dec_prop_match[decoder_t::IDEC] = idec_prop_match;
+}
+
+void MediaPlayerPrivate::SetPropertiesFromDB() {
+    ADK_LOG_INFO(LOGTAG " %s", __func__);
+#ifdef MELOD_DOLBY_PP_PLUGINS
+    bool value_bool;
+
+    // Get dtsx imax disabled flag
+    if (config_->Read(&value_bool, adk::mediaplayerlib::kDtsDisableImax)) {
+        if (value_bool) {
+            dtsdecprops_.dts_disable_imax_ = 1;
+        } else {
+            dtsdecprops_.dts_disable_imax_ = 0;
+        }
+        ADK_LOG_INFO(LOGTAG " Read dts disable imax key - %s from DB, value is : %d\n",
+            adk::mediaplayerlib::kDtsDisableImax, dtsdecprops_.dts_disable_imax_);
+    } else {
+        ADK_LOG_ERROR(LOGTAG " Unable to read dts disable imax key - %s from DB, value is : %d\n",
+            adk::mediaplayerlib::kDtsDisableImax, dtsdecprops_.dts_disable_imax_);
+    }
+
+    int value_int;
+    // Get ddp decoder delay
+    if (config_->Read(&value_int, adk::mediaplayerlib::kDdpDelay)) {
+        ddp_delay_ = static_cast<uint64_t>(value_int);
+        ADK_LOG_INFO(LOGTAG " Read ddp delay (key - %s) from DB, value is : %" PRIu64,
+            adk::mediaplayerlib::kDdpDelay, ddp_delay_);
+    } else {
+        ddp_delay_ = 8000;
+        ADK_LOG_ERROR(LOGTAG " Unable to read ddp delay (key - %s) from DB, value is : %" PRIu64,
+            adk::mediaplayerlib::kDdpDelay, ddp_delay_);
+    }
+    // Get dts decoder delay
+    if (config_->Read(&value_int, adk::mediaplayerlib::kDtsDelay)) {
+        dts_delay_ = static_cast<uint64_t>(value_int);
+        ADK_LOG_INFO(LOGTAG " Read dts delay (key - %s) from DB, value is : %" PRIu64,
+            adk::mediaplayerlib::kDtsDelay, dts_delay_);
+    } else {
+        dts_delay_ = 35739;
+        ADK_LOG_ERROR(LOGTAG " Unable to read dts delay (key - %s) from DB, value is : %" PRIu64,
+            adk::mediaplayerlib::kDtsDelay, dts_delay_);
+    }
+    // Get neuralx processing delay
+    if (config_->Read(&value_int, adk::mediaplayerlib::kNeuralxDelay)) {
+        neuralx_delay_ = static_cast<uint64_t>(value_int);
+        ADK_LOG_INFO(LOGTAG " Read neuralx delay (key - %s) from DB, value is : %" PRIu64,
+            adk::mediaplayerlib::kNeuralxDelay, neuralx_delay_);
+    } else {
+        neuralx_delay_ = 5000;
+        ADK_LOG_ERROR(LOGTAG " Unable to neuralx delay (key - %s) from DB, default value is : %" PRIu64,
+            adk::mediaplayerlib::kNeuralxDelay, neuralx_delay_);
+    }
+#endif
 }
 }  // namespace adk
