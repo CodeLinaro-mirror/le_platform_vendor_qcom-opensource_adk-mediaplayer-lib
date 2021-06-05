@@ -3417,16 +3417,10 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
             if(strcmp(ele_name, "iec61937parser") == 0){
                 break;
             }
-            ADK_LOG_INFO(LOGTAG " size of PP plugin vector before removal is %d\n", priv->plugin_vector_.size());
-                auto it = priv->plugin_vector_.begin();
-                while (it != priv->plugin_vector_.end()) {
-                    it = priv->plugin_vector_.erase(it);
-                }
-            ADK_LOG_INFO(LOGTAG " size of PP plugin vector after removal is %d\n", priv->plugin_vector_.size());
             state = gst_element_set_state(ele, GST_STATE_NULL);
             if(state == GST_STATE_CHANGE_FAILURE){
-                ADK_LOG_ERROR(LOGTAG " %s setting to playing state failed \n",ele_name);
-                GST_CAT_ERROR(GST_CAT_DEFAULT, " %s setting to playing state failed \n",ele_name);
+                ADK_LOG_ERROR(LOGTAG " %s setting to NULL state failed \n",ele_name);
+                GST_CAT_ERROR(GST_CAT_DEFAULT, " %s setting to NULL state failed \n",ele_name);
                 return GST_PAD_PROBE_DROP;
             }
             priv->bin_ele_stacks_.pipeline_stack.pop();
@@ -3440,6 +3434,12 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
                 ADK_LOG_INFO(LOGTAG " removed %s from pipeline\n", ele_name);
             }
         }
+        ADK_LOG_INFO(LOGTAG " size of PP plugin vector before removal is %d\n", priv->plugin_vector_.size());
+        auto it = priv->plugin_vector_.begin();
+        while (it != priv->plugin_vector_.end()) {
+            it = priv->plugin_vector_.erase(it);
+        }
+        ADK_LOG_INFO(LOGTAG " size of PP plugin vector after removal is %d\n", priv->plugin_vector_.size());
     }
     priv->cur_codec_type_ = priv->new_codec_type_;
     if (!decoder) {
@@ -3561,6 +3561,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
     const GValue *val = NULL;
     GstStateChangeReturn state;
     guint64 mask;
+    gst_stream_type_t next_pcm_decoded_stream_type = GST_STREAM_TYPE_ERROR;
 
     event = gst_pad_probe_info_get_event(info);
     event_type = event->type;
@@ -3604,12 +3605,57 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 GST_CAT_DEFAULT, "pcmdetector got new caps - %s\n", name);
             ADK_LOG_INFO(LOGTAG "pcmdetector got new caps - %s\n", name);
 
+            if(!g_strcmp0(name, "audio/x-dts")){
+                next_pcm_decoded_stream_type = GST_STREAM_TYPE_DTS_CD;
+            } else if(!g_strcmp0(name, "audio/x-raw")){
+                next_pcm_decoded_stream_type = GST_STREAM_TYPE_PCM;
+            }
+
+            if((priv->cur_pcm_decoded_stream_type_  != next_pcm_decoded_stream_type) &&
+                ((priv->cur_pcm_decoded_stream_type_ != GST_STREAM_TYPE_ERROR))){
+                gchar *ele_name;
+                ADK_LOG_DEBUG(LOGTAG " The pcm stream has been changed now\n");
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, " The pcm stream has been changed now\n");
+                while(!priv->bin_ele_stacks_.pipeline_stack.empty()){
+                    auto ele = priv->bin_ele_stacks_.pipeline_stack.top();
+                    g_object_get(G_OBJECT(ele), "name", &ele_name, NULL);
+                    std::unique_ptr<const gchar, gcharFree> ele_ptr {ele_name};
+                    if(strcmp(ele_name, "pcmdetector") == 0){
+                        break;
+                    }
+                    state = gst_element_set_state(ele, GST_STATE_NULL);
+                    if(state == GST_STATE_CHANGE_FAILURE){
+                        ADK_LOG_ERROR(LOGTAG " %s setting to NULL state failed \n",ele_name);
+                        GST_CAT_ERROR(GST_CAT_DEFAULT, " %s setting to NULL state failed \n",ele_name);
+                        return GST_PAD_PROBE_DROP;
+                    }
+                    priv->bin_ele_stacks_.pipeline_stack.pop();
+                    gst_object_ref(G_OBJECT(ele));
+                    if (!gst_bin_remove(GST_BIN(priv->pipeline_), ele)) {
+                        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't remove %s from pipeline\n", ele_name);
+                        ADK_LOG_ERROR(LOGTAG " couldn't remove %s from pipeline\n", ele_name);
+                        return GST_PAD_PROBE_DROP;
+                    } else {
+                        GST_CAT_DEBUG(GST_CAT_DEFAULT, " removed %s from pipeline\n", ele_name);
+                        ADK_LOG_INFO(LOGTAG " removed %s from pipeline\n", ele_name);
+                    }
+                }
+                ADK_LOG_INFO(LOGTAG " size of PP plugin vector before removal is %d\n", priv->plugin_vector_.size());
+                auto it = priv->plugin_vector_.begin();
+                while (it != priv->plugin_vector_.end()) {
+                    it = priv->plugin_vector_.erase(it);
+                }
+                ADK_LOG_INFO(LOGTAG " size of PP plugin vector after removal is %d\n", priv->plugin_vector_.size());
+            }
+            priv->cur_pcm_decoded_stream_type_ = next_pcm_decoded_stream_type;
+
 #ifdef MELOD_DOLBY_PP_PLUGINS
-            if (!g_strcmp0(name, "audio/x-dts")) {
+            if(priv->cur_pcm_decoded_stream_type_ == GST_STREAM_TYPE_DTS_CD){
                 GST_CAT_DEBUG(GST_CAT_DEFAULT, "DTS CD type detected");
                 ADK_LOG_INFO(LOGTAG "DTS CD type detected");
                 priv->cur_codec_type_ = GST_CODEC_TYPE_DTS_CD;
                 priv->cur_stream_type_ = GST_STREAM_TYPE_DTS_CD;
+                priv->current_codec_ = "x-dts";
 
                 if (!priv->livesrc_decoders_.dtsxdec) {
                     GST_CAT_DEBUG(GST_CAT_DEFAULT,
@@ -3630,7 +3676,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
 
                 GST_DEBUG_OBJECT(priv->pipeline_, "linking.. pcmstreamparser->dtsxdecoder");
                 ADK_LOG_INFO(LOGTAG "linking.. streamparser->dtsxdecoder\n");
-                if (!gst_element_link(priv->livesrc_parsers_.stream_detect, priv->livesrc_decoders_.dtsxdec)) {
+                if (!gst_element_link(priv->livesrc_parsers_.pcm_stream_detect, priv->livesrc_decoders_.dtsxdec)) {
                     ADK_LOG_INFO(LOGTAG "Could not link stream parser to dtsxdecoder \n");
                     GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link stream parser to dtsxdecoder\n");
                     return GST_PAD_PROBE_DROP;
@@ -3657,7 +3703,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
 
             } else
 #endif
-            if (!g_strcmp0(name, "audio/x-raw")) {
+            if(priv->cur_pcm_decoded_stream_type_ == GST_STREAM_TYPE_PCM) {
 #ifdef MELOD_DOLBY_PP_PLUGINS
                 g_print("%s:%d IS DRC present:%d\n", __func__,  __LINE__, priv->disable_drc_);
 #endif
