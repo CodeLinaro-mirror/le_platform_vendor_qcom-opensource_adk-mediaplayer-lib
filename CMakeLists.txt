@@ -14,8 +14,9 @@ set(CMAKE_CXX_STANDARD 11)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-if(TARGET_NF)
-   add_definitions(-DTARGET-NF)
+option(WITH_MELOD_DOLBY_PP_PLUGINS "enable postproc bins" OFF)
+if(WITH_MELOD_DOLBY_PP_PLUGINS)
+    add_definitions(-DMELOD_DOLBY_PP_PLUGINS)
 endif()
 
 if(BASEMACHINE)
@@ -24,10 +25,14 @@ if(BASEMACHINE)
 else()
     message(FATAL_ERROR "Set BASEMACHINE type")
 endif()
-
-add_definitions(-DPP_CONFIG_ENABLED)
-add_definitions(-DDUALMONO_ENABLED)
-
+option(WITH_PP_CONFIG_ENABLED "enable pp topology" ON)
+if(WITH_PP_CONFIG_ENABLED)
+    add_definitions(-DPP_CONFIG_ENABLED)
+endif()
+option(WITH_DUALMONO_ENABLED "Dual/Mono" ON)
+if(WITH_DUALMONO_ENABLED)
+    add_definitions(-DDUALMONO_ENABLED)
+endif()
 set(DATA_DIR "" CACHE PATH "Location of Media Files")
 
 # The expectation is that we don't set the DATA_DIR on local builds so tests

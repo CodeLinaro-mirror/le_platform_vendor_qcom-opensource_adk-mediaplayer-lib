@@ -28,11 +28,12 @@
  */
 
 #include <adk/mediaplayer.h>
+#ifdef MELOD_DOLBY_PP_PLUGINS
 #include <melod/bass_management_calibration_api.h>
 #include <melod/meloD_matrix_calibration_api.h>
 #include <melod/meloD_multiband_drc_calibration_api.h>
 #include <melod/melod_around_calibration_api.h>
-
+#endif
 #include "mediaplayer-private.h"
 
 #define LOGTAG "MEDIAPLAYER_IO_CTRL_SDBUS"
@@ -1241,6 +1242,7 @@ int MediaPlayerPrivate::PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, voi
     return 0;
 }
 
+#ifdef MELOD_DOLBY_PP_PLUGINS
 void MediaPlayerPrivate::BMHelper(std::string key, void *value_p, bool update_from_audio_manager) {
     if (!melod_bassmanagement_ || key.empty() || !value_p) {
         ADK_LOG_ERROR(LOGTAG
@@ -1294,8 +1296,8 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p, bool update_fr
         g_print("\n");
         if (!config || !spkr_map) {
             g_printerr("Line: %d :: %s, config or spkr_map is null \n", __LINE__, __func__);
-            if (config) g_free(config);
-            if (spkr_map) g_free(spkr_map);
+            g_free(config);
+            g_free(spkr_map);
             return;
         }
         if (key.compare("surr_spk_left") == 0) {
@@ -1473,17 +1475,6 @@ void MediaPlayerPrivate::DRCHelper(std::string key, void *value_p, bool update_f
                 am_melod_props_.drc.enable);
         }
     } else if (key.compare("mode") == 0) {
-        #ifdef TARGET-NF
-            mbdrc_par_drc_state_t payload1;
-            payload1.enable = 1;
-            GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %d ", payload1.enable);
-            ADK_LOG_INFO(LOGTAG " DRC enable value %d ", payload1.enable);
-            g_object_set(
-                G_OBJECT(melod_drc_), "enable", &payload1, NULL);
-            mbdrc_par_drc_state_t pay;
-            g_object_get(G_OBJECT(melod_drc_), "enable", &pay, NULL);
-            //ADK_LOG_INFO(LOGTAG " DRC enable while setting mode in NF is %d\n", pay.enable);
-        #endif
         ADK_LOG_INFO(LOGTAG " Setting DRC mode");
         mbdrc_par_mode_t *payload_ptr = NULL;
         g_object_get(
@@ -1925,8 +1916,9 @@ void MediaPlayerPrivate::MelodBMInit(){
 void MediaPlayerPrivate::MelodInit() {
     ADK_LOG_INFO(LOGTAG "%s started function", __func__);
 
-    GstAudioChannelPosition *position = (GstAudioChannelPosition *)malloc((sizeof(GstAudioChannelPosition) * (channel_count_)));
-    if (gst_audio_channel_positions_from_mask(channel_count_, channel_mask_, position) < 0) {
+    std::vector<GstAudioChannelPosition> position;
+    position.resize(channel_count_);
+    if (gst_audio_channel_positions_from_mask(channel_count_, channel_mask_, position.data()) < 0) {
         ADK_LOG_ERROR(LOGTAG "%s , failed to get position from channel mask", __func__);
         GST_CAT_ERROR(GST_CAT_DEFAULT, "%s , failed to get position from channel mask", __func__);
     }
@@ -2149,12 +2141,8 @@ void MediaPlayerPrivate::MelodInit() {
             __func__, am_melod_props_.bass_management.corner_freq_bass_stage2);
         BMHelper("freq_stage2", &am_melod_props_.bass_management.corner_freq_bass_stage2);
     }
-    if (position) {
-        free(position);
-    }
 }  // namespace adk
-
-
+#endif  // MELOD_DOLBY_PP_PLUGINS
 
 int MediaPlayerPrivate::HandleEffectsPropertyUpdate(sd_bus_message *m) {
     const char *contents = NULL;
@@ -2366,10 +2354,12 @@ int MediaPlayerPrivate::HandlePropertyUpdateOnGstElement(std::string elem_name, 
             case SD_BUS_TYPE_BYTE:
                 uint8_t val_uint8;
                 r = sd_bus_message_read_basic(m, 'y', &val_uint8);
+#ifdef MELOD_DOLBY_PP_PLUGINS
                 if((!is_live_src_) && (elem_name.compare("dap") == 0)  && (key.compare("Mode") == 0)){
                    ADK_LOG_INFO(LOGTAG " AVS volume will be updated\n");
                    UpdateVolumeRelatedPropsOnDapModeUpdate((int32_t)val_uint8);
                 }
+#endif
                 UpdateGstElemPropertyInt(elem_name, key, val_uint8);
                 break;
             default:
@@ -2391,40 +2381,32 @@ std::vector<std::string> MediaPlayerPrivate::GetEnabledPPElementsList() {
     std::vector<std::string> enabled_effects;
     if (d_bus) {
         int r;
-        sd_bus_message *reply = nullptr;
-        sd_bus_error *err = nullptr;
-        {
-            std::lock_guard<std::mutex> bus_lock(dbus_mutex_);
-            r = sd_bus_call_method(d_bus,
-                adk::mediaplayerlib::kAMServiceName,
-                adk::mediaplayerlib::kAMEffectsControllerObjPath,
-                adk::mediaplayerlib::kDbusPropIface,
-                "Get",
-                err,
-                &reply,
-                "ss",
-                adk::mediaplayerlib::kAMEffectsControllerIface,
-                "SupportedEffects");
-            if (!err) {
-                std::string signature = std::string(sd_bus_message_get_signature(reply, true));
-                if (!signature.empty()) {
-                    r = sd_bus_message_enter_container(reply, SD_BUS_TYPE_VARIANT, "a{s(sb)}");
-                    if (r < 0) {
-                        return enabled_effects;
-                    }
-                    std::unordered_map<std::string, bool> effects = ParseSupportedEffects(reply);
-                    for (auto &it : effects) {
-                        if (it.second) {
-                            enabled_effects.emplace_back(it.first);
-                        }
-                    }
-                    // exit variant container
-                    sd_bus_message_exit_container(reply);
+        __attribute__((cleanup(sd_bus_message_unrefp))) sd_bus_message *reply = nullptr;
+        std::lock_guard<std::mutex> bus_lock(dbus_mutex_);
+        r = sd_bus_call_method(d_bus,
+            adk::mediaplayerlib::kAMServiceName,
+            adk::mediaplayerlib::kAMEffectsControllerObjPath,
+            adk::mediaplayerlib::kDbusPropIface,
+            "Get",
+            nullptr,
+            &reply,
+            "ss",
+            adk::mediaplayerlib::kAMEffectsControllerIface,
+            "SupportedEffects");
+        std::string signature = std::string(sd_bus_message_get_signature(reply, true));
+        if (!signature.empty()) {
+            r = sd_bus_message_enter_container(reply, SD_BUS_TYPE_VARIANT, "a{s(sb)}");
+            if (r < 0) {
+                return enabled_effects;
+            }
+            std::unordered_map<std::string, bool> effects = ParseSupportedEffects(reply);
+            for (auto &it : effects) {
+                if (it.second) {
+                    enabled_effects.emplace_back(it.first);
                 }
             }
-            if (reply) {
-                sd_bus_message_unref(reply);
-            }
+            // exit variant container
+            sd_bus_message_exit_container(reply);
         }
     }
     return enabled_effects;
@@ -2450,7 +2432,7 @@ void MediaPlayerPrivate::InitPPElementWithSystemValue(std::string elem_name) {
         }
     }
 }
-
+#ifdef MELOD_DOLBY_PP_PLUGINS
 int MediaPlayerPrivate::DapGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error) {
     auto priv = (MediaPlayerPrivate *)userdata;
     const sd_bus_error *err;
@@ -2557,6 +2539,7 @@ void MediaPlayerPrivate::InitPPsWithSystemValue() {
             adk::mediaplayerlib::kOar);
     }*/
 }
+#endif
 
 /**
  * Initializes the dbus connection needed for the communication with Pulse Audio.
@@ -2596,15 +2579,18 @@ int MediaPlayerPrivate::DBusInit() {
 #endif /* PP_CONFIG_ENABLED */
 
     effects_uuid_map = {
+#ifdef MELOD_DOLBY_PP_PLUGINS
         {adk::mediaplayerlib::kMelodUuid, adk::mediaplayerlib::kMelodBin},
         {adk::mediaplayerlib::kDapUuid, adk::mediaplayerlib::kDap},
         {adk::mediaplayerlib::kSoundxUuid, adk::mediaplayerlib::kSoundx},
         {adk::mediaplayerlib::kMcdynamicsUuid, adk::mediaplayerlib::kMcdynamics},
         {adk::mediaplayerlib::kOarUuid, adk::mediaplayerlib::kOar},
         {adk::mediaplayerlib::kAudioSphereUuid, adk::mediaplayerlib::kADspPostProc}
+#endif
     };
 
     pp_elem_dbus_params_map = {
+#ifdef MELOD_DOLBY_PP_PLUGINS
         {adk::mediaplayerlib::kMelodBin,
             std::make_tuple(adk::mediaplayerlib::kMelodUuid, adk::mediaplayerlib::kAMMelodIface, &MediaPlayerPrivate::MelodGetAllCb)},
         {adk::mediaplayerlib::kDap,
@@ -2616,7 +2602,9 @@ int MediaPlayerPrivate::DBusInit() {
         {adk::mediaplayerlib::kOar,
             std::make_tuple(adk::mediaplayerlib::kOarUuid, adk::mediaplayerlib::kAMOarIface, &MediaPlayerPrivate::OarGetAllCb)},
         {adk::mediaplayerlib::kADspPostProc,
-            std::make_tuple(adk::mediaplayerlib::kAudioSphereUuid, adk::mediaplayerlib::kAMAudioSphereIface, &MediaPlayerPrivate::AudioSphereGetAllCb)}};
+            std::make_tuple(adk::mediaplayerlib::kAudioSphereUuid, adk::mediaplayerlib::kAMAudioSphereIface, &MediaPlayerPrivate::AudioSphereGetAllCb)}
+#endif
+    };
 
     do {
         // Connect to the user bus this time
@@ -2649,12 +2637,7 @@ int MediaPlayerPrivate::DBusInit() {
                 // GetPPElementsList();
                 // GetPPElementInfo("dap");
                 // GetPPElementInfo("improper");
-                if (is_live_src_) {
-                    GetPPTopologyList();
-                    ReadTopology();
-                }
-                // GetPPTopologyInfo("x-dts");
-                // GetPPTopologyInfo("improper");
+                ReadTopology();
             }
 
 #if 1
@@ -2735,7 +2718,7 @@ gboolean MediaPlayerPrivate::ProcessDBusRequest(gint fd G_GNUC_UNUSED, GIOCondit
     {
         std::lock_guard<std::mutex> bus_lock(priv->dbus_mutex_);
         // Process requests
-        r = sd_bus_process(priv->d_bus, NULL); // potential leak
+        r = sd_bus_process(priv->d_bus, NULL);
     }
 
     if (r < 0 && priv->onError) {
@@ -2877,60 +2860,56 @@ uint64_t MediaPlayerPrivate::ComputeTTPOffset(uint64_t mpldelay, bool get_params
 }
 
  void MediaPlayerPrivate::GetLatencyPropsFromAm() {
-    __attribute__((cleanup(sd_bus_message_unrefp))) sd_bus_message *m = NULL;
+    __attribute__((cleanup(sd_bus_message_unrefp))) sd_bus_message *m = nullptr;
     __attribute__((cleanup(sd_bus_error_free))) sd_bus_error error = SD_BUS_ERROR_NULL;
     int r;
     uint64_t usr_delay, snk_grph_delay;
-    do {
-        std::lock_guard<std::mutex> bus_lock(dbus_mutex_);
-        if (d_bus) {
-            /* TODO: audio-manager gets blocked and times out here at time of its own MPL init.
-            So a temporary workaround to not query latencies for it. This needs to be revisited
-            after bt-manager implementation is complete
-            */
+    std::lock_guard<std::mutex> bus_lock(dbus_mutex_);
+    if (d_bus) {
+        /* TODO: audio-manager gets blocked and times out here at time of its own MPL init.
+        So a temporary workaround to not query latencies for it. This needs to be revisited
+        after bt-manager implementation is complete
+        */
 #define AUDIO_MANAGER_BT_INSTANCE  "am_a2dp_sink"
-            ADK_LOG_INFO(LOGTAG "%s %s",__func__, app_name_.c_str());
-            if(app_name_ ==  AUDIO_MANAGER_BT_INSTANCE) {
-                ADK_LOG_INFO(LOGTAG "Not querying PADelay and UerLatency for %s", app_name_.c_str());
-                delay_fields.pa_delay = 12 * 1000;
-                break;
-            }
-            r = sd_bus_get_property(d_bus, adk::mediaplayerlib::kAMServiceName,
-                adk::mediaplayerlib::kAMDeviceControllerObjPath, adk::mediaplayerlib::kAMDeviceControllerIface,
-                "PADelay", &error, &m, "t");
-            if (r < 0) {
-                ADK_LOG_ERROR(LOGTAG "Failed to get property PADelay %s", error.message);
-                break;
-            }
-            r = sd_bus_message_read(m, "t", &snk_grph_delay);
-            if (r < 0) {
-                ADK_LOG_ERROR(LOGTAG "Failed to read PADelay");
-                break;
-            }
-            sd_bus_error_free(&error);
-            m = sd_bus_message_unref(m);
-            r = sd_bus_get_property(d_bus, adk::mediaplayerlib::kAMServiceName,
-                adk::mediaplayerlib::kAMDeviceControllerObjPath, adk::mediaplayerlib::kAMDeviceControllerIface,
-                "UserLatency", &error, &m, "t");
-            if (r < 0) {
-                ADK_LOG_ERROR(LOGTAG "Failed to get property UserLatency %s", error.message);
-                break;
-            }
-            r = sd_bus_message_read(m, "t", &usr_delay);
-            if (r < 0) {
-                ADK_LOG_ERROR(LOGTAG "Failed to read UserLatency");
-                break;
-            }
-            if (delay_fields.user_latency != usr_delay) {
-                delay_fields.user_latency = usr_delay;
-            }
-            if (delay_fields.pa_delay != snk_grph_delay) {
-                delay_fields.pa_delay = snk_grph_delay;
-            }
+        ADK_LOG_INFO(LOGTAG "%s %s",__func__, app_name_.c_str());
+        if(app_name_ ==  AUDIO_MANAGER_BT_INSTANCE) {
+            ADK_LOG_INFO(LOGTAG "Not querying PADelay and UerLatency for %s", app_name_.c_str());
+            delay_fields.pa_delay = 12 * 1000;
+            return;
         }
-    } while (0);
-    //TODO: should we uncomment this?
-    //sd_bus_message_unref(m);
+        r = sd_bus_get_property(d_bus, adk::mediaplayerlib::kAMServiceName,
+            adk::mediaplayerlib::kAMDeviceControllerObjPath, adk::mediaplayerlib::kAMDeviceControllerIface,
+            "PADelay", &error, &m, "t");
+        if (r < 0) {
+            ADK_LOG_ERROR(LOGTAG "Failed to get property PADelay %s", error.message);
+            return;
+        }
+        r = sd_bus_message_read(m, "t", &snk_grph_delay);
+        if (r < 0) {
+            ADK_LOG_ERROR(LOGTAG "Failed to read PADelay");
+            return;
+        }
+        sd_bus_error_free(&error);
+        m = sd_bus_message_unref(m);
+        r = sd_bus_get_property(d_bus, adk::mediaplayerlib::kAMServiceName,
+            adk::mediaplayerlib::kAMDeviceControllerObjPath, adk::mediaplayerlib::kAMDeviceControllerIface,
+            "UserLatency", &error, &m, "t");
+        if (r < 0) {
+            ADK_LOG_ERROR(LOGTAG "Failed to get property UserLatency %s", error.message);
+            return;
+        }
+        r = sd_bus_message_read(m, "t", &usr_delay);
+        if (r < 0) {
+            ADK_LOG_ERROR(LOGTAG "Failed to read UserLatency");
+            return;
+        }
+        if (delay_fields.user_latency != usr_delay) {
+            delay_fields.user_latency = usr_delay;
+        }
+        if (delay_fields.pa_delay != snk_grph_delay) {
+            delay_fields.pa_delay = snk_grph_delay;
+        }
+    }
 }
 
 bool MediaPlayerPrivate::SetVolume(double value) {
@@ -3057,6 +3036,7 @@ int MediaPlayerPrivate::MethodHandlerCb(sd_bus_message *m, void *userdata, sd_bu
     return 1;
 }
 
+#ifdef MELOD_DOLBY_PP_PLUGINS
 void MediaPlayerPrivate::EmptyMelodBin() {
     ADK_LOG_INFO(LOGTAG "%s ", __func__);
     if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodaudioconvertu32le")) {
@@ -3119,14 +3099,11 @@ void MediaPlayerPrivate::MelodLink() {
     EmptyMelodBin();
     g_print("The channel count and channel mask initially in melodlink are %d and %0x respectively\n", channel_count_, channel_mask_);
     std::vector<GstElement *> elements_order;
-    GstAudioChannelPosition *position = (GstAudioChannelPosition *)malloc((sizeof(GstAudioChannelPosition) * (channel_count_)));
-    if (gst_audio_channel_positions_from_mask(channel_count_, channel_mask_, position) < 0) {
+    std::vector<GstAudioChannelPosition> position;
+    position.resize(channel_count_);
+    if (gst_audio_channel_positions_from_mask(channel_count_, channel_mask_, position.data()) < 0) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, " %s :: Line %d, failed to get position from channel mask", __func__, __LINE__);
         ADK_LOG_ERROR(LOGTAG " %s failed to get position from channel mask", __func__);
-        if (position) {
-            free(position);
-            position = NULL;
-        }
         return;
     } else {
         g_print("got position from channel mask\n");
@@ -3153,10 +3130,6 @@ void MediaPlayerPrivate::MelodLink() {
             default:
                 break;
         }
-    }
-    if (position) {
-        free(position);
-        position = NULL;
     }
     g_print("The input height channels initially is %d\n", input_height_channels);
 
@@ -3397,25 +3370,22 @@ void MediaPlayerPrivate::MelodLink() {
     MelodInit();
     //modify drc reference level of DTS and PCM for device volume
     if(!disable_drc_){
-        if(cur_codec_type_ == GST_CODEC_TYPE_DTSX || cur_codec_type_ == GST_CODEC_TYPE_DTS_CD){
+        int16_t ref_level;
+        if(!is_live_src_){
+            ADK_LOG_INFO(LOGTAG " The current source is of type non-livesource\n");
+            ref_level = -31; //tuned value for AVS volume normalization
+        } else if((cur_codec_type_ == GST_CODEC_TYPE_DTSX && cur_stream_type_ == GST_STREAM_TYPE_ENCODED) ||
+            (cur_codec_type_ == GST_CODEC_TYPE_DTS_CD && cur_stream_type_ == GST_STREAM_TYPE_DTS_CD)){
             ADK_LOG_INFO(LOGTAG " The current codec is DTS\n");
-            ModifyDrcReferenceLevel(-30);
+            ref_level = -30;
         } else if(cur_stream_type_ == GST_STREAM_TYPE_PCM){
             ADK_LOG_INFO(LOGTAG " The current stream is PCM\n");
-            ModifyDrcReferenceLevel(-35);
+            ref_level = -35;
+        } else {
+            ADK_LOG_INFO(LOGTAG " The current stream is neither PCM nor DTS\n");
+            ref_level = -25;  //default value of reference level
         }
-        if(!is_live_src_){
-            int16_t ref_level;
-            ADK_LOG_INFO(LOGTAG " %s: The current source is type: NON-LIVESOURCE\n", app_name_);
-            #ifdef TARGET-NF
-                ADK_LOG_DEBUG(LOGTAG " %s:%d The current target is SSRD\n", __func__, __LINE__);
-                ref_level = 0;
-            #else
-                ADK_LOG_DEBUG(LOGTAG " %s:%d The current target is SBRD\n",__func__, __LINE__);
-                ref_level = -31;
-            #endif
-            ModifyDrcReferenceLevel(ref_level);
-        }
+        ModifyDrcReferenceLevel(ref_level);
         mbdrc_par_mode_t *payload_ptr1 = NULL;
         g_object_get(
             G_OBJECT(melod_drc_), "mode", &payload_ptr1, NULL);
@@ -3504,6 +3474,8 @@ void MediaPlayerPrivate::CreateMelodPostprocBin() {
     }
     return;
 }
+
+#endif //MELOD_DOLBY_PP_PLUGINS
 
 #ifdef PP_CONFIG_ENABLED
 //PP Elemenet and topology configuration related
@@ -3635,15 +3607,15 @@ int MediaPlayerPrivate::PPConfigInterfaceAddedCb(
             priv->app_name_.c_str(), __func__, -r, strerror(-r));
         return r;
     }
+
+#ifdef MELOD_DOLBY_PP_PLUGINS
+
     if (object_path == adk::mediaplayerlib::kAMPPConfigurationObjPath) {
         /* Possible start / restart of audio manager, re-initialize pp configuration */
         // GetPPElementsList();
         // GetPPElementInfo("dap");
         // GetPPElementInfo("improper");
-        priv->GetPPTopologyList();
         priv->ReadTopology();
-        // GetPPTopologyInfo("x-dts");
-        // GetPPTopologyInfo("improper");
     } else if (std::string(object_path) == std::string(adk::mediaplayerlib::kAMEffectsControllerObjPath) + "/" + std::string(adk::mediaplayerlib::kDapUuid)) {
         return priv->HandlePPInterfaceAddedSignal(msg, adk::mediaplayerlib::kDap,
             adk::mediaplayerlib::kAMDapIface);
@@ -3663,7 +3635,9 @@ int MediaPlayerPrivate::PPConfigInterfaceAddedCb(
     }*/ else if (std::string(object_path) == std::string(adk::mediaplayerlib::kAMEffectsControllerObjPath) + "/" + std::string(adk::mediaplayerlib::kAudioSphereUuid)) {
         return priv->HandlePPInterfaceAddedSignal(msg, adk::mediaplayerlib::kADspPostProc,
             adk::mediaplayerlib::kAMAudioSphereIface);
-    } else {
+    } else
+#endif
+    {
         //obj path not of interest, hence skip processing
         sd_bus_message_skip(msg, "a{sa{sv}}");
     }
@@ -3750,6 +3724,36 @@ void MediaPlayerPrivate::ReadTopology() {
         for (auto iter = topos.begin(); iter != topos.end(); ++iter) {
             CodecPlugin cp;
             cp.codec_name = iter->codec;
+
+            //for live source players which are having DisableDecoder flag,
+            //only considering topology with codec type "others" and
+            //for other live source players, considering all codecs topologies.
+            //Currently BT player only using DisableDecoder flag as of now.
+            if( (player_flags_ & MediaPlayer::Flags::EnableLiveSource)
+                && (player_flags_ & MediaPlayer::Flags::DisableDecoder)) {
+                if (cp.codec_name != "Others") {
+                    ADK_LOG_INFO(LOGTAG " Skip the codec %s topology \n", cp.codec_name.c_str());
+                    continue;
+                }
+            }
+            // For non-livesource players
+            if ( !(player_flags_ & MediaPlayer::Flags::EnableLiveSource) ) {
+                if ( app_name_ == "VoiceUI-QTI-AudioMediaPlayer"
+                    || app_name_ == "mediaplayer-cli"
+                    || app_name_ == "AllPlay") {
+                    // Do not create entry in CodecPluginVector except for "Others"
+                    if (cp.codec_name != "Others") {
+                        ADK_LOG_INFO("%s, " LOGTAG " %s: Skip PP for the codec %s topology \n",
+                            app_name_.c_str(), __func__, cp.codec_name.c_str());
+                        continue;
+                    }
+                } else {
+                    // Skip PP for all codecs for other non-LSS players
+                    ADK_LOG_INFO("%s, " LOGTAG " %s: Skip PP for the codec %s topology \n",
+                        app_name_.c_str(), __func__, cp.codec_name.c_str());
+                    continue;
+                }
+            }
             g_print("For Codec:%s, the plugins available are\n", cp.codec_name.c_str());
             for (auto iter1 = iter->elements.begin(); iter1 != iter->elements.end(); ++iter1) {
                 PPPlugins pp;
@@ -3761,11 +3765,13 @@ void MediaPlayerPrivate::ReadTopology() {
                     /* Adding the necessary elements for AudioSphere topology */
                     if (topoId == 0x11000102) {
                         pp.factoryname = "audioconvert";
-                        pp.plugin_name = iter1->name + "audioconvert";
+                        pp.plugin_name = "audioconvert_" + iter1->name;
                         cp.PPPluginVector.push_back(pp);
+                        PluginNameToElement.insert({pp.plugin_name, NULL});
                         pp.factoryname = "capsfilter";
-                        pp.plugin_name = iter1->name + "capsfilter";
+                        pp.plugin_name = "capsfilter_" + iter1->name;
                         cp.PPPluginVector.push_back(pp);
+                        PluginNameToElement.insert({pp.plugin_name, NULL});
                     }
                     pp.plugin_name = iter1->name;
                     pp.factoryname = "adsppostproc";
@@ -3785,9 +3791,7 @@ void MediaPlayerPrivate::ReadTopology() {
             codec_topology_.CodecPluginVector.push_back(cp);
         }
     }
-    if (m) {
-        sd_bus_message_unref(m);
-    }
+    sd_bus_message_unref(m);
 }
 
 void MediaPlayerPrivate::ParseDbusReplyDSPTopologies(sd_bus_message *reply) {
@@ -3868,9 +3872,9 @@ void MediaPlayerPrivate::ParseDbusReplyDSPTopologies(sd_bus_message *reply) {
 
 void MediaPlayerPrivate::ReadDSPTopologies() {
     int r;
-    sd_bus_error error = SD_BUS_ERROR_NULL;
-    sd_bus_message *m = NULL; // Need to check
-    sd_bus_message *reply = NULL; // Need to check
+    __attribute__((cleanup(sd_bus_error_free))) sd_bus_error error = SD_BUS_ERROR_NULL;
+    __attribute__((cleanup(sd_bus_message_unrefp))) sd_bus_message *m = nullptr;
+    __attribute__((cleanup(sd_bus_message_unrefp))) sd_bus_message *reply = nullptr;
     if (pa_d_bus) {
         r = sd_bus_message_new_method_call(pa_d_bus,
             &m,
@@ -3892,17 +3896,13 @@ void MediaPlayerPrivate::ReadDSPTopologies() {
             } else {
                 ParseDbusReplyDSPTopologies(reply);
             }
-            sd_bus_error_free(&error);
-        }
-        if (m) {
-            sd_bus_message_unref(m);
         }
     }
 }
 
 void MediaPlayerPrivate::GetPPElementInfo(std::string element_name) {
     /* read PP element information */
-    sd_bus_message *m = NULL;
+    __attribute__((cleanup(sd_bus_message_unrefp))) sd_bus_message *m = nullptr;
     int r = sd_bus_call_method(d_bus,
         adk::mediaplayerlib::kAMServiceName,
         adk::mediaplayerlib::kAMPPConfigurationObjPath,
@@ -3918,9 +3918,6 @@ void MediaPlayerPrivate::GetPPElementInfo(std::string element_name) {
         PPElement pp_info = ProcessPPElementInfo(m);
         pp_info.name = element_name;
         DisplayPPElement(pp_info);
-    }
-    if (m) {
-        sd_bus_message_unref(m);
     }
 
     return;
@@ -4040,30 +4037,6 @@ void MediaPlayerPrivate::GetPPElementsList() {
     return;
 }
 
-void MediaPlayerPrivate::GetPPTopologyInfo(std::string codec_name) {
-    /* read PP topology information */
-    sd_bus_message *m = NULL;
-    int r = sd_bus_call_method(d_bus,
-        adk::mediaplayerlib::kAMServiceName,
-        adk::mediaplayerlib::kAMPPConfigurationObjPath,
-        adk::mediaplayerlib::kAMPPConfigurationInterface,
-        "PPTopology",
-        NULL,
-        &m,
-        dbus_type_to_str<SD_BUS_TYPE_STRING>::value,
-        codec_name.c_str());
-    if (r < 0) {
-        g_print("PPTopology failed : %d - %s\n", -r, strerror(-r));
-    } else {
-        PPTopology pp_info;
-        pp_info.codec = codec_name;
-        pp_info.elements = ProcessPPElementList(m);
-        DisplayPPTopology(pp_info);
-    }
-
-    return;
-}
-
 std::list<PPTopology> MediaPlayerPrivate::ProcessPPTopologyList(sd_bus_message *msg) {
     std::list<PPTopology> elements;
 
@@ -4112,29 +4085,6 @@ std::list<PPTopology> MediaPlayerPrivate::ProcessPPTopologyList(sd_bus_message *
     return elements;
 }
 
-void MediaPlayerPrivate::GetPPTopologyList() {
-    /* read pp topology list */
-    sd_bus_message *m = NULL;
-    int r = sd_bus_call_method(d_bus,
-        adk::mediaplayerlib::kAMServiceName,
-        adk::mediaplayerlib::kAMPPConfigurationObjPath,
-        adk::mediaplayerlib::kAMPPConfigurationInterface,
-        "AvailablePPTopologies",
-        NULL,
-        &m,
-        NULL);
-    if (r < 0) {
-        g_print("AvailablePPTopologies failed : %d - %s", -r, strerror(-r));
-    } else {
-        std::list<PPTopology> elements = ProcessPPTopologyList(m);
-        for (auto iter = elements.begin(); iter != elements.end(); ++iter) {
-            DisplayPPTopology(*iter);
-        }
-    }
-    sd_bus_message_unref(m);
-
-    return;
-}
 #endif /* PP_CONFIG_ENABLED */
 
 void MediaPlayerPrivate::UpdatePlaybackStatus(std::string player_name) {
@@ -4273,38 +4223,46 @@ bool MediaPlayerPrivate::StopActivePlayers() {
         ADK_LOG_INFO(LOGTAG " Current player stream is not Music, not stopping active player");
         return true;
     }
-    if(active_player_.length()){
+    ADK_LOG_INFO(LOGTAG " Current active player: %s", active_player_.c_str());
+    if(active_player_.length()) {
+        if (player_list_[active_player_] != app_name_) {
 
-        if (!d_bus) {
-            ADK_LOG_ERROR(LOGTAG "%s no active dbus connection",__func__);
-            return false;
-        }
-        ret = sd_bus_call_method_async(d_bus, NULL, active_player_.c_str(), "/org/mpris/MediaPlayer2",
-                "org.mpris.MediaPlayer2.Player", "Stop", MethodHandlerCb, this, nullptr);
-        if (ret < 0) {
-            ADK_LOG_ERROR(LOGTAG "Failed to issue method call for Stop.\n");
-            return false;
-        }
-        std::unique_lock<std::mutex> lock(mutex_playing_);
-        std::uint8_t time_sec = 10;
-        std::cv_status ret;
-        do{
-            std::cv_status status = cond_playing_.wait_for(lock,std::chrono::seconds(time_sec));
-            if (active_player_.length() == 0) {
-                //no active player
-                break;
-            }
-            else if (status == std::cv_status::timeout) {
-                //timed out
-                ADK_LOG_ERROR(LOGTAG "%s Timedout before stopping active player");
+            if (!d_bus) {
+                ADK_LOG_ERROR(LOGTAG "%s no active dbus connection",__func__);
                 return false;
             }
-            else {
-                //spurious wake up.
-                ADK_LOG_ERROR(LOGTAG " %s Unexpected wake up from cond wait. return - %u",status);
-                continue;
+            ret = sd_bus_call_method_async(d_bus, NULL, active_player_.c_str(), "/org/mpris/MediaPlayer2",
+                    "org.mpris.MediaPlayer2.Player", "Stop", MethodHandlerCb, this, nullptr);
+            if (ret < 0) {
+                ADK_LOG_ERROR(LOGTAG "Failed to issue method call for Stop.\n");
+                return false;
             }
-        } while(true);
+            std::unique_lock<std::mutex> lock(mutex_playing_);
+            std::uint8_t time_sec = 10;
+            std::cv_status ret;
+            do{
+                std::cv_status status = cond_playing_.wait_for(lock,std::chrono::seconds(time_sec));
+                if (active_player_.length() == 0) {
+                    //no active player
+                    break;
+                }
+                else if (status == std::cv_status::timeout) {
+                    //timed out
+                    ADK_LOG_ERROR(LOGTAG "%s Timedout before stopping active player");
+                    return false;
+                }
+                else {
+                    //spurious wake up.
+                    ADK_LOG_ERROR(LOGTAG " %s Unexpected wake up from cond wait. return - %u",status);
+                    continue;
+                }
+            } while(true);
+        } else {
+            /*
+             * I'm the active player. Invoking "Stop" instead of dbus call
+             */
+            Stop();
+        }
     }
     return true;
 }//StopActivePlayers
