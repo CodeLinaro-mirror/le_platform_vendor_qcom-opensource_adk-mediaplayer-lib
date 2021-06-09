@@ -1911,6 +1911,8 @@ class MediaPlayerPrivate {
 #ifdef MELOD_DOLBY_PP_PLUGINS
     void GetIDECDolbyDirectDecodingEn(void *value, int *r);
     void SetIDECDolbyDirectDecodingEn(void *value, int *r);
+    void GetIDECDolbyGraph(void *value, int *r);
+    void SetIDECDolbyGraph(void *value, int *r);
 #endif
     int current_stream_format_ = STREAM_FORMAT_UNKNOWN;
     std::string get_current_stream_format();
@@ -1929,8 +1931,6 @@ class MediaPlayerPrivate {
 #endif
     void GetPcmSamplingRate(void *value, int *r);
     void GetPcmChConfig (void *value, int *r);
-    void GetIDECDolbyGraph(void *value, int *r);
-    void SetIDECDolbyGraph(void *value, int *r);
     dsd_props dsd_props_;
 #ifdef DUALMONO_ENABLED
     /* Elements for Dual Mono Audio */

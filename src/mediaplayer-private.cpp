@@ -6186,6 +6186,7 @@ void MediaPlayerPrivate::GetElemProperty(GstElement *elem, std::string prop_name
     }
 }
 
+#ifdef MELOD_DOLBY_PP_PLUGINS
 void MediaPlayerPrivate::GetIDECDolbyGraph(void *value, int *r) {
     ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
     if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP){
@@ -6247,7 +6248,7 @@ void MediaPlayerPrivate::SetIDECDolbyGraph(void *value, int *r) {
             ADK_LOG_ERROR(LOGTAG " %s:%d Able to relaunch pipeline\n", __func__, __LINE__);
     }
 }
-
+#endif
 
 void MediaPlayerPrivate::GetIDECSamplingRate(void *value, int *r) {
     ADK_LOG_INFO("%s, " LOGTAG " %s is currently supported for only DSD",
