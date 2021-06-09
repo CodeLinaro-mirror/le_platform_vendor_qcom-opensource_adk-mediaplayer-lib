@@ -617,6 +617,11 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::bind(&MediaPlayerPrivate::GetDtsxProdirectmode, this, _1, _2),
             std::bind(&MediaPlayerPrivate::SetDtsxProdirectmode, this, _1, _2))
         },
+        {"DolbyGraph",
+            std::make_tuple("DolbyGraph", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetIDECDolbyGraph, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetIDECDolbyGraph, this, _1, _2))
+        },
 #endif
         {"PcmSamplingRate",
             std::make_tuple("PcmSamplingRate", Types::kInt32,
@@ -647,11 +652,6 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::make_tuple("DSDPath", Types::kStr,
             nullptr,
             std::bind(&MediaPlayerPrivate::IDECDSDPath, this, _1, _2))
-        },
-        {"DolbyGraph",
-            std::make_tuple("DolbyGraph", Types::kInt32,
-            std::bind(&MediaPlayerPrivate::GetIDECDolbyGraph, this, _1, _2),
-            std::bind(&MediaPlayerPrivate::SetIDECDolbyGraph, this, _1, _2))
         },
 #ifdef DUALMONO_ENABLED
         {"DualMonoChannelMode",
