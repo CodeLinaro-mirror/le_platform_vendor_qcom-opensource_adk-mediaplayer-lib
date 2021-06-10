@@ -227,6 +227,11 @@ class MediaPlayer {
     /** TBD needs to be removed with new PP apis*/
     void SetVirtualXGraph(std::string graph);
 #endif
+     /**
+     * Update flag enable_ttpoffset_computation_
+     */
+    void EnableTTPOffsetComputation(bool flag);
+
     /** Requests that the next track be played. Note that this will just
      * trigger a callback (see SetNextCb()) as the library does not implement
      * support for playlists. */

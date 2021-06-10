@@ -1893,6 +1893,10 @@ class MediaPlayerPrivate {
     uint64_t neuralx_delay_;
     bool is_dap_pass_through_ = false;
 
+    // This flag is set to false by player application in case it doesn't want
+    // MPL to add ttp-offset. i.e. aptx-ad codec usecase.
+    bool enable_ttpoffset_computation_ = true;
+
     //Decoder properties handlers
     void InitDecPropMatchTables();
     DTable GetDecPropMatchTable(decoder_t decoder);

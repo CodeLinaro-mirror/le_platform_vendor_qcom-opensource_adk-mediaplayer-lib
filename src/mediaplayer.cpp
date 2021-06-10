@@ -48,6 +48,10 @@ std::unique_ptr<MediaPlayer> MediaPlayer::Create(std::string app_name, StreamTyp
     }
 }
 
+void MediaPlayer::EnableTTPOffsetComputation(bool flag) {
+    priv_->enable_ttpoffset_computation_ = flag;
+}
+
 bool MediaPlayer::SetSource(std::string uri) {
     return priv_->SetSource(uri);
 }
