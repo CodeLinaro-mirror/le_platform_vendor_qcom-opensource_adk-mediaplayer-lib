@@ -1228,7 +1228,7 @@ int MediaPlayerPrivate::PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, voi
             // exit dict container
             sd_bus_message_exit_container(m);
         }
-        if (update_ttpoffset) {
+        if (update_ttpoffset && priv->enable_ttpoffset_computation_) {
             uint64_t ttp_offset = priv->ComputeTTPOffset(priv->GetTotalDelay(), false);
         }
         // exit array container

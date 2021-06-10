@@ -3950,7 +3950,7 @@ GstPadProbeReturn MediaPlayerPrivate::DelayPadProbeCallback(
         need_latency_update = true;
     }
 
-    if (need_latency_update) {
+    if (need_latency_update && priv->enable_ttpoffset_computation_) {
         priv->UpdatePipelineDelay();
         priv->delay_fields.pipeline_delay_valid = true;
         uint64_t total_delay = priv->GetTotalDelay();
