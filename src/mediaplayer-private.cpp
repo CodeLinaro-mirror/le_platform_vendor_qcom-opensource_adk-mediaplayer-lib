@@ -2714,9 +2714,6 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
                 bin_ele_stacks_.pipeline_stack.push(oar_);
                 ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
                     bin_ele_stacks_.pipeline_stack.size());
-                plugin_vector_.push_back(oar_);
-                ADK_LOG_INFO(LOGTAG " Size of PP plugin elements vector after oar addition is %d\n",
-                    plugin_vector_.size());
             }
         }
         /* Regular dolby graph */
@@ -2734,18 +2731,68 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
             if(dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP){
                 ADK_LOG_DEBUG(LOGTAG " DOLBY GRAPH is Regular\n");
                 auto it =  plugin_vector_.begin();
-                std::rotate(it, it + 3, plugin_vector_.end());
+                g_print("Before insertion\n");
+                for(it=plugin_vector_.begin(); it != plugin_vector_.end(); it++){
+                    gchar *n;
+                    g_object_get(G_OBJECT(*it), "name", &n, NULL);
+                    g_print("%s\t", n);
+                }
+                g_print("\n");
+                it = plugin_vector_.begin();
+                plugin_vector_.insert(it, oar_);
+                g_print("After insertion\n");
+                auto itr = plugin_vector_.begin();
+                for(itr=plugin_vector_.begin(); itr != plugin_vector_.end(); itr++){
+                    gchar *n;
+                    g_object_get(G_OBJECT(*itr), "name", &n, NULL);
+                    g_print("%s\t", n);
+                }
+                g_print("\n");
             } else if(dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP) {
                 ADK_LOG_DEBUG(LOGTAG " DOLBY GRAPH is DAC + DAP\n");
             }
         } else if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR) {
             /* Extended dolby graph */
-            disable_drc_ = false;
             ADK_LOG_DEBUG(LOGTAG " DOLBY GRAPH is extended\n");
-        } else if(dolby_graph_ == GST_GRAPH_TYPE_IIDK){
-            ADK_LOG_INFO(LOGTAG "DAP is enabled in  topology, we need melod DRC\n");
+            disable_drc_ = false;
             auto it =  plugin_vector_.begin();
-            std::rotate(it, it + 3, plugin_vector_.end());
+            g_print("Before inserting OAR\n");
+            for(it=plugin_vector_.begin(); it != plugin_vector_.end(); it++){
+                gchar *n;
+                g_object_get(G_OBJECT(*it), "name", &n, NULL);
+                g_print("%s\t", n);
+            }
+            g_print("\n");
+            it = std::find(plugin_vector_.begin(), plugin_vector_.end(), dap_);
+            plugin_vector_.insert(it+1, oar_);
+            g_print("After inserting OAR\n");
+            it = plugin_vector_.begin();
+            for(it = plugin_vector_.begin(); it != plugin_vector_.end(); it++){
+                gchar *n;
+                g_object_get(G_OBJECT(*it), "name", &n, NULL);
+                g_print("%s\t", n);
+            }
+            g_print("\n");
+        } else if(dolby_graph_ == GST_GRAPH_TYPE_IIDK){
+            ADK_LOG_INFO(LOGTAG "DAP is not enabled in  topology, we need melod DRC\n");
+            auto it =  plugin_vector_.begin();
+            g_print("Before insertion\n");
+            for(it=plugin_vector_.begin(); it != plugin_vector_.end(); it++){
+                gchar *n;
+                g_object_get(G_OBJECT(*it), "name", &n, NULL);
+                g_print("%s\t", n);
+            }
+            g_print("\n");
+            it = plugin_vector_.begin();
+            plugin_vector_.insert(it, oar_);
+            g_print("After insertion\n");
+            auto itr = plugin_vector_.begin();
+            for(itr=plugin_vector_.begin(); itr != plugin_vector_.end(); itr++){
+                gchar *n;
+                g_object_get(G_OBJECT(*itr), "name", &n, NULL);
+                g_print("%s\t", n);
+            }
+            g_print("\n");
         }
         g_object_get(G_OBJECT(plugin_vector_[0]), "name", &name1, NULL);
         name1_ptr.reset(name1);
@@ -7736,6 +7783,7 @@ void MediaPlayerPrivate::ResetDirectDecodingConfigure() {
         ADK_LOG_INFO(LOGTAG " reseting DAP\n");
         GST_CAT_DEBUG(GST_CAT_DEFAULT,"resetting DAP ");
         g_object_set(G_OBJECT(dap_), "pass-through", FALSE, NULL );
+        is_dap_pass_through_ = false;
     }
     element = gst_bin_get_by_name(GST_BIN(pipeline_), "audioresampler");
     if (element) {

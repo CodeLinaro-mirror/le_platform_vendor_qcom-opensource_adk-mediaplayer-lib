@@ -346,10 +346,13 @@ static uint64_t delayFunctionDap([[maybe_unused]] GstElement* element,
     gdouble dap_latency = 0;
     //g_object_get(G_OBJECT(element), "pass-through", &is_dap_pass_through, NULL);
     //ADK_LOG_INFO("DAP pass-through value is %d\n", is_dap_pass_through);
-    if(priv->is_dap_pass_through_)
+    if(priv->is_dap_pass_through_){
+        g_print("DAP is PASS THROUGH\n");
         dap_latency = 0;
-    else
+    } else {
+        g_print("DAP is not PASS THROUGH\n");
         dap_latency = 12000;
+    }
     return dap_latency;
 }
 
