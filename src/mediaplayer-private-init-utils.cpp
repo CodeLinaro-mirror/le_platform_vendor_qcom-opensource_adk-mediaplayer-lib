@@ -262,7 +262,16 @@ static uint64_t delayFunctionIec([[maybe_unused]] GstElement* element) {
     //   1. the IEC frame are 5ms or less
     //   2. and that at most one extra IEC frame is needed to get the full
     //      audio packet, i.e. that the delay is at most one IEC frame.
-    return 5000;
+    // (rbusam) Plugin now, handling the default values.
+    guint latency_us = 0;
+    g_object_get(G_OBJECT(element), "latency", &latency_us, nullptr);
+    return latency_us;
+}
+
+static uint64_t delayFunctionPcmDetector([[maybe_unused]] GstElement* element) {
+    guint latency_us = 0;
+    g_object_get(G_OBJECT(element), "latency", &latency_us, nullptr);
+    return latency_us;
 }
 
 static uint64_t delayFunctionDsd([[maybe_unused]] GstElement* element) {
@@ -337,10 +346,13 @@ static uint64_t delayFunctionDap([[maybe_unused]] GstElement* element,
     gdouble dap_latency = 0;
     //g_object_get(G_OBJECT(element), "pass-through", &is_dap_pass_through, NULL);
     //ADK_LOG_INFO("DAP pass-through value is %d\n", is_dap_pass_through);
-    if(priv->is_dap_pass_through_)
+    if(priv->is_dap_pass_through_){
+        g_print("DAP is PASS THROUGH\n");
         dap_latency = 0;
-    else
+    } else {
+        g_print("DAP is not PASS THROUGH\n");
         dap_latency = 12000;
+    }
     return dap_latency;
 }
 
@@ -384,7 +396,7 @@ void MediaPlayerPrivate::InitDelayTables() {
         {mediaplayerlib::kPulseDirectSink, {}},
         // Miscellaneous plugins
         {mediaplayerlib::kIecParser, delayFunctionIec},
-        {mediaplayerlib::kPcmDetector, {}},
+        {mediaplayerlib::kPcmDetector, delayFunctionPcmDetector},
         {mediaplayerlib::kIdentitySrc, {}},
         {mediaplayerlib::kIdentitySink, {}},
         {mediaplayerlib::kCapsFilter, {}},      // <350-400us

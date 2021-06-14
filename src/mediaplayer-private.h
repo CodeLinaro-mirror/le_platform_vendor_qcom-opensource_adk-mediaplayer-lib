@@ -1372,6 +1372,7 @@ class MediaPlayerPrivate {
     gboolean dsd_path_ = DSD_PATH_NON_NATIVE;
     gboolean chosen_dsd_path_ = DSD_PATH_NON_NATIVE;
     gst_stream_type_t cur_stream_type_;
+    gst_stream_type_t cur_pcm_decoded_stream_type_ = GST_STREAM_TYPE_ERROR;
     gst_device_status_t device_status_;
     bool enforce_pcm_ = false;
 
