@@ -2615,13 +2615,6 @@ int MediaPlayerPrivate::DBusInit() {
         }
 
         GetActivePlayers();
-        /// Take a well-known service name so that clients can find us
-        if ((stream_type_ == MediaPlayer::StreamType::Music) || (stream_type_ == MediaPlayer::StreamType::ControlOnly)) {
-            res = sd_bus_request_name(d_bus, ("org.mpris.MediaPlayer2." + app_name_).c_str(), 0);
-            if (res < 0) {
-                break;
-            }
-        }
 
         /// Add a match for properties changed for Volume and Mute property.
         res = sd_bus_add_match(d_bus, &vm_match_slot, rule.c_str(), MediaPlayerPrivate::PropertiesChangedCb, this);
@@ -2649,6 +2642,15 @@ int MediaPlayerPrivate::DBusInit() {
 #endif
         }
 #endif /* PP_CONFIG_ENABLED */
+
+        /// Take a well-known service name so that clients can find us
+        if ((stream_type_ == MediaPlayer::StreamType::Music) || (stream_type_ == MediaPlayer::StreamType::ControlOnly)) {
+            res = sd_bus_request_name(d_bus, ("org.mpris.MediaPlayer2." + app_name_).c_str(), 0);
+            if (res < 0) {
+                break;
+            }
+        }
+
         source_ = g_unix_fd_source_new(sd_bus_get_fd(d_bus), G_IO_IN);
         g_source_set_callback(source_, (GSourceFunc)MediaPlayerPrivate::ProcessDBusRequest, this, NULL);
         g_source_attach(source_, thread_main_context_);
