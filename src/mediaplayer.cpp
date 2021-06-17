@@ -287,9 +287,14 @@ void MediaPlayer::SetPauseCb(std::function<void(void)> onPauseCb) {
     priv_->SetPauseCb(onPauseCb);
 }
 
+void MediaPlayer::SetPlayPauseCb(std::function<void(void)> onPlayPauseCb) {
+    priv_->SetPlayPauseCb(onPlayPauseCb);
+}
+
 void MediaPlayer::SetStopCb(std::function<void(void)> onStopCb) {
     priv_->SetStopCb(onStopCb);
 }
+
 void MediaPlayer::SetOnRateChangeRequestCallback(std::function<void(double)> onRateChangeRequestCb) {
     priv_->SetOnRateChangeRequestCallback(onRateChangeRequestCb);
 }

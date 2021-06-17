@@ -1491,6 +1491,7 @@ class MediaPlayerPrivate {
     std::function<void(double volume)> onVolumeUpdated;
     std::function<void(void)> onPlay;
     std::function<void(void)> onPause;
+    std::function<void(void)> onPlayPause;
     std::function<void(void)> onStop;
     std::function<void(double)> onRateChangeRequest;
     std::function<void(uint64_t)> onTotalPipelineDelayChange;
@@ -1610,6 +1611,7 @@ class MediaPlayerPrivate {
         std::function<void(double volume)> onVolumeUpdatedCb);
     void SetPlayCb(std::function<void(void)> onPlayCb);
     void SetPauseCb(std::function<void(void)> onPauseCb);
+    void SetPlayPauseCb(std::function<void(void)> onPlayPauseCb);
     void SetStopCb(std::function<void(void)> onStopCb);
     void SetOnRateChangeRequestCallback(std::function<void(double)> onRateChangeRequestCb);
     void SetOnTotalPipelineDelayChangeCb(std::function<void(uint64_t)> onPipelineDelayChangeCb);
@@ -1710,6 +1712,7 @@ class MediaPlayerPrivate {
     MediaPlayer::StreamType GetStreamType();
     bool PlayCb();
     bool PauseCb();
+    bool PlayPauseCb();
     bool StopCb();
     void SetHigherSampleRate(bool flag);
 

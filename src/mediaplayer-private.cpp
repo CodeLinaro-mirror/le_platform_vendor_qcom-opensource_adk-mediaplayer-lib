@@ -923,6 +923,15 @@ bool MediaPlayerPrivate::PauseCb() {
     return false;
 }
 
+bool MediaPlayerPrivate::PlayPauseCb() {
+    if (onPlayPause) {
+        onPlayPause();
+        return true;
+    }
+
+    return false;
+}
+
 bool MediaPlayerPrivate::StopCb() {
     if (onStop) {
         onStop();
@@ -2443,6 +2452,10 @@ void MediaPlayerPrivate::SetPlayCb(std::function<void(void)> onPlayCb) {
 
 void MediaPlayerPrivate::SetPauseCb(std::function<void(void)> onPauseCb) {
     onPause = onPauseCb;
+}
+
+void MediaPlayerPrivate::SetPlayPauseCb(std::function<void(void)> onPlayPauseCb) {
+    onPlayPause = onPlayPauseCb;
 }
 
 void MediaPlayerPrivate::SetStopCb(std::function<void(void)> onStopCb) {
