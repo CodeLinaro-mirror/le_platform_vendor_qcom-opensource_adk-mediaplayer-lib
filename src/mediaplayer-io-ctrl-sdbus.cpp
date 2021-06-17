@@ -86,19 +86,21 @@ static int method_pause(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_
 static int method_play_pause(sd_bus_message *m G_GNUC_UNUSED, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
     MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
 
-    if (priv->GetState() == MediaPlayer::State::Playing) {
-        if (!priv->PauseCb()) {
-            MediaPlayer::Result res = priv->Pause();
+    if (!priv->PlayPauseCb()) {
+        if (priv->GetState() == MediaPlayer::State::Playing) {
+            if (!priv->PauseCb()) {
+                MediaPlayer::Result res = priv->Pause();
 
-            if (res == MediaPlayer::Result::Failure)
-                return -1;
-        }
-    } else {
-        if (!priv->PlayCb()) {
-            MediaPlayer::Result res = priv->Play();
+                if (res == MediaPlayer::Result::Failure)
+                    return -1;
+            }
+        } else {
+            if (!priv->PlayCb()) {
+                MediaPlayer::Result res = priv->Play();
 
-            if (res == MediaPlayer::Result::Failure)
-                return -1;
+                if (res == MediaPlayer::Result::Failure)
+                    return -1;
+            }
         }
     }
 
