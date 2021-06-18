@@ -2136,6 +2136,11 @@ MediaPlayer::Result MediaPlayerPrivate::Play() {
         return MediaPlayer::Result::Success;
     }
 
+    if ((is_live_src_) && (device_status_ == GST_DEVICE_INACTIVE)) {
+        ADK_LOG_DEBUG("%s, "LOGTAG "Livesource MediaPlayer device is already inactive", app_name_.c_str());
+        return MediaPlayer::Result::Failure;
+    }
+
     auto ret = gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_PLAYING);
     auto res = GstToMediaPlayerResult(ret);
 
@@ -2146,6 +2151,11 @@ MediaPlayer::Result MediaPlayerPrivate::Pause() {
     if (stream_type_ == MediaPlayer::StreamType::ControlOnly) {
         PlaybackStatusChanged(MediaPlayer::State::Paused);
         return MediaPlayer::Result::Success;
+    }
+
+    if ((is_live_src_) && (device_status_ == GST_DEVICE_INACTIVE)) {
+        ADK_LOG_DEBUG("%s, "LOGTAG "Livesource MediaPlayer device is already inactive", app_name_.c_str());
+        return MediaPlayer::Result::Failure;
     }
 
     auto ret = gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_PAUSED);
