@@ -1308,6 +1308,7 @@ class MediaPlayerPrivate {
     GstElement *audioresampler_ = NULL;
     GstElement *soundx_ = NULL;
     GstElement *mcdyn_ = NULL;
+    GstElement *volume_plugin_ = NULL;
 
 #ifdef BASEMACHINE_qcs40x
     GstPad *melod_bin_src_pad_ = NULL;
@@ -1447,6 +1448,7 @@ class MediaPlayerPrivate {
     bool compressed_offload_flag_ = false;
     std::unique_ptr<adk::config::Config> config_;
     bool higher_sample_rate_flag_ = false;
+    double avs_speech_volume_;
 
     double rate_ = 1.0;
     double min_rate_ = 1.0;
@@ -1520,6 +1522,7 @@ class MediaPlayerPrivate {
     void ReadDSPTopologies();
     void ParseDbusReplyDSPTopologies(sd_bus_message *reply);
     void setSnakeTopoProps(GstElement *element, uint32_t topo_id);
+    bool HandleNonMusicStreamVolume(std::string name);
 
  public:
     MediaPlayerPrivate();
