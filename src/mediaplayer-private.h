@@ -1908,6 +1908,8 @@ class MediaPlayerPrivate {
     int HandleDecoderGetProp(decoder_t decoder, std::string prop_name, void *value, Types type);
     void SetElemProperty(GstElement *elem, std::string prop_name, Types prop_type, void *value);
     void GetElemProperty(GstElement *elem, std::string prop_name, Types prop_type, void *value);
+    void DecoderStaticPropUpdate(decoder_t decoder, std::string prop_name, Types type,
+        void *value, int *r);
     void GetIDECSamplingRate(void *value, int *r);
     void GetIDECChConfig(void *value, int *r);
     void GetIDECDsdType(void *value, int *r);
