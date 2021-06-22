@@ -4315,14 +4315,6 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
         g_object_set(G_OBJECT(pp_element), "mode", 1, NULL);
     }
 #ifdef MELOD_DOLBY_PP_PLUGINS
-    pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "neuralx");
-    if(pp_element){
-            ADK_LOG_INFO(LOGTAG " Ref count of dtsxdec before is %d",
-            GST_OBJECT_REFCOUNT_VALUE(G_OBJECT(livesrc_decoders_.dtsxdec)));
-            g_object_unref(livesrc_decoders_.dtsxdec);
-            ADK_LOG_INFO(LOGTAG " Ref count of dtsxdec after is %d",
-            GST_OBJECT_REFCOUNT_VALUE(G_OBJECT(livesrc_decoders_.dtsxdec)));
-    }
     if(plugin_vector_.size() > 0){
         g_object_get(G_OBJECT(plugin_vector_[0]), "name", &pp_name, NULL);
         GST_DEBUG_OBJECT(pipeline_, "linking..%s -> %s", name, pp_name);
