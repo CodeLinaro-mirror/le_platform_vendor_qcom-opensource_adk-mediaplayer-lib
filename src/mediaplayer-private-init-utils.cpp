@@ -552,6 +552,11 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
     };
 
     DTable dtsx_prop_match = {
+        {"spkrout",
+            std::make_tuple("spkrout", Types::kInt32,
+            nullptr,
+            std::bind(&MediaPlayerPrivate::DecoderStaticPropUpdate, this, decoder_t::DTSX, "spkrout", Types::kInt32, _1, _2))
+        }
     };
 
     DTable dtsx_pro_prop_match = {

@@ -299,6 +299,14 @@ gboolean MediaPlayerPrivate::BusCallback(
 #endif /* DUALMONO_ENABLED */
 
             gst_message_parse_error(msg, &error, &debug);
+            GST_CAT_ERROR(GST_CAT_DEFAULT, " %s, ERROR from element %s: %s", __func__,
+                GST_OBJECT_NAME(msg->src), error->message);
+            GST_CAT_ERROR(GST_CAT_DEFAULT, " %s, ERROR Debugging info: %s", __func__,
+                (debug) ? debug : "none");
+            ADK_LOG_ERROR(LOGTAG " %s, ERROR from element %s: %s", __func__,
+                GST_OBJECT_NAME(msg->src), error->message);
+            ADK_LOG_ERROR(LOGTAG " %s, ERROR Debugging info: %s", __func__,
+                (debug) ? debug : "none");
             if (priv->is_live_src_) {
                 gboolean format_changed = FALSE;
                 const char *property = "sync";
@@ -476,6 +484,14 @@ gboolean MediaPlayerPrivate::BusCallback(
         }
 
         case GST_MESSAGE_STATE_CHANGED: {
+            {
+                GstState new_state, pending_state, old_state;
+                gst_message_parse_state_changed(
+                    msg, &old_state, &new_state, &pending_state);
+                ADK_LOG_DEBUG(LOGTAG " %s, Element %s changed state from %s to %s.\n", __func__,
+                    GST_OBJECT_NAME (msg->src), gst_element_state_get_name (old_state),
+                    gst_element_state_get_name (new_state));
+            }
             if (GST_MESSAGE_SRC(msg) == GST_OBJECT(priv->pipeline_)) {
                 GstState new_state, pending_state, old_state;
                 gst_message_parse_state_changed(
@@ -6130,7 +6146,12 @@ int MediaPlayerPrivate::HandleDecoderSetProp(decoder_t decoder,
     r = 0;
     if (d_table.find(prop_name) != d_table.end()) {
         auto val = d_table[prop_name];
-        std::get<3>(val)(value, &r);
+        if (std::get<3>(val) != nullptr) {
+            std::get<3>(val)(value, &r);
+        } else {
+            SetElemProperty(elem, prop_name, type, value);
+        }
+
     } else {
         SetElemProperty(elem, prop_name, type, value);
     }
@@ -6154,7 +6175,11 @@ int MediaPlayerPrivate::HandleDecoderGetProp(decoder_t decoder,
     r = 0;
     if (d_table.find(prop_name) != d_table.end()) {
         auto val = d_table[prop_name];
-        std::get<2>(val)(value, &r);
+        if (std::get<2>(val) != nullptr) {
+            std::get<2>(val)(value, &r);
+        } else {
+            GetElemProperty(elem, prop_name, type, value);
+        }
     } else {
         GetElemProperty(elem, prop_name, type, value);
     }
@@ -6231,6 +6256,63 @@ void MediaPlayerPrivate::GetElemProperty(GstElement *elem, std::string prop_name
                 app_name_.c_str(), __func__);
             break;
     }
+}
+
+void MediaPlayerPrivate::DecoderStaticPropUpdate(decoder_t decoder, std::string prop_name,
+    Types type, void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s, decoder : %d, property : %s",
+        app_name_.c_str(), __func__, decoder, prop_name.c_str());
+    GstElement *elem = IsDecoderAvailable(decoder);
+
+    if (!elem) {
+        ADK_LOG_ERROR("%s, " LOGTAG " %s Requested decoder : %d, is not available",
+            app_name_.c_str(), __func__, decoder);
+        *r = -1;
+        return;
+    }
+
+    /*
+    If element is in NULL state, set the property to element and no need to relaunch pipeline
+    If element is not in NULL state, it would be in the pipeline and need to relaunch pipeline
+          DeviceRemoved ->set the property to element -> SetSource
+    */
+    GstState elem_curState;
+    GstState elem_pending;
+    auto elem_stateChangeRet = gst_element_get_state(GST_ELEMENT(elem), &elem_curState,
+        &elem_pending, GST_CLOCK_TIME_NONE);
+    ADK_LOG_INFO(LOGTAG " %s, gst_element_get_state of element returned %d, current state : %s,"
+        " pending : %s\n", __func__, elem_stateChangeRet, gst_element_state_get_name(elem_curState),
+        gst_element_state_get_name(elem_pending));
+    if (elem_curState == GST_STATE_NULL) {
+        ADK_LOG_INFO(LOGTAG " %s, requested decoder is in NULL state", __func__);
+        SetElemProperty(elem, prop_name, type, value);
+        return;
+    }
+
+    GstState curState;
+    GstState pending;
+    auto stateChangeRet = gst_element_get_state(GST_ELEMENT(pipeline_), &curState,
+        &pending, GST_CLOCK_TIME_NONE);
+    ADK_LOG_INFO(LOGTAG " %s, gst_element_get_state of pipeline returned %d, current state : %s,"
+        " pending : %s\n",__func__, stateChangeRet, gst_element_state_get_name(curState),
+        gst_element_state_get_name(pending));
+    // Only stop if currently not stopped.
+    if (curState != GST_STATE_NULL) {
+        is_relaunch_ = true;
+        DeviceRemoved();
+        ADK_LOG_DEBUG(LOGTAG " %s, Device removal is done \n", __func__);
+    }
+
+    SetElemProperty(elem, prop_name, type, value);
+
+    if (curState != GST_STATE_NULL) {
+        if (!SetSource(player_info_)) {
+            ADK_LOG_ERROR(LOGTAG " %s, Unable to restart pipeline\n", __func__);
+        } else {
+            ADK_LOG_DEBUG(LOGTAG " %s, Able to restart pipeline\n", __func__);
+        }
+    }
+    return;
 }
 
 #ifdef MELOD_DOLBY_PP_PLUGINS
@@ -6531,8 +6613,8 @@ void MediaPlayerPrivate::SetIDECDecChConfig(void *value, int *r) {
             }
         } else if (cur_codec_type_ == GST_CODEC_TYPE_DTSX
             || cur_codec_type_ == GST_CODEC_TYPE_DTS_CD) {
-            g_object_set(G_OBJECT(livesrc_decoders_.dtsxdec), "spkrout", *(static_cast<int32_t *>(value)), NULL);
             ADK_LOG_INFO("%s, " LOGTAG "DTSX decoder\n", app_name_.c_str());
+            DecoderStaticPropUpdate(decoder_t::DTSX, "spkrout", Types::kInt32, value, r);
         } else {
             *r = -1;
             ADK_LOG_ERROR("%s, " LOGTAG
