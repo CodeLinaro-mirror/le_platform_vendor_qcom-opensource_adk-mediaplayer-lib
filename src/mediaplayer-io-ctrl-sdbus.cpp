@@ -36,7 +36,7 @@
 #endif
 #include "mediaplayer-private.h"
 
-#define LOGTAG "MEDIAPLAYER_IO_CTRL_SDBUS"
+#define LOGTAG "MEDIAPLAYER_IO_CTRL_SDBUS "
 
 namespace adk {
 static int method_next(sd_bus_message *m, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {

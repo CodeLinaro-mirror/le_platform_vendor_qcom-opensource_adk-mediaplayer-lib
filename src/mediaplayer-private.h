@@ -80,6 +80,8 @@
 #define PA_MAX_CHANNEL_POSITION 25
 #define MPRIS_NAME "org.mpris.MediaPlayer2"
 #define MPRIS_PLAYER_NAME_POS_START 23
+GST_DEBUG_CATEGORY_EXTERN(mediaplayerlib_debug);
+#define GST_CAT_DEFAULT mediaplayerlib_debug
 
 #ifdef PP_CONFIG_ENABLED
 #include <list>
@@ -1385,7 +1387,6 @@ class MediaPlayerPrivate {
     bool set_source_buffer_ = false;
     bool is_raw_format_ = false;
     bool is_wake_lock_ = false;
-    sem_t pipeline_sem_;
     bool is_live_src_ = false;
     bool is_ttp_enabled_ = true;
     bool is_stream_pcm_ = false;
@@ -1414,6 +1415,7 @@ class MediaPlayerPrivate {
     GMainLoop *main_loop_;
     GMainContext *thread_main_context_;
     GSource *source_ = NULL;
+    std::mutex pipeline_mutex_;
 
 #ifdef BASEMACHINE_qcs40x
     sd_bus_slot *slot = NULL, *player_slot = NULL, *vm_match_slot = NULL;

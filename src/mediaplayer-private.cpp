@@ -48,8 +48,7 @@
 #define LATENCY_MARGIN 0.15  // Margin (percent) to handle scheduling jitter and elements with negligible latency
 
 GST_DEBUG_CATEGORY(mediaplayerlib_debug);
-#define GST_CAT_DEFAULT mediaplayerlib_debug
-#define LOGTAG "MEDIAPLAYER_PRIVATE"
+#define LOGTAG "MEDIAPLAYER_PRIVATE "
 
 typedef struct {
     int32_t     status;     /* Transaction status (unused for command, used for reply) */
@@ -440,7 +439,8 @@ gboolean MediaPlayerPrivate::BusCallback(
                 priv->device_status = GST_DEVICE_INACTIVE;
 #endif
                 ADK_LOG_ERROR(LOGTAG "MPL error clean up\n");
-                priv->DeviceRemoved();
+                // The pipeline clean up logic for different type of MPL instances is handled in Stop()
+                priv->Stop();
             }
             if (priv->onError)
                 priv->onError(
@@ -478,8 +478,7 @@ gboolean MediaPlayerPrivate::BusCallback(
                 priv->is_wake_lock_ = false;
                 priv->SystemWakeLockToggle(priv->is_wake_lock_);
             }
-            //sem_post(&(priv->pipeline_sem_));
-            ADK_LOG_ERROR(LOGTAG "EOS sem_post\n");
+            ADK_LOG_ERROR(LOGTAG "EOS \n");
             break;
         }
 
@@ -488,9 +487,9 @@ gboolean MediaPlayerPrivate::BusCallback(
                 GstState new_state, pending_state, old_state;
                 gst_message_parse_state_changed(
                     msg, &old_state, &new_state, &pending_state);
-                ADK_LOG_DEBUG(LOGTAG " %s, Element %s changed state from %s to %s.\n", __func__,
+                ADK_LOG_DEBUG(LOGTAG " %s, Element %s changed state from %s to %s -- pending: %s\n", __func__,
                     GST_OBJECT_NAME (msg->src), gst_element_state_get_name (old_state),
-                    gst_element_state_get_name (new_state));
+                    gst_element_state_get_name (new_state), gst_element_state_get_name (pending_state));
             }
             if (GST_MESSAGE_SRC(msg) == GST_OBJECT(priv->pipeline_)) {
                 GstState new_state, pending_state, old_state;
@@ -526,8 +525,7 @@ gboolean MediaPlayerPrivate::BusCallback(
                     switch (new_state) {
                         case GST_STATE_PLAYING:
                             priv->StateChanged(MediaPlayer::State::Playing);
-                            //sem_post(&(priv->pipeline_sem_));
-                            ADK_LOG_ERROR(LOGTAG "GST_STATE_PLAYING sem_post\n");
+                            ADK_LOG_ERROR(LOGTAG "GST_STATE_PLAYING \n");
 
                             if (priv->is_live_src_)
                                 /*TBD handle streamtype change in
@@ -1048,7 +1046,6 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
         config_->Read(
             &compressed_offload_flag_, "mediaplayer.compressed_offload");
     }
-    sem_init(&pipeline_sem_, 0, 1);
     if (type != MediaPlayer::StreamType::ControlOnly) {
         // Technically this needs to be called just once, but repeated calls
         // will have no effect
@@ -1790,11 +1787,6 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "device is already active\n");
         return true;
     }
-    //sem_wait(&pipeline_sem_);
-
-    GST_CAT_DEBUG(GST_CAT_DEFAULT,
-        "SetSource sem_wait exit \n");
-    ADK_LOG_INFO(LOGTAG "SetSource sem_wait exit \n");
     player_info_ = info;
     if(!is_relaunch_){
         ADK_LOG_DEBUG(LOGTAG " Not a relaunch\n");
@@ -1804,6 +1796,11 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
         }
     }
     is_relaunch_ = false;
+    ADK_LOG_INFO(LOGTAG "%s: acquiring guarded lock of pipeline mutex", __func__);
+    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: acquiring guarded lock of pipeline mutex", __func__);
+    std::lock_guard<std::mutex> lock(pipeline_mutex_);
+    ADK_LOG_INFO(LOGTAG "%s: acquired guarded lock of pipeline mutex", __func__);
+    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: acquired guarded lock of pipeline mutex", __func__);
     /* Set device name to source, caps to capsfilter and
         add source and capsfilter to pipeline */
     if (CreateSourceBin(info) < 0) {
@@ -3289,6 +3286,9 @@ void MediaPlayerPrivate::EncodedStreamDecodebinPadAddedCb(
         ADK_LOG_INFO(LOGTAG " %s:%d DRC disabled: %d\n", __func__,  __LINE__, priv->disable_drc_);
         if (priv->LinkMelodBin(element) < 0) {
             ADK_LOG_ERROR(LOGTAG "Couldn't  add and link melodbin\n");
+            ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+            priv->pipeline_mutex_.unlock();
             return;
         }
         ADK_LOG_INFO(LOGTAG "Added and Linked melodbin to pipeline\n");
@@ -3471,6 +3471,22 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
 
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "iec61937parser pad is blocked now");
     ADK_LOG_INFO(LOGTAG "iec61937parser pad is blocked now");
+    ADK_LOG_INFO(LOGTAG "%s: locking pipeline mutex", __func__);
+    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: locking pipeline mutex", __func__);
+    // Trying to acquire lock
+    // If it fails to acquire lock then it might be processing the Device Remove so dropping the event
+    // If it acquires the lock then
+    // -- on successful return of the event, GST_PAD_PROBE_PASS, don't unlock. It will be unlocked
+    //        at pulsedirectsink probe callback on caps event.
+    // -- on failure return of the event, GST_PAD_PROBE_DROP, unlock the mutex.
+    if (priv->pipeline_mutex_.try_lock()) {
+        ADK_LOG_INFO(LOGTAG "%s: locked pipeline mutex", __func__);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: locked pipeline mutex", __func__);
+    } else {
+        ADK_LOG_ERROR(LOGTAG "%s: not able to lock pipeline mutex", __func__);
+        GST_CAT_ERROR(GST_CAT_DEFAULT, "%s: not able to lock pipeline mutex", __func__);
+        return GST_PAD_PROBE_DROP;
+    }
     priv->pause_frames_ = FALSE;
     priv->cur_stream_type_ = GST_STREAM_TYPE_ENCODED;
     priv->stream_type_unknown_ = FALSE;
@@ -3562,6 +3578,9 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
             if(state == GST_STATE_CHANGE_FAILURE){
                 ADK_LOG_ERROR(LOGTAG " %s setting to NULL state failed \n",ele_name);
                 GST_CAT_ERROR(GST_CAT_DEFAULT, " %s setting to NULL state failed \n",ele_name);
+                ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                priv->pipeline_mutex_.unlock();
                 return GST_PAD_PROBE_DROP;
             }
             priv->bin_ele_stacks_.pipeline_stack.pop();
@@ -3569,6 +3588,9 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
             if (!gst_bin_remove(GST_BIN(priv->pipeline_), ele)) {
                 GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't remove %s from pipeline\n", ele_name);
                 ADK_LOG_ERROR(LOGTAG " couldn't remove %s from pipeline\n", ele_name);
+                ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                priv->pipeline_mutex_.unlock();
                 return GST_PAD_PROBE_DROP;
             } else {
                 GST_CAT_DEBUG(GST_CAT_DEFAULT, " removed %s from pipeline\n", ele_name);
@@ -3588,6 +3610,9 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
             "Cannot decode the received content. Decoder not available");
         ADK_LOG_INFO(LOGTAG
             "Cannot decode received content. Decoder not available");
+        ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+        priv->pipeline_mutex_.unlock();
         return GST_PAD_PROBE_DROP;
     }
 
@@ -3598,6 +3623,9 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     GST_DEBUG_OBJECT(priv->pipeline_, "adding %" GST_PTR_FORMAT, decoder);
     if (!gst_bin_add(GST_BIN(priv->pipeline_), decoder)) {
         GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add %s decoder to pipeline\n", decoder_name);
+        ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+        priv->pipeline_mutex_.unlock();
         return GST_PAD_PROBE_DROP;
     } else {
         priv->bin_ele_stacks_.pipeline_stack.push(decoder);
@@ -3609,6 +3637,9 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     if (!gst_element_link(priv->livesrc_parsers_.stream_detect, decoder)) {
         ADK_LOG_INFO(LOGTAG "Could not link stream parser to %s \n", decoder_name);
         GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link stream parser to %s\n", decoder_name);
+        ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+        priv->pipeline_mutex_.unlock();
         return GST_PAD_PROBE_DROP;
     } else {
         ADK_LOG_INFO(LOGTAG "linked stream parser to %s deocder\n", decoder_name);
@@ -3632,6 +3663,9 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         if (!gst_bin_add(GST_BIN(priv->pipeline_), priv->livesrc_decoders_.thdec)) {
             GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add thdec decoder to pipeline\n");
             ADK_LOG_ERROR(LOGTAG "couldn't add thdec decoder to pipeline\n");
+            ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+            priv->pipeline_mutex_.unlock();
             return GST_PAD_PROBE_DROP;
         } else {
             priv->bin_ele_stacks_.pipeline_stack.push(priv->livesrc_decoders_.thdec);
@@ -3643,6 +3677,9 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         if (!gst_element_link(decoder, priv->livesrc_decoders_.thdec)) {
             ADK_LOG_INFO(LOGTAG "Could not link %s to thdec\n", decoder_name);
             GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not %s to thdec\n", decoder_name);
+            ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+            priv->pipeline_mutex_.unlock();
             return GST_PAD_PROBE_DROP;
         } else {
             ADK_LOG_INFO(LOGTAG "linked  %s deocder to thdec\n", decoder_name);
@@ -3660,6 +3697,9 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
             ADK_LOG_ERROR(LOGTAG "couldn't create virtualx pp elements\n");
             if (priv->LinkMelodBin(decoder) < 0) {
                 ADK_LOG_ERROR(LOGTAG "Couldn't  add and link melodbin\n");
+                ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                priv->pipeline_mutex_.unlock();
                 return GST_PAD_PROBE_DROP;
             }
             ADK_LOG_INFO(LOGTAG "Added and Linked melodbin to pipeline\n");
@@ -3670,6 +3710,9 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
             ADK_LOG_ERROR(LOGTAG "couldn't create dolby pp elements\n");
             if (priv->LinkMelodBin(decoder) < 0) {
                 ADK_LOG_ERROR(LOGTAG "Couldn't  add and link melodbin\n");
+                ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                priv->pipeline_mutex_.unlock();
                 return GST_PAD_PROBE_DROP;
             }
             ADK_LOG_INFO(LOGTAG "Added and Linked melodbin to pipeline\n");
@@ -3714,6 +3757,22 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
 
             ADK_LOG_DEBUG("The channel count before updation is %d\n", priv->channel_count_);
             ADK_LOG_DEBUG("The channel mask before updation is %0x\n", priv->channel_mask_);
+            ADK_LOG_INFO(LOGTAG "%s: locking pipeline mutex", __func__);
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: locking pipeline mutex", __func__);
+            // Trying to acquire lock
+            // If it fails to acquire lock then it might be processing the Device Remove so dropping the event
+            // If it acquires the lock then
+            // -- on successful return of the event, GST_PAD_PROBE_PASS, don't unlock. It will be unlocked
+            //        at pulsedirectsink probe callback on caps event.
+            // -- on failure return of the event, GST_PAD_PROBE_DROP, unlock the mutex.
+            if (priv->pipeline_mutex_.try_lock()) {
+                ADK_LOG_INFO(LOGTAG "%s: locked pipeline mutex", __func__);
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: locked pipeline mutex", __func__);
+            } else {
+                ADK_LOG_ERROR(LOGTAG "%s: not able to lock pipeline mutex", __func__);
+                GST_CAT_ERROR(GST_CAT_DEFAULT, "%s: not able to lock pipeline mutex", __func__);
+                return GST_PAD_PROBE_DROP;
+            }
 
             /* Parse caps */
             gst_event_parse_caps(event, &caps);
@@ -3768,6 +3827,9 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                     if(state == GST_STATE_CHANGE_FAILURE){
                         ADK_LOG_ERROR(LOGTAG " %s setting to NULL state failed \n",ele_name);
                         GST_CAT_ERROR(GST_CAT_DEFAULT, " %s setting to NULL state failed \n",ele_name);
+                        ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                        priv->pipeline_mutex_.unlock();
                         return GST_PAD_PROBE_DROP;
                     }
                     priv->bin_ele_stacks_.pipeline_stack.pop();
@@ -3775,6 +3837,9 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                     if (!gst_bin_remove(GST_BIN(priv->pipeline_), ele)) {
                         GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't remove %s from pipeline\n", ele_name);
                         ADK_LOG_ERROR(LOGTAG " couldn't remove %s from pipeline\n", ele_name);
+                        ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                        priv->pipeline_mutex_.unlock();
                         return GST_PAD_PROBE_DROP;
                     } else {
                         GST_CAT_DEBUG(GST_CAT_DEFAULT, " removed %s from pipeline\n", ele_name);
@@ -3802,6 +3867,9 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                     GST_CAT_DEBUG(GST_CAT_DEFAULT,
                         "Cannot decode DTS content. Decoder not available");
                     ADK_LOG_ERROR(LOGTAG "Decoder not available, cannot decode DTS content");
+                    ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                    priv->pipeline_mutex_.unlock();
                     return GST_PAD_PROBE_DROP;
                 }
                 GST_DEBUG_OBJECT(priv->pipeline_, "adding %" GST_PTR_FORMAT, priv->livesrc_decoders_.dtsxdec);
@@ -3809,6 +3877,9 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 if (!gst_bin_add(GST_BIN(priv->pipeline_), priv->livesrc_decoders_.dtsxdec)) {
                     GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add dtsx decoder to pipeline\n");
                     ADK_LOG_ERROR(LOGTAG "couldn't add dtsx decoder to pipeline\n");
+                    ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                    priv->pipeline_mutex_.unlock();
                     return GST_PAD_PROBE_DROP;
                 } else {
                     priv->bin_ele_stacks_.pipeline_stack.push(priv->livesrc_decoders_.dtsxdec);
@@ -3820,6 +3891,9 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 if (!gst_element_link(priv->livesrc_parsers_.pcm_stream_detect, priv->livesrc_decoders_.dtsxdec)) {
                     ADK_LOG_INFO(LOGTAG "Could not link stream parser to dtsxdecoder \n");
                     GST_CAT_ERROR(GST_CAT_DEFAULT, "Could not link stream parser to dtsxdecoder\n");
+                    ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                    priv->pipeline_mutex_.unlock();
                     return GST_PAD_PROBE_DROP;
                 } else {
                     ADK_LOG_INFO(LOGTAG "linked stream parser to dtsxdeocder\n");
@@ -3830,6 +3904,9 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                     ADK_LOG_ERROR(LOGTAG "couldn't create virtualx pp elements\n");
                     if (priv->LinkMelodBin(priv->livesrc_decoders_.dtsxdec) < 0) {
                         ADK_LOG_ERROR(LOGTAG "Couldn't  add and link melodBin plugins\n");
+                        ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                        priv->pipeline_mutex_.unlock();
                         return GST_PAD_PROBE_DROP;
                     }
                     ADK_LOG_INFO(LOGTAG "Added and Linked DRC plugins to pipeline\n");
@@ -3859,6 +3936,9 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
 
                 if (priv->LinkSink(priv->livesrc_parsers_.pcm_stream_detect) < 0) {
                     ADK_LOG_ERROR(LOGTAG "Could not link sink to the pipeline");
+                    ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                    priv->pipeline_mutex_.unlock();
                     return GST_PAD_PROBE_DROP;
                 }
                 ADK_LOG_INFO(LOGTAG "unblocking pcmdetector blocked pad");
@@ -3871,6 +3951,9 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                         state = gst_element_set_state(*it, GST_STATE_PLAYING);
                         if (state == GST_STATE_CHANGE_FAILURE) {
                             ADK_LOG_ERROR(LOGTAG " %s Setting to playing state failed \n", plugin_name);
+                            ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                            GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                            priv->pipeline_mutex_.unlock();
                             return GST_PAD_PROBE_DROP;
                         }
                     }
@@ -3882,18 +3965,27 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                         state = gst_element_set_state(priv->melod_audioconvert_bm_, GST_STATE_PLAYING);
                         if (state == GST_STATE_CHANGE_FAILURE) {
                             ADK_LOG_ERROR(LOGTAG "Bass management audioconvert Setting to playing state failed \n");
+                            ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                            GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                            priv->pipeline_mutex_.unlock();
                             return GST_PAD_PROBE_DROP;
                         }
                         ADK_LOG_INFO(LOGTAG " Bass management audioconvert Setting to playing state successfull\n");
                         state = gst_element_set_state(priv->bm_capsfilter_, GST_STATE_PLAYING);
                         if (state == GST_STATE_CHANGE_FAILURE) {
                             ADK_LOG_ERROR(LOGTAG "bm_capsfilter Setting to playing state failed \n");
+                            ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                            GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                            priv->pipeline_mutex_.unlock();
                             return GST_PAD_PROBE_DROP;
                         }
                         ADK_LOG_INFO(LOGTAG " bm_capsfilter  Setting to playing state successfull\n");
                         state = gst_element_set_state(priv->melod_bassmanagement_, GST_STATE_PLAYING);
                         if (state == GST_STATE_CHANGE_FAILURE) {
                             ADK_LOG_ERROR(LOGTAG "Melod Bassmanagement Setting to playing state failed \n");
+                            ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                            GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                            priv->pipeline_mutex_.unlock();
                             return GST_PAD_PROBE_DROP;
                         }
                         ADK_LOG_INFO(LOGTAG " Melod Bassmanagement  Setting to playing state successfull\n");
@@ -3905,6 +3997,9 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 state = gst_element_set_state(GST_ELEMENT(priv->pulsedirectsink_), GST_STATE_PLAYING);
                 if(state == GST_STATE_CHANGE_FAILURE){
                     ADK_LOG_ERROR(LOGTAG " sink Setting to playing state failed \n");
+                    ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                    priv->pipeline_mutex_.unlock();
                     return GST_PAD_PROBE_DROP;
                 }
                 return GST_PAD_PROBE_PASS;
@@ -3966,12 +4061,19 @@ GstPadProbeReturn MediaPlayerPrivate::DelayPadProbeCallback(
     [[maybe_unused]] GstPad *pad, [[maybe_unused]] GstPadProbeInfo *info, gpointer user_data) {
     auto priv = static_cast<MediaPlayerPrivate *>(user_data);
     bool need_latency_update = false;
+    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: received probe callback for type: 0x%08x (%d)",
+        __func__, GST_PAD_PROBE_INFO_TYPE(info), GST_PAD_PROBE_INFO_TYPE(info));
 
     if ((GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM) != 0) {
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: received event %s", __func__, GST_EVENT_TYPE_NAME(GST_PAD_PROBE_INFO_DATA(info)));
         if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_DATA(info)) == GST_EVENT_CAPS) {
             // Format change, install a full probe and remove ourselves
             ADK_LOG_DEBUG(LOGTAG " Caps received, delay computation needed");
             priv->delay_fields.pipeline_delay_valid = false;
+            ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex on %s event",
+                __func__, GST_EVENT_TYPE_NAME(GST_PAD_PROBE_INFO_DATA(info)));
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+            priv->pipeline_mutex_.unlock();
         } else if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_DATA(info)) == GST_EVENT_CUSTOM_DOWNSTREAM) {
             GstEvent *event = gst_pad_probe_info_get_event(info);
             if (!event) {
@@ -4706,17 +4808,18 @@ int MediaPlayerPrivate::RemoveElementsFromBin(GstElement *element,
 
 void MediaPlayerPrivate::DeviceRemoved() {
     ADK_LOG_INFO(LOGTAG " Device got Removed");
-    //sem_wait(&pipeline_sem_);
     GstState curState;
     GstState pending;
-    GST_CAT_DEBUG(GST_CAT_DEFAULT,
-        "DeviceRemoved sem_wait exit \n");
-    ADK_LOG_INFO(LOGTAG "DeviceRemoved sem_wait exit \n");
     if (device_status_ == GST_DEVICE_INACTIVE) {
         GST_CAT_WARNING(GST_CAT_DEFAULT, "device is already inactive");
         ADK_LOG_WARNING(LOGTAG "device is already inactive\n");
         return;
     }
+    ADK_LOG_INFO(LOGTAG "%s: acquiring guarded lock of pipeline mutex", __func__);
+    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: acquiring guarded lock of pipeline mutex", __func__);
+    std::lock_guard<std::mutex> lock(pipeline_mutex_);
+    ADK_LOG_INFO(LOGTAG "%s: acquired guarded lock of pipeline mutex", __func__);
+    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: acquired guarded lock of pipeline mutex", __func__);
 
     GST_CAT_DEBUG(GST_CAT_DEFAULT,
         "The number of elements in pipeline before removal are %d\n",
@@ -4745,8 +4848,6 @@ cleanup:
     if (RemoveElementsFromBin(GST_ELEMENT(pipeline_), bin_ele_stacks_.pipeline_stack) < 0) {
         ADK_LOG_ERROR(LOGTAG "All the elements can't be removed from pipeline");
         g_printerr("All the elements can't be removed from pipeline");
-        //sem_post(&pipeline_sem_);
-        ADK_LOG_ERROR(LOGTAG "DeviceRemoved sem_post\n");
         ADK_LOG_ERROR(LOGTAG "All the elements can't be removed from pipeline");
         return;
     }
@@ -4755,8 +4856,6 @@ cleanup:
     GST_CAT_DEBUG(GST_CAT_DEFAULT,
         "The number of elements in pipeline after removal are %d\n",
         GST_BIN_NUMCHILDREN(GST_BIN(pipeline_)));
-    //sem_post(&pipeline_sem_);
-    ADK_LOG_ERROR(LOGTAG "DeviceRemoved sem_post\n");
     /*
      * If the active player is myself, then set the active player to empty.
      * The other MPL instances will update the active player status when "Stopped" player state signal received.
