@@ -1336,7 +1336,7 @@ class MediaPlayerPrivate {
         {adk::mediaplayerlib::kDap, NULL},
         {adk::mediaplayerlib::kSoundx, NULL},
         {adk::mediaplayerlib::kMcdyn, NULL},
-        {adk::mediaplayerlib::kNeuralx, NULL},
+        {adk::mediaplayerlib::kNeuralX, NULL},
         {adk::mediaplayerlib::kAudioConvert, NULL},
         {adk::mediaplayerlib::kCapsFilter, NULL},
         {adk::mediaplayerlib::kADspPostProc, NULL},
@@ -1876,6 +1876,8 @@ class MediaPlayerPrivate {
     void SoundxInMode(void *value);
     void SoundxOutMode(void *value);
     void McdMbhlIoMode(void *value);
+    void PostProcessingStaticPropUpdate(std::string elem_name, std::string prop_name, Types type,
+        void *value);
 
     // AudioSphere functions
     void SetAudioSphereStrength(void *value);
@@ -1986,6 +1988,7 @@ class MediaPlayerPrivate {
     static int DapGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int SoundxGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int McdynamicsGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    static int NeuralXGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int OarGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int AudioSphereGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
 
