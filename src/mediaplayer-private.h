@@ -1300,6 +1300,8 @@ class MediaPlayerPrivate {
     /* Vector to maintain order of PP plugins from topology */
     std::vector<GstElement *> plugin_vector_;
 
+    GstElement *volume_plugin_ = NULL;
+
 #ifdef MELOD_DOLBY_PP_PLUGINS
     /* Live source PP elements */
     GstElement *datdownmix_ = NULL;
@@ -1308,7 +1310,6 @@ class MediaPlayerPrivate {
     GstElement *audioresampler_ = NULL;
     GstElement *soundx_ = NULL;
     GstElement *mcdyn_ = NULL;
-    GstElement *volume_plugin_ = NULL;
 
 #ifdef BASEMACHINE_qcs40x
     GstPad *melod_bin_src_pad_ = NULL;
