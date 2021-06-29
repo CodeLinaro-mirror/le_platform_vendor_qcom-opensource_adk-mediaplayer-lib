@@ -2758,6 +2758,14 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
 
     g_object_get(G_OBJECT(element), "name", &name, NULL);
     name_ptr.reset(name);
+
+    // if tuning mode is enabled and current codec type is MAT
+    if (is_mat_tuning_mode_enabled && cur_codec_type_ == GST_CODEC_TYPE_MAT) {
+        //configure mat and thdec
+        ConfigureMatTuningMode();
+        decode_only_ = true;
+    }
+
     if(!decode_only_){
         ADK_LOG_INFO(LOGTAG " Dolby decoding only is not enabled\n");
         if (!SetDefaultPPElements()) {
@@ -7983,6 +7991,24 @@ void MediaPlayerPrivate::UpdateVolumeRelatedPropsOnDapModeUpdate(int32_t mode) {
     }
 }
 
+void MediaPlayerPrivate::ConfigureMatTuningMode() {
+    ADK_LOG_INFO(LOGTAG " In %s\n", __func__);
+
+    if (livesrc_decoders_.matdec) {
+        ADK_LOG_INFO(LOGTAG "Setting tuning-mode, drc and loug mgmt for MAT\n");
+        g_object_set(G_OBJECT(livesrc_decoders_.matdec), "tuning-mode", 1, "loud-mgmt", 0, "drc-mode", 0, NULL);
+    }
+}
+
+void MediaPlayerPrivate::ResetMatTuningModeConfigure() {
+    ADK_LOG_INFO(LOGTAG " In %s\n", __func__);
+
+    if (livesrc_decoders_.matdec) {
+        ADK_LOG_INFO(LOGTAG "Resetting tuning  params to default value\n");
+        g_object_set(G_OBJECT(livesrc_decoders_.matdec), "tuning-mode", 0, "loud-mgmt", 1, "drc-mode", 0, NULL);
+    }
+}
+
 /* reset all the properties set for direct-decoding */
 void MediaPlayerPrivate::ResetDirectDecodingConfigure() {
     ADK_LOG_INFO(LOGTAG " In %s\n", __func__);
@@ -8277,6 +8303,51 @@ void MediaPlayerPrivate::GetIDECDolbyDirectDecodingEn(void *value, int *r){
     *(static_cast<int32_t *>(value)) = static_cast<int32_t>(is_doldy_direct_decoding_enabled_);
     return;
 }
+
+void MediaPlayerPrivate::GetMatTuningMode(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    ADK_LOG_INFO(LOGTAG  " The current value of MatTuningMode is %d\n",
+         is_mat_tuning_mode_enabled);
+    *(static_cast<int32_t *>(value)) = static_cast<int32_t>(is_mat_tuning_mode_enabled);
+     return;
+}
+
+void MediaPlayerPrivate::SetMatTuningMode(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+
+    if(*(static_cast<int32_t *>(value)) < 0) {
+         ADK_LOG_ERROR(LOGTAG " Enter the value to either enable(>=1) or disable(0)\n");
+         *r = -1;
+         return ;
+    }
+
+    // set the tuning mode only when mat is running
+    if (cur_codec_type_ == GST_CODEC_TYPE_MAT) {
+
+        ADK_LOG_INFO("%s, " LOGTAG " value %d is set for property MatTuningMode\n",
+                 app_name_.c_str(), *(static_cast<int32_t *>(value)));
+
+        if (*(static_cast<int32_t *>(value)) >= 1) {
+            is_mat_tuning_mode_enabled = true;
+            dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_ONLY;
+            ADK_LOG_DEBUG(LOGTAG " %s:%d Mat decoder tuning mode is enabled\n", __func__, __LINE__);
+        } else {
+            is_mat_tuning_mode_enabled = false;
+            dolby_graph_ = GST_GRAPH_TYPE_IIDK;
+            decode_only_ = false;
+            ResetMatTuningModeConfigure();
+        }
+            if (!RelaunchPipeline())
+                ADK_LOG_ERROR(LOGTAG " %s:%d Unable to relaunch pipeline\n", __func__, __LINE__);
+            else
+                ADK_LOG_ERROR(LOGTAG " %s:%d Able to relaunch pipeline\n", __func__, __LINE__);
+    } else {
+        ADK_LOG_WARNING(LOGTAG " Current codec type is not MAT, NOTE : tuning mode can be enabled only for MAT \n");
+        *r = -1;
+        return ;
+    }
+}
+
 #endif
 const char * MediaPlayerPrivate::codec_type_to_string(gst_codec_type_t codec_type) {
     switch (codec_type) {

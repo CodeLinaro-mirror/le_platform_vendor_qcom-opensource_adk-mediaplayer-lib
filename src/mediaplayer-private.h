@@ -1395,6 +1395,7 @@ class MediaPlayerPrivate {
     bool is_relaunch_ = false;
     bool is_decoder_dap_enabled_ =  false;
     bool decode_only_ = false;
+    bool is_mat_tuning_mode_enabled = false;
 
     // Gst Elements
     std::thread thread_;
@@ -1943,6 +1944,11 @@ class MediaPlayerPrivate {
     void SetDtsxProblindparma(void *value, int *r);
     void GetDtsxProdirectmode(void *value, int *r);
     void SetDtsxProdirectmode(void *value, int *r);
+    // MAT tuning mode
+    void GetMatTuningMode (void *value, int *r);
+    void SetMatTuningMode (void *value, int *r);
+    void ConfigureMatTuningMode();
+    void ResetMatTuningModeConfigure();
 #endif
     void GetPcmSamplingRate(void *value, int *r);
     void GetPcmChConfig (void *value, int *r);

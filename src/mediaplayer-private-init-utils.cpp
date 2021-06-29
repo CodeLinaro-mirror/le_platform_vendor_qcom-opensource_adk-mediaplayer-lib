@@ -594,6 +594,11 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::bind(&MediaPlayerPrivate::GetIDECDolbyDirectDecodingEn, this, _1, _2),
             std::bind(&MediaPlayerPrivate::SetIDECDolbyDirectDecodingEn, this, _1, _2))
         },
+        {"MatTuningMode",
+            std::make_tuple("MatTuningMode", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetMatTuningMode, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetMatTuningMode, this, _1, _2))
+        },
 #endif
         {"DetectedFormat",
             std::make_tuple("DetectedFormat", Types::kStr,
