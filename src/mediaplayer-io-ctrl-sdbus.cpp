@@ -1175,6 +1175,8 @@ int MediaPlayerPrivate::PropertiesChangedCb(sd_bus_message *m G_GNUC_UNUSED, voi
         return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kSoundx, m);
     } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMMcdynamicsIface)) {
         return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kMcdyn, m);
+    } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMNeuralXIface)) {
+        return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kNeuralX, m);
     } else if (std::string(iface_name) == std::string(adk::mediaplayerlib::kAMAudioSphereIface)) {
         ADK_LOG_INFO("%s, " LOGTAG " received propertieschanged signal for AudioSphere\n", priv->app_name_.c_str());
         return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kAudioSphere, m);
@@ -2468,6 +2470,17 @@ int MediaPlayerPrivate::McdynamicsGetAllCb(sd_bus_message *m, void *userdata, sd
     return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kMcdyn, m);
 }
 
+int MediaPlayerPrivate::NeuralXGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error) {
+    auto priv = (MediaPlayerPrivate *)userdata;
+    const sd_bus_error *err;
+    err = sd_bus_message_get_error(m);
+    if (err) {
+        int r = sd_bus_error_get_errno(err);
+        return r;
+    }
+    return priv->HandlePropertyUpdateOnGstElement(adk::mediaplayerlib::kNeuralX, m);
+}
+
 int MediaPlayerPrivate::OarGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error) {
     auto priv = (MediaPlayerPrivate *)userdata;
     const sd_bus_error *err;
@@ -2515,6 +2528,14 @@ void MediaPlayerPrivate::InitPPsWithSystemValue() {
     } else {
         ADK_LOG_INFO("%s, " LOGTAG " %s, %s is not present", app_name_.c_str(), __func__,
             adk::mediaplayerlib::kSoundx);
+    }
+
+    //Initialize NeuralX
+    if (IsPPElementPresent(adk::mediaplayerlib::kNeuralX)) {
+        InitPPElementWithSystemValue(adk::mediaplayerlib::kNeuralX);
+    } else {
+        ADK_LOG_INFO("%s, " LOGTAG " %s, %s is not present", app_name_.c_str(), __func__,
+            adk::mediaplayerlib::kNeuralX);
     }
 
     //Initialize AudioSphere
@@ -2586,6 +2607,7 @@ int MediaPlayerPrivate::DBusInit() {
         {adk::mediaplayerlib::kDapUuid, adk::mediaplayerlib::kDap},
         {adk::mediaplayerlib::kSoundxUuid, adk::mediaplayerlib::kSoundx},
         {adk::mediaplayerlib::kMcdynamicsUuid, adk::mediaplayerlib::kMcdynamics},
+        {adk::mediaplayerlib::kNeuralXUuid, adk::mediaplayerlib::kNeuralX},
         {adk::mediaplayerlib::kOarUuid, adk::mediaplayerlib::kOar},
         {adk::mediaplayerlib::kAudioSphereUuid, adk::mediaplayerlib::kADspPostProc}
 #endif
@@ -2601,6 +2623,8 @@ int MediaPlayerPrivate::DBusInit() {
             std::make_tuple(adk::mediaplayerlib::kSoundxUuid, adk::mediaplayerlib::kAMSoundxIface, &MediaPlayerPrivate::SoundxGetAllCb)},
         {adk::mediaplayerlib::kMcdyn,
             std::make_tuple(adk::mediaplayerlib::kMcdynamicsUuid, adk::mediaplayerlib::kAMMcdynamicsIface, &MediaPlayerPrivate::McdynamicsGetAllCb)},
+        {adk::mediaplayerlib::kNeuralX,
+            std::make_tuple(adk::mediaplayerlib::kNeuralXUuid, adk::mediaplayerlib::kAMNeuralXIface, &MediaPlayerPrivate::NeuralXGetAllCb)},
         {adk::mediaplayerlib::kOar,
             std::make_tuple(adk::mediaplayerlib::kOarUuid, adk::mediaplayerlib::kAMOarIface, &MediaPlayerPrivate::OarGetAllCb)},
         {adk::mediaplayerlib::kADspPostProc,
@@ -3622,6 +3646,9 @@ int MediaPlayerPrivate::PPConfigInterfaceAddedCb(
     } else if (std::string(object_path) == std::string(adk::mediaplayerlib::kAMEffectsControllerObjPath) + "/" + std::string(adk::mediaplayerlib::kSoundxUuid)) {
         return priv->HandlePPInterfaceAddedSignal(msg, adk::mediaplayerlib::kSoundx,
             adk::mediaplayerlib::kAMSoundxIface);
+    } else if (std::string(object_path) == std::string(adk::mediaplayerlib::kAMEffectsControllerObjPath) + "/" + std::string(adk::mediaplayerlib::kNeuralXUuid)) {
+        return priv->HandlePPInterfaceAddedSignal(msg, adk::mediaplayerlib::kNeuralX,
+            adk::mediaplayerlib::kAMNeuralXIface);
     } else if (std::string(object_path) == std::string(adk::mediaplayerlib::kAMEffectsControllerObjPath) + "/" + std::string(adk::mediaplayerlib::kMelodUuid)) {
         return priv->HandlePPInterfaceAddedSignal(msg, adk::mediaplayerlib::kMelodBin,
             adk::mediaplayerlib::kAMMelodIface);
