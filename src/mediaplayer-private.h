@@ -1453,6 +1453,7 @@ class MediaPlayerPrivate {
     std::unique_ptr<adk::config::Config> config_;
     bool higher_sample_rate_flag_ = false;
     double avs_speech_volume_;
+    bool melod_stereo_virtualization_ = false;
 
     double rate_ = 1.0;
     double min_rate_ = 1.0;

@@ -1045,6 +1045,8 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
     if (config_) {
         config_->Read(
             &compressed_offload_flag_, "mediaplayer.compressed_offload");
+         config_->Read(
+            &melod_stereo_virtualization_, "mediaplayer.melod_stereo_virtualization");
     }
     if (type != MediaPlayer::StreamType::ControlOnly) {
         // Technically this needs to be called just once, but repeated calls
