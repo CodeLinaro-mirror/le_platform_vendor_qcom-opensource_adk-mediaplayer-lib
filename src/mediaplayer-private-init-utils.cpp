@@ -433,8 +433,7 @@ void MediaPlayerPrivate::InitDelayTables() {
         {mediaplayerlib::kDatDownmix, {}},      // no latency to speak of
         {mediaplayerlib::kDatDownmixPassthrough, {}},
         {mediaplayerlib::kSoundx, delayFunctionSoundx},
-        {mediaplayerlib::kMcdynamics, delayFunctionMcdynamics},
-        {mediaplayerlib::kMcdyn, {}},  // <450us
+        {mediaplayerlib::kMcdyn, delayFunctionMcdynamics},
 #ifdef BASEMACHINE_qcs40x
         {mediaplayerlib::kMelodMultibandDrc, {}},  // <100us
         {mediaplayerlib::kMelodAudioConvDrc, {}},  // <400us
