@@ -6290,61 +6290,6 @@ void MediaPlayerPrivate::GetElemProperty(GstElement *elem, std::string prop_name
     }
 }
 
-void MediaPlayerPrivate::PostProcessingStaticPropUpdate(std::string elem_name, std::string prop_name,
-    Types type, void *value) {
-    ADK_LOG_INFO("%s, " LOGTAG " %s for : %s, property : %s",
-        app_name_.c_str(), __func__, elem_name.c_str(), prop_name.c_str());
-    GstElement *elem = IsPPElementPresent(elem_name);
-
-    if (!elem) {
-        ADK_LOG_ERROR("%s, " LOGTAG " %s, %s element is null",
-            app_name_.c_str(), __func__, elem_name.c_str());
-        return;
-    }
-
-    /*
-    If element is in NULL state, set the property to element and no need to relaunch pipeline
-    If element is not in NULL state, it would be in the pipeline and need to relaunch pipeline
-          DeviceRemoved ->set the property to element -> SetSource
-    */
-    GstState elem_curState;
-    GstState elem_pending;
-    auto elem_stateChangeRet = gst_element_get_state(GST_ELEMENT(elem), &elem_curState,
-        &elem_pending, GST_CLOCK_TIME_NONE);
-    ADK_LOG_INFO(LOGTAG " %s, gst_element_get_state of element returned %d, current state : %s,"
-        " pending : %s\n", __func__, elem_stateChangeRet, gst_element_state_get_name(elem_curState),
-        gst_element_state_get_name(elem_pending));
-    if (elem_curState == GST_STATE_NULL) {
-        ADK_LOG_INFO(LOGTAG " %s, requested decoder is in NULL state", __func__);
-        SetElemProperty(elem, prop_name, type, value);
-        return;
-    }
-
-    GstState curState;
-    GstState pending;
-    auto stateChangeRet = gst_element_get_state(GST_ELEMENT(pipeline_), &curState,
-        &pending, GST_CLOCK_TIME_NONE);
-    ADK_LOG_INFO(LOGTAG " %s, gst_element_get_state of pipeline returned %d, current state : %s,"
-        " pending : %s\n",__func__, stateChangeRet, gst_element_state_get_name(curState),
-        gst_element_state_get_name(pending));
-    // Only stop if currently not stopped.
-    if (curState != GST_STATE_NULL) {
-        is_relaunch_ = true;
-        DeviceRemoved();
-        ADK_LOG_DEBUG(LOGTAG " %s, Device removal is done \n", __func__);
-    }
-
-    SetElemProperty(elem, prop_name, type, value);
-
-    if (curState != GST_STATE_NULL) {
-        if (!SetSource(player_info_)) {
-            ADK_LOG_ERROR(LOGTAG " %s, Unable to restart pipeline\n", __func__);
-        } else {
-            ADK_LOG_DEBUG(LOGTAG " %s, Able to restart pipeline\n", __func__);
-        }
-    }
-    return;
-}
 
 void MediaPlayerPrivate::DecoderStaticPropUpdate(decoder_t decoder, std::string prop_name,
     Types type, void *value, int *r) {
@@ -6404,6 +6349,63 @@ void MediaPlayerPrivate::DecoderStaticPropUpdate(decoder_t decoder, std::string 
 }
 
 #ifdef MELOD_DOLBY_PP_PLUGINS
+void MediaPlayerPrivate::PostProcessingStaticPropUpdate(std::string elem_name, std::string prop_name,
+    Types type, void *value) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s for : %s, property : %s",
+        app_name_.c_str(), __func__, elem_name.c_str(), prop_name.c_str());
+    GstElement *elem = IsPPElementPresent(elem_name);
+
+    if (!elem) {
+        ADK_LOG_ERROR("%s, " LOGTAG " %s, %s element is null",
+            app_name_.c_str(), __func__, elem_name.c_str());
+        return;
+    }
+
+    /*
+    If element is in NULL state, set the property to element and no need to relaunch pipeline
+    If element is not in NULL state, it would be in the pipeline and need to relaunch pipeline
+          DeviceRemoved ->set the property to element -> SetSource
+    */
+    GstState elem_curState;
+    GstState elem_pending;
+    auto elem_stateChangeRet = gst_element_get_state(GST_ELEMENT(elem), &elem_curState,
+        &elem_pending, GST_CLOCK_TIME_NONE);
+    ADK_LOG_INFO(LOGTAG " %s, gst_element_get_state of element returned %d, current state : %s,"
+        " pending : %s\n", __func__, elem_stateChangeRet, gst_element_state_get_name(elem_curState),
+        gst_element_state_get_name(elem_pending));
+    if (elem_curState == GST_STATE_NULL) {
+        ADK_LOG_INFO(LOGTAG " %s, requested decoder is in NULL state", __func__);
+        SetElemProperty(elem, prop_name, type, value);
+        return;
+    }
+
+    GstState curState;
+    GstState pending;
+    auto stateChangeRet = gst_element_get_state(GST_ELEMENT(pipeline_), &curState,
+        &pending, GST_CLOCK_TIME_NONE);
+    ADK_LOG_INFO(LOGTAG " %s, gst_element_get_state of pipeline returned %d, current state : %s,"
+        " pending : %s\n",__func__, stateChangeRet, gst_element_state_get_name(curState),
+        gst_element_state_get_name(pending));
+    // Only stop if currently not stopped.
+    if (curState != GST_STATE_NULL) {
+        is_relaunch_ = true;
+        DeviceRemoved();
+        ADK_LOG_DEBUG(LOGTAG " %s, Device removal is done \n", __func__);
+    }
+
+    SetElemProperty(elem, prop_name, type, value);
+
+    if (curState != GST_STATE_NULL) {
+        if (!SetSource(player_info_)) {
+            ADK_LOG_ERROR(LOGTAG " %s, Unable to restart pipeline\n", __func__);
+        } else {
+            ADK_LOG_DEBUG(LOGTAG " %s, Able to restart pipeline\n", __func__);
+        }
+    }
+    return;
+}
+
+
 void MediaPlayerPrivate::GetIDECDolbyGraph(void *value, int *r) {
     ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
     if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP){
