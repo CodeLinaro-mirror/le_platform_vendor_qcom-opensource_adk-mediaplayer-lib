@@ -1904,6 +1904,7 @@ class MediaPlayerPrivate {
     uint64_t dts_delay_;
     uint64_t neuralx_delay_;
     bool is_dap_pass_through_ = false;
+    bool is_pcm_content_ = false;
 
     // This flag is set to false by player application in case it doesn't want
     // MPL to add ttp-offset. i.e. aptx-ad codec usecase.

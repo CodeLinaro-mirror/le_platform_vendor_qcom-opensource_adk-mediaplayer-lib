@@ -1524,6 +1524,7 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
     format_ucase = g_ascii_strup(format.c_str(), format.length());
     ADK_LOG_INFO(LOGTAG " Format from sample is: %s\n", format.c_str());
     ADK_LOG_INFO(LOGTAG " Format after conversion: %s\n", format_ucase);
+    is_pcm_content_ = false;
 
     // Calculating capture interval for pulsedirectsrc
     fmt_info = gst_audio_format_get_info(gst_audio_format_from_string(format_ucase));
@@ -1610,6 +1611,7 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
         } else {
             GST_CAT_DEBUG(GST_CAT_DEFAULT, " Its PCM !!!");
             encoding_format = "audio/x-raw";
+            is_pcm_content_ = true;
             caps = gst_caps_new_simple(encoding_format,
                "rate", G_TYPE_INT, params_.sampling_rate,
                "channels", G_TYPE_INT, params_.channels,
