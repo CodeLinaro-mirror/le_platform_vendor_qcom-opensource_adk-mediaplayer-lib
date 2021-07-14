@@ -138,9 +138,9 @@ class MediaPlayer {
          *gstreamer pipeline */
         EnableLiveSource = 0x04,
 
-        /** In livesource path, DolbyPostProcessing flag will disable dolby and dts decoders,
+        /** In livesource path, DisableDecoder flag will disable dolby and dts decoders,
          * post processing plugins in the mediapplayer  */
-        DisableDolbyPostProcessing = 0x08,
+        DisableDecoder = 0x08,
 
     };
 
@@ -221,10 +221,17 @@ class MediaPlayer {
     /**Set the live source pipeline to NULL state.
     */
     void DeviceRemoved();
+#ifdef MELOD_DOLBY_PP_PLUGINS
     /** TBD needs to be removed with new PP apis*/
     void SetDolbyGraph(std::string graph);
     /** TBD needs to be removed with new PP apis*/
     void SetVirtualXGraph(std::string graph);
+#endif
+     /**
+     * Update flag enable_ttpoffset_computation_
+     */
+    void EnableTTPOffsetComputation(bool flag);
+
     /** Requests that the next track be played. Note that this will just
      * trigger a callback (see SetNextCb()) as the library does not implement
      * support for playlists. */
@@ -388,6 +395,10 @@ class MediaPlayer {
      it is registered. This may occur when playback is controlled by either button
      press or any other system component*/
     void SetPauseCb(std::function<void(void)> onPauseCb);
+    /** Sets the callback to be called which gives playpause control to the application when
+     it is registered. This may occur when playback is controlled by either button
+     press or any other system component*/
+    void SetPlayPauseCb(std::function<void(void)> onPlayPauseCb);
     /** Sets the callback to be called which gives stop control to the application when
      it is registered. This may occur when playback is controlled by either button
      press or any other system component*/

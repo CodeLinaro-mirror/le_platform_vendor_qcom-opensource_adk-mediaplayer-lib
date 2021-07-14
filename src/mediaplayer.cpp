@@ -48,6 +48,10 @@ std::unique_ptr<MediaPlayer> MediaPlayer::Create(std::string app_name, StreamTyp
     }
 }
 
+void MediaPlayer::EnableTTPOffsetComputation(bool flag) {
+    priv_->enable_ttpoffset_computation_ = flag;
+}
+
 bool MediaPlayer::SetSource(std::string uri) {
     return priv_->SetSource(uri);
 }
@@ -71,7 +75,7 @@ void MediaPlayer::DeviceRemoved() {
 bool MediaPlayer::SetSource(std::function<void(size_t size)> needDataCb, std::function<void(uint64_t size)> seekDataCb, std::function<void(void)> enoughDataCb) {
     return priv_->SetSource(needDataCb, seekDataCb, enoughDataCb);
 }
-
+#ifdef MELOD_DOLBY_PP_PLUGINS
 void MediaPlayer::SetDolbyGraph(std::string graph) {
     priv_->SetDolbyGraph(graph);
 }
@@ -79,7 +83,7 @@ void MediaPlayer::SetDolbyGraph(std::string graph) {
 void MediaPlayer::SetVirtualXGraph(std::string graph) {
     priv_->SetVirtualXGraph(graph);
 }
-
+#endif
 bool MediaPlayer::PushBuffer(void *data, size_t size) {
     return priv_->PushBuffer(data, size);
 }
@@ -283,9 +287,14 @@ void MediaPlayer::SetPauseCb(std::function<void(void)> onPauseCb) {
     priv_->SetPauseCb(onPauseCb);
 }
 
+void MediaPlayer::SetPlayPauseCb(std::function<void(void)> onPlayPauseCb) {
+    priv_->SetPlayPauseCb(onPlayPauseCb);
+}
+
 void MediaPlayer::SetStopCb(std::function<void(void)> onStopCb) {
     priv_->SetStopCb(onStopCb);
 }
+
 void MediaPlayer::SetOnRateChangeRequestCallback(std::function<void(double)> onRateChangeRequestCb) {
     priv_->SetOnRateChangeRequestCallback(onRateChangeRequestCb);
 }
