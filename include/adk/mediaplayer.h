@@ -227,6 +227,11 @@ class MediaPlayer {
     /** TBD needs to be removed with new PP apis*/
     void SetVirtualXGraph(std::string graph);
 #endif
+     /**
+     * Update flag enable_ttpoffset_computation_
+     */
+    void EnableTTPOffsetComputation(bool flag);
+
     /** Requests that the next track be played. Note that this will just
      * trigger a callback (see SetNextCb()) as the library does not implement
      * support for playlists. */
@@ -390,6 +395,10 @@ class MediaPlayer {
      it is registered. This may occur when playback is controlled by either button
      press or any other system component*/
     void SetPauseCb(std::function<void(void)> onPauseCb);
+    /** Sets the callback to be called which gives playpause control to the application when
+     it is registered. This may occur when playback is controlled by either button
+     press or any other system component*/
+    void SetPlayPauseCb(std::function<void(void)> onPlayPauseCb);
     /** Sets the callback to be called which gives stop control to the application when
      it is registered. This may occur when playback is controlled by either button
      press or any other system component*/

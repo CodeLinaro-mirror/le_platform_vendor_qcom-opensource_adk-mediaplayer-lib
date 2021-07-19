@@ -80,6 +80,8 @@
 #define PA_MAX_CHANNEL_POSITION 25
 #define MPRIS_NAME "org.mpris.MediaPlayer2"
 #define MPRIS_PLAYER_NAME_POS_START 23
+GST_DEBUG_CATEGORY_EXTERN(mediaplayerlib_debug);
+#define GST_CAT_DEFAULT mediaplayerlib_debug
 
 #ifdef PP_CONFIG_ENABLED
 #include <list>
@@ -1300,6 +1302,8 @@ class MediaPlayerPrivate {
     /* Vector to maintain order of PP plugins from topology */
     std::vector<GstElement *> plugin_vector_;
 
+    GstElement *volume_plugin_ = NULL;
+
 #ifdef MELOD_DOLBY_PP_PLUGINS
     /* Live source PP elements */
     GstElement *datdownmix_ = NULL;
@@ -1335,7 +1339,7 @@ class MediaPlayerPrivate {
         {adk::mediaplayerlib::kDap, NULL},
         {adk::mediaplayerlib::kSoundx, NULL},
         {adk::mediaplayerlib::kMcdyn, NULL},
-        {adk::mediaplayerlib::kNeuralx, NULL},
+        {adk::mediaplayerlib::kNeuralX, NULL},
         {adk::mediaplayerlib::kAudioConvert, NULL},
         {adk::mediaplayerlib::kCapsFilter, NULL},
         {adk::mediaplayerlib::kADspPostProc, NULL},
@@ -1372,6 +1376,7 @@ class MediaPlayerPrivate {
     gboolean dsd_path_ = DSD_PATH_NON_NATIVE;
     gboolean chosen_dsd_path_ = DSD_PATH_NON_NATIVE;
     gst_stream_type_t cur_stream_type_;
+    gst_stream_type_t cur_pcm_decoded_stream_type_ = GST_STREAM_TYPE_ERROR;
     gst_device_status_t device_status_;
     bool enforce_pcm_ = false;
 
@@ -1382,7 +1387,6 @@ class MediaPlayerPrivate {
     bool set_source_buffer_ = false;
     bool is_raw_format_ = false;
     bool is_wake_lock_ = false;
-    sem_t pipeline_sem_;
     bool is_live_src_ = false;
     bool is_ttp_enabled_ = true;
     bool is_stream_pcm_ = false;
@@ -1392,6 +1396,7 @@ class MediaPlayerPrivate {
     bool is_relaunch_ = false;
     bool is_decoder_dap_enabled_ =  false;
     bool decode_only_ = false;
+    bool is_mat_tuning_mode_enabled = false;
 
     // Gst Elements
     std::thread thread_;
@@ -1410,6 +1415,7 @@ class MediaPlayerPrivate {
     GMainLoop *main_loop_;
     GMainContext *thread_main_context_;
     GSource *source_ = NULL;
+    std::mutex pipeline_mutex_;
 
 #ifdef BASEMACHINE_qcs40x
     sd_bus_slot *slot = NULL, *player_slot = NULL, *vm_match_slot = NULL;
@@ -1446,6 +1452,7 @@ class MediaPlayerPrivate {
     bool compressed_offload_flag_ = false;
     std::unique_ptr<adk::config::Config> config_;
     bool higher_sample_rate_flag_ = false;
+    double avs_speech_volume_;
 
     double rate_ = 1.0;
     double min_rate_ = 1.0;
@@ -1488,6 +1495,7 @@ class MediaPlayerPrivate {
     std::function<void(double volume)> onVolumeUpdated;
     std::function<void(void)> onPlay;
     std::function<void(void)> onPause;
+    std::function<void(void)> onPlayPause;
     std::function<void(void)> onStop;
     std::function<void(double)> onRateChangeRequest;
     std::function<void(uint64_t)> onTotalPipelineDelayChange;
@@ -1519,6 +1527,7 @@ class MediaPlayerPrivate {
     void ReadDSPTopologies();
     void ParseDbusReplyDSPTopologies(sd_bus_message *reply);
     void setSnakeTopoProps(GstElement *element, uint32_t topo_id);
+    bool HandleNonMusicStreamVolume(std::string name);
 
  public:
     MediaPlayerPrivate();
@@ -1606,6 +1615,7 @@ class MediaPlayerPrivate {
         std::function<void(double volume)> onVolumeUpdatedCb);
     void SetPlayCb(std::function<void(void)> onPlayCb);
     void SetPauseCb(std::function<void(void)> onPauseCb);
+    void SetPlayPauseCb(std::function<void(void)> onPlayPauseCb);
     void SetStopCb(std::function<void(void)> onStopCb);
     void SetOnRateChangeRequestCallback(std::function<void(double)> onRateChangeRequestCb);
     void SetOnTotalPipelineDelayChangeCb(std::function<void(uint64_t)> onPipelineDelayChangeCb);
@@ -1706,6 +1716,7 @@ class MediaPlayerPrivate {
     MediaPlayer::StreamType GetStreamType();
     bool PlayCb();
     bool PauseCb();
+    bool PlayPauseCb();
     bool StopCb();
     void SetHigherSampleRate(bool flag);
 
@@ -1869,6 +1880,8 @@ class MediaPlayerPrivate {
     void SoundxInMode(void *value);
     void SoundxOutMode(void *value);
     void McdMbhlIoMode(void *value);
+    void PostProcessingStaticPropUpdate(std::string elem_name, std::string prop_name, Types type,
+        void *value);
 
     // AudioSphere functions
     void SetAudioSphereStrength(void *value);
@@ -1892,6 +1905,10 @@ class MediaPlayerPrivate {
     uint64_t neuralx_delay_;
     bool is_dap_pass_through_ = false;
 
+    // This flag is set to false by player application in case it doesn't want
+    // MPL to add ttp-offset. i.e. aptx-ad codec usecase.
+    bool enable_ttpoffset_computation_ = true;
+
     //Decoder properties handlers
     void InitDecPropMatchTables();
     DTable GetDecPropMatchTable(decoder_t decoder);
@@ -1900,6 +1917,8 @@ class MediaPlayerPrivate {
     int HandleDecoderGetProp(decoder_t decoder, std::string prop_name, void *value, Types type);
     void SetElemProperty(GstElement *elem, std::string prop_name, Types prop_type, void *value);
     void GetElemProperty(GstElement *elem, std::string prop_name, Types prop_type, void *value);
+    void DecoderStaticPropUpdate(decoder_t decoder, std::string prop_name, Types type,
+        void *value, int *r);
     void GetIDECSamplingRate(void *value, int *r);
     void GetIDECChConfig(void *value, int *r);
     void GetIDECDsdType(void *value, int *r);
@@ -1910,6 +1929,8 @@ class MediaPlayerPrivate {
 #ifdef MELOD_DOLBY_PP_PLUGINS
     void GetIDECDolbyDirectDecodingEn(void *value, int *r);
     void SetIDECDolbyDirectDecodingEn(void *value, int *r);
+    void GetIDECDolbyGraph(void *value, int *r);
+    void SetIDECDolbyGraph(void *value, int *r);
 #endif
     int current_stream_format_ = STREAM_FORMAT_UNKNOWN;
     std::string get_current_stream_format();
@@ -1925,11 +1946,14 @@ class MediaPlayerPrivate {
     void SetDtsxProblindparma(void *value, int *r);
     void GetDtsxProdirectmode(void *value, int *r);
     void SetDtsxProdirectmode(void *value, int *r);
+    // MAT tuning mode
+    void GetMatTuningMode (void *value, int *r);
+    void SetMatTuningMode (void *value, int *r);
+    void ConfigureMatTuningMode();
+    void ResetMatTuningModeConfigure();
 #endif
     void GetPcmSamplingRate(void *value, int *r);
     void GetPcmChConfig (void *value, int *r);
-    void GetIDECDolbyGraph(void *value, int *r);
-    void SetIDECDolbyGraph(void *value, int *r);
     dsd_props dsd_props_;
 #ifdef DUALMONO_ENABLED
     /* Elements for Dual Mono Audio */
@@ -1973,6 +1997,7 @@ class MediaPlayerPrivate {
     static int DapGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int SoundxGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int McdynamicsGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    static int NeuralXGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int OarGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int AudioSphereGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
 

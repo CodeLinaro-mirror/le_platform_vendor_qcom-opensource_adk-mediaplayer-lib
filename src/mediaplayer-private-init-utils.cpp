@@ -200,6 +200,9 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"MbhlCompMakeUpGain", std::make_tuple(GstElemPropType::kDirect, "mcd-mbhl-compmakeupgain", Types::kDouble, nullptr)},
         {"SoundXAppFrtMcdynLowCross", std::make_tuple(GstElemPropType::kDirect, "soundx-app-frt-mcdyn-lowcross", Types::kDouble, nullptr)},
         {"SoundXAppFrtMcdynMidCross", std::make_tuple(GstElemPropType::kDirect, "soundx-app-frt-mcdyn-midcross", Types::kDouble, nullptr)}};
+    PPTable neuralx_prop_match {
+        {"Spkrout", std::make_tuple(GstElemPropType::kDirect, "spkrout", Types::kInt32, std::bind(&MediaPlayerPrivate::PostProcessingStaticPropUpdate, this, adk::mediaplayerlib::kNeuralX , "spkrout", Types::kInt32, _1))},
+    };
 #ifdef BASEMACHINE_qcs40x
     PPTable melod_prop_match = {
         {"BassManagementEnable", std::make_tuple(GstElemPropType::kPointer, "enable", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "enable", _1, true))},
@@ -245,6 +248,7 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {std::string(adk::mediaplayerlib::kDap), dap_prop_match},
         {std::string(adk::mediaplayerlib::kSoundx), soundx_prop_match},
         {std::string(adk::mediaplayerlib::kMcdyn), mcdyn_prop_match},
+        {std::string(adk::mediaplayerlib::kNeuralX), neuralx_prop_match},
         {std::string(adk::mediaplayerlib::kADspPostProc), adsppostproc_prop_match}};
 #endif // MELOD_DOLBY_PP_PLUGINS
 }
@@ -262,7 +266,16 @@ static uint64_t delayFunctionIec([[maybe_unused]] GstElement* element) {
     //   1. the IEC frame are 5ms or less
     //   2. and that at most one extra IEC frame is needed to get the full
     //      audio packet, i.e. that the delay is at most one IEC frame.
-    return 5000;
+    // (rbusam) Plugin now, handling the default values.
+    guint latency_us = 0;
+    g_object_get(G_OBJECT(element), "latency", &latency_us, nullptr);
+    return latency_us;
+}
+
+static uint64_t delayFunctionPcmDetector([[maybe_unused]] GstElement* element) {
+    guint latency_us = 0;
+    g_object_get(G_OBJECT(element), "latency", &latency_us, nullptr);
+    return latency_us;
 }
 
 static uint64_t delayFunctionDsd([[maybe_unused]] GstElement* element) {
@@ -337,10 +350,13 @@ static uint64_t delayFunctionDap([[maybe_unused]] GstElement* element,
     gdouble dap_latency = 0;
     //g_object_get(G_OBJECT(element), "pass-through", &is_dap_pass_through, NULL);
     //ADK_LOG_INFO("DAP pass-through value is %d\n", is_dap_pass_through);
-    if(priv->is_dap_pass_through_)
+    if(priv->is_dap_pass_through_){
+        g_print("DAP is PASS THROUGH\n");
         dap_latency = 0;
-    else
+    } else {
+        g_print("DAP is not PASS THROUGH\n");
         dap_latency = 12000;
+    }
     return dap_latency;
 }
 
@@ -384,7 +400,7 @@ void MediaPlayerPrivate::InitDelayTables() {
         {mediaplayerlib::kPulseDirectSink, {}},
         // Miscellaneous plugins
         {mediaplayerlib::kIecParser, delayFunctionIec},
-        {mediaplayerlib::kPcmDetector, {}},
+        {mediaplayerlib::kPcmDetector, delayFunctionPcmDetector},
         {mediaplayerlib::kIdentitySrc, {}},
         {mediaplayerlib::kIdentitySink, {}},
         {mediaplayerlib::kCapsFilter, {}},      // <350-400us
@@ -401,7 +417,7 @@ void MediaPlayerPrivate::InitDelayTables() {
         {mediaplayerlib::kDtsxDecoder, [this](GstElement* element) {
             return delayFunctionDtsx(element, this);
         }},
-        {mediaplayerlib::kNeuralx, [this](GstElement* element) {
+        {mediaplayerlib::kNeuralX, [this](GstElement* element) {
             return delayFunctionNeuralX(element, this);
         }},
         {mediaplayerlib::kOar, delayFunctionOar},
@@ -540,6 +556,11 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
     };
 
     DTable dtsx_prop_match = {
+        {"spkrout",
+            std::make_tuple("spkrout", Types::kInt32,
+            nullptr,
+            std::bind(&MediaPlayerPrivate::DecoderStaticPropUpdate, this, decoder_t::DTSX, "spkrout", Types::kInt32, _1, _2))
+        }
     };
 
     DTable dtsx_pro_prop_match = {
@@ -573,6 +594,11 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::bind(&MediaPlayerPrivate::GetIDECDolbyDirectDecodingEn, this, _1, _2),
             std::bind(&MediaPlayerPrivate::SetIDECDolbyDirectDecodingEn, this, _1, _2))
         },
+        {"MatTuningMode",
+            std::make_tuple("MatTuningMode", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetMatTuningMode, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetMatTuningMode, this, _1, _2))
+        },
 #endif
         {"DetectedFormat",
             std::make_tuple("DetectedFormat", Types::kStr,
@@ -605,6 +631,11 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::bind(&MediaPlayerPrivate::GetDtsxProdirectmode, this, _1, _2),
             std::bind(&MediaPlayerPrivate::SetDtsxProdirectmode, this, _1, _2))
         },
+        {"DolbyGraph",
+            std::make_tuple("DolbyGraph", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetIDECDolbyGraph, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetIDECDolbyGraph, this, _1, _2))
+        },
 #endif
         {"PcmSamplingRate",
             std::make_tuple("PcmSamplingRate", Types::kInt32,
@@ -635,11 +666,6 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::make_tuple("DSDPath", Types::kStr,
             nullptr,
             std::bind(&MediaPlayerPrivate::IDECDSDPath, this, _1, _2))
-        },
-        {"DolbyGraph",
-            std::make_tuple("DolbyGraph", Types::kInt32,
-            std::bind(&MediaPlayerPrivate::GetIDECDolbyGraph, this, _1, _2),
-            std::bind(&MediaPlayerPrivate::SetIDECDolbyGraph, this, _1, _2))
         },
 #ifdef DUALMONO_ENABLED
         {"DualMonoChannelMode",

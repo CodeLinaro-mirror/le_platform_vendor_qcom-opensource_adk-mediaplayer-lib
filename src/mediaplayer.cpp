@@ -48,6 +48,10 @@ std::unique_ptr<MediaPlayer> MediaPlayer::Create(std::string app_name, StreamTyp
     }
 }
 
+void MediaPlayer::EnableTTPOffsetComputation(bool flag) {
+    priv_->enable_ttpoffset_computation_ = flag;
+}
+
 bool MediaPlayer::SetSource(std::string uri) {
     return priv_->SetSource(uri);
 }
@@ -283,9 +287,14 @@ void MediaPlayer::SetPauseCb(std::function<void(void)> onPauseCb) {
     priv_->SetPauseCb(onPauseCb);
 }
 
+void MediaPlayer::SetPlayPauseCb(std::function<void(void)> onPlayPauseCb) {
+    priv_->SetPlayPauseCb(onPlayPauseCb);
+}
+
 void MediaPlayer::SetStopCb(std::function<void(void)> onStopCb) {
     priv_->SetStopCb(onStopCb);
 }
+
 void MediaPlayer::SetOnRateChangeRequestCallback(std::function<void(double)> onRateChangeRequestCb) {
     priv_->SetOnRateChangeRequestCallback(onRateChangeRequestCb);
 }
