@@ -3619,7 +3619,6 @@ int MediaPlayerPrivate::HandlePPInterfaceAddedSignal(sd_bus_message *msg, std::s
 int MediaPlayerPrivate::PPConfigInterfaceAddedCb(
     sd_bus_message *msg, void *userdata, sd_bus_error *err) {
     auto priv = (MediaPlayerPrivate *)userdata;
-    ADK_LOG_INFO("%s, " LOGTAG " %s", priv->app_name_.c_str(), __func__);
 
     const char *object_path = NULL;
     int r = sd_bus_message_read(msg, "o", &object_path);
@@ -3629,14 +3628,25 @@ int MediaPlayerPrivate::PPConfigInterfaceAddedCb(
         return r;
     }
 
+    ADK_LOG_INFO("%s, " LOGTAG " %s, object path is : %s", priv->app_name_.c_str(), __func__,
+        object_path);
 #ifdef MELOD_DOLBY_PP_PLUGINS
 
-    if (object_path == adk::mediaplayerlib::kAMPPConfigurationObjPath) {
+    if (std::string(object_path) == std::string(adk::mediaplayerlib::kAMPPConfigurationObjPath)) {
         /* Possible start / restart of audio manager, re-initialize pp configuration */
         // GetPPElementsList();
         // GetPPElementInfo("dap");
         // GetPPElementInfo("improper");
-        priv->ReadTopology();
+        /*TODO: This check is added to avoid reading topology twice as we don't know
+         * side effects of reading topology twice. In future better to avoid this condition */
+        if (!priv->is_pp_topology_read) {
+            ADK_LOG_INFO("%s, " LOGTAG " %s, Reading PP Topology", priv->app_name_.c_str(),
+                __func__);
+            priv->ReadTopology();
+        } else {
+            ADK_LOG_INFO("%s, " LOGTAG " %s, PP Topology is already read", priv->app_name_.c_str(),
+                __func__);
+        }
     } else if (std::string(object_path) == std::string(adk::mediaplayerlib::kAMEffectsControllerObjPath) + "/" + std::string(adk::mediaplayerlib::kDapUuid)) {
         return priv->HandlePPInterfaceAddedSignal(msg, adk::mediaplayerlib::kDap,
             adk::mediaplayerlib::kAMDapIface);
@@ -3742,8 +3752,10 @@ void MediaPlayerPrivate::ReadTopology() {
         &m,
         NULL);
     if (r < 0) {
-        g_print("AvailablePPTopologies failed : %d - %s", -r, strerror(-r));
+        ADK_LOG_INFO(LOGTAG " %s, AvailablePPTopologies method call failed : %d - %s",
+            __func__, -r, strerror(-r));
     } else {
+        ADK_LOG_INFO(LOGTAG " %s, AvailablePPTopologies method call success", __func__);
         std::list<PPTopology> topos = ProcessPPTopologyList(m);
         for (auto iter = topos.begin(); iter != topos.end(); ++iter) {
             CodecPlugin cp;
@@ -3814,6 +3826,10 @@ void MediaPlayerPrivate::ReadTopology() {
             }
             g_print("\n");
             codec_topology_.CodecPluginVector.push_back(cp);
+        }
+        is_pp_topology_read = true;
+        if(!CreatePPTopologyElements()) {
+            ADK_LOG_ERROR("%s, " LOGTAG "Failed to create PP topology elements", app_name_.c_str());
         }
     }
     sd_bus_message_unref(m);

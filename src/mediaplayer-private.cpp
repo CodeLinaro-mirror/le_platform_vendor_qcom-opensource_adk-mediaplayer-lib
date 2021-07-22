@@ -1260,78 +1260,12 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
 #endif
     } else {
         ADK_LOG_INFO("%s, " LOGTAG "DBusInit successfull\n", app_name_.c_str());
-        if (PABusInit() < 0) {
-            ADK_LOG_ERROR("%s, " LOGTAG "Pulse Audio DBus init failed", app_name_.c_str());
-        } else {
-            ADK_LOG_INFO("%s, " LOGTAG "Pulse Audio DBus init success", app_name_.c_str());
-#ifdef MELOD_DOLBY_PP_PLUGINS
-            ReadDSPTopologies();
-#endif // MELOD_DOLBY_PP_PLUGINS
-        }
         uint64_t total_delay = GetTotalDelay();
         ADK_LOG_DEBUG(LOGTAG " Delay reported by Pipeline+Source: %" PRIu64, total_delay);
         uint64_t ttp_offset = ComputeTTPOffset(total_delay, true);
         ADK_LOG_DEBUG(LOGTAG " Final TTP offset: %" PRIu64, ttp_offset);
 
-#ifdef MELOD_DOLBY_PP_PLUGINS
-        if (!MakePPPlugins()) {
-            ADK_LOG_ERROR(LOGTAG "Couldn't create all PP plugins from topology\n");
-            return -1;
-        } else {
-            ADK_LOG_INFO(LOGTAG "Created required PP plugins from topology\n");
-        }
-        if ( !(flags & MediaPlayer::Flags::EnableLiveSource)
-            && !compressed_offload_flag_ ) {
-            // Add PP elements to the pipeline
-            if (!SetDefaultPPElements()) {
-                ADK_LOG_ERROR(LOGTAG " %s: SetDefaultPPElements failed", __func__);
-            } else {
-                ADK_LOG_INFO(LOGTAG " %s: SetDefaultPPElements successfull\n", __func__);
-            }
-            // Link the PP elements
-            if (plugin_vector_.size() > 0) {
-                if (link_topology_plugins() < 0) {
-                    ADK_LOG_ERROR(LOGTAG "PP plugins were not linked properly\n");
-                    return -1;
-                } else {
-                    ADK_LOG_INFO(LOGTAG "PP plugins linked properly\n");
-                }
-                // Link the last element to meloD bin if meloD bin is present
-                if (melod_postproc_bin_) {
-                    GstPad *srcpad = gst_element_get_static_pad(plugin_vector_.back(), "src");
-                    GstPad *melodbin_sinkpad = gst_element_get_static_pad(melod_postproc_bin_, "sink");
-                    GstPadLinkReturn link_ret = gst_pad_link(srcpad, melodbin_sinkpad);
-                    if (link_ret != GST_PAD_LINK_OK) {
-                        ADK_LOG_ERROR(LOGTAG "%s :: Line %d, gst_pad_link failed", __func__, __LINE__);
-                        ADK_LOG_ERROR(LOGTAG " %s: %s pad of %s --> %s pad of %s  failed...",
-                            __func__,
-                            GST_PAD_NAME(srcpad), GST_ELEMENT_NAME(GST_PAD_PARENT(srcpad)),
-                            GST_PAD_NAME(melodbin_sinkpad), GST_ELEMENT_NAME(GST_PAD_PARENT(melodbin_sinkpad)));
-                        ADK_LOG_ERROR(LOGTAG " %s: Failed -- %d:%s", __func__,
-                            link_ret, gst_pad_link_get_name (link_ret));
-                    } else {
-                        ADK_LOG_INFO(LOGTAG " %s: %s pad of %s --> %s pad of %s  success...",
-                            __func__,
-                            GST_PAD_NAME(srcpad), GST_ELEMENT_NAME(GST_PAD_PARENT(srcpad)),
-                            GST_PAD_NAME(melodbin_sinkpad), GST_ELEMENT_NAME(GST_PAD_PARENT(melodbin_sinkpad)));
-                    }
-                    gst_object_unref(srcpad);
-                    gst_object_unref(melodbin_sinkpad);
-                } else {
-                    // If meloD not present, link last element to pulsedirectsink
-                    if (!gst_element_link(plugin_vector_.back(), pulsesink_)) {
-                        ADK_LOG_ERROR(LOGTAG " %s: Could not link %s -> %s", __func__,
-                            GST_ELEMENT_NAME(plugin_vector_.back()),
-                            GST_ELEMENT_NAME(pulsesink_));
-                    } else {
-                        ADK_LOG_INFO(LOGTAG " %s: Linked success %s -> %s", __func__,
-                            GST_ELEMENT_NAME(plugin_vector_.back()),
-                            GST_ELEMENT_NAME(pulsesink_));
-                    }
-                }
-            }
-        }
-#endif
+
     }
     InitGlobalSetting();
 
@@ -4669,6 +4603,76 @@ bool MediaPlayerPrivate::MakePPPlugins() {
 #ifdef MELOD_DOLBY_PP_PLUGINS
     InitDolbyPP();
 
+#endif
+    return true;
+}
+
+bool MediaPlayerPrivate::CreatePPTopologyElements(){
+    if (PABusInit() < 0) {
+        ADK_LOG_ERROR("%s, " LOGTAG "Pulse Audio DBus init failed", app_name_.c_str());
+    } else {
+        ADK_LOG_INFO("%s, " LOGTAG "Pulse Audio DBus init success", app_name_.c_str());
+#ifdef MELOD_DOLBY_PP_PLUGINS
+        ReadDSPTopologies();
+#endif // MELOD_DOLBY_PP_PLUGINS
+    }
+#ifdef MELOD_DOLBY_PP_PLUGINS
+    if (!MakePPPlugins()) {
+        ADK_LOG_ERROR(LOGTAG "Couldn't create all PP plugins from topology\n");
+        return false;
+    } else {
+        ADK_LOG_INFO(LOGTAG "Created required PP plugins from topology\n");
+    }
+    if ( !is_live_src_ ) {
+        // Add PP elements to the pipeline
+        if (!SetDefaultPPElements()) {
+            ADK_LOG_ERROR(LOGTAG " %s: SetDefaultPPElements failed", __func__);
+        } else {
+            ADK_LOG_INFO(LOGTAG " %s: SetDefaultPPElements successfull\n", __func__);
+        }
+        // Link the PP elements
+        if (plugin_vector_.size() > 0) {
+            if (link_topology_plugins() < 0) {
+                ADK_LOG_ERROR(LOGTAG "PP plugins were not linked properly\n");
+                return false;
+            } else {
+                ADK_LOG_INFO(LOGTAG "PP plugins linked properly\n");
+            }
+            // Link the last element to meloD bin if meloD bin is present
+            if (melod_postproc_bin_) {
+                GstPad *srcpad = gst_element_get_static_pad(plugin_vector_.back(), "src");
+                GstPad *melodbin_sinkpad = gst_element_get_static_pad(melod_postproc_bin_, "sink");
+                GstPadLinkReturn link_ret = gst_pad_link(srcpad, melodbin_sinkpad);
+                if (link_ret != GST_PAD_LINK_OK) {
+                    ADK_LOG_ERROR(LOGTAG "%s :: Line %d, gst_pad_link failed", __func__, __LINE__);
+                    ADK_LOG_ERROR(LOGTAG " %s: %s pad of %s --> %s pad of %s  failed...",
+                        __func__,
+                        GST_PAD_NAME(srcpad), GST_ELEMENT_NAME(GST_PAD_PARENT(srcpad)),
+                        GST_PAD_NAME(melodbin_sinkpad), GST_ELEMENT_NAME(GST_PAD_PARENT(melodbin_sinkpad)));
+                    ADK_LOG_ERROR(LOGTAG " %s: Failed -- %d:%s", __func__,
+                        link_ret, gst_pad_link_get_name (link_ret));
+                } else {
+                   ADK_LOG_INFO(LOGTAG " %s: %s pad of %s --> %s pad of %s  success...",
+                        __func__,
+                        GST_PAD_NAME(srcpad), GST_ELEMENT_NAME(GST_PAD_PARENT(srcpad)),
+                        GST_PAD_NAME(melodbin_sinkpad), GST_ELEMENT_NAME(GST_PAD_PARENT(melodbin_sinkpad)));
+                }
+                gst_object_unref(srcpad);
+                gst_object_unref(melodbin_sinkpad);
+            } else {
+                // If meloD not present, link last element to pulsedirectsink
+                if (!gst_element_link(plugin_vector_.back(), pulsesink_)) {
+                    ADK_LOG_ERROR(LOGTAG " %s: Could not link %s -> %s", __func__,
+                        GST_ELEMENT_NAME(plugin_vector_.back()),
+                        GST_ELEMENT_NAME(pulsesink_));
+                } else {
+                    ADK_LOG_INFO(LOGTAG " %s: Linked success %s -> %s", __func__,
+                        GST_ELEMENT_NAME(plugin_vector_.back()),
+                        GST_ELEMENT_NAME(pulsesink_));
+                }
+            }
+        }
+    }
 #endif
     return true;
 }
