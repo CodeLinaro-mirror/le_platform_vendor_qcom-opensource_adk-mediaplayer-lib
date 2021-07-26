@@ -200,6 +200,9 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"MbhlCompMakeUpGain", std::make_tuple(GstElemPropType::kDirect, "mcd-mbhl-compmakeupgain", Types::kDouble, nullptr)},
         {"SoundXAppFrtMcdynLowCross", std::make_tuple(GstElemPropType::kDirect, "soundx-app-frt-mcdyn-lowcross", Types::kDouble, nullptr)},
         {"SoundXAppFrtMcdynMidCross", std::make_tuple(GstElemPropType::kDirect, "soundx-app-frt-mcdyn-midcross", Types::kDouble, nullptr)}};
+    PPTable neuralx_prop_match {
+        {"Spkrout", std::make_tuple(GstElemPropType::kDirect, "spkrout", Types::kInt32, std::bind(&MediaPlayerPrivate::PostProcessingStaticPropUpdate, this, adk::mediaplayerlib::kNeuralX , "spkrout", Types::kInt32, _1))},
+    };
 #ifdef BASEMACHINE_qcs40x
     PPTable melod_prop_match = {
         {"BassManagementEnable", std::make_tuple(GstElemPropType::kPointer, "enable", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "enable", _1, true))},
@@ -245,6 +248,7 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {std::string(adk::mediaplayerlib::kDap), dap_prop_match},
         {std::string(adk::mediaplayerlib::kSoundx), soundx_prop_match},
         {std::string(adk::mediaplayerlib::kMcdyn), mcdyn_prop_match},
+        {std::string(adk::mediaplayerlib::kNeuralX), neuralx_prop_match},
         {std::string(adk::mediaplayerlib::kADspPostProc), adsppostproc_prop_match}};
 #endif // MELOD_DOLBY_PP_PLUGINS
 }
@@ -413,7 +417,7 @@ void MediaPlayerPrivate::InitDelayTables() {
         {mediaplayerlib::kDtsxDecoder, [this](GstElement* element) {
             return delayFunctionDtsx(element, this);
         }},
-        {mediaplayerlib::kNeuralx, [this](GstElement* element) {
+        {mediaplayerlib::kNeuralX, [this](GstElement* element) {
             return delayFunctionNeuralX(element, this);
         }},
         {mediaplayerlib::kOar, delayFunctionOar},
@@ -589,6 +593,11 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::make_tuple("DolbyDirectDecodingEn", Types::kInt32,
             std::bind(&MediaPlayerPrivate::GetIDECDolbyDirectDecodingEn, this, _1, _2),
             std::bind(&MediaPlayerPrivate::SetIDECDolbyDirectDecodingEn, this, _1, _2))
+        },
+        {"MatTuningMode",
+            std::make_tuple("MatTuningMode", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetMatTuningMode, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetMatTuningMode, this, _1, _2))
         },
 #endif
         {"DetectedFormat",

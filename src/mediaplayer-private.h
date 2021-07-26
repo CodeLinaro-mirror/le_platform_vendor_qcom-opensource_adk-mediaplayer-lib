@@ -80,6 +80,8 @@
 #define PA_MAX_CHANNEL_POSITION 25
 #define MPRIS_NAME "org.mpris.MediaPlayer2"
 #define MPRIS_PLAYER_NAME_POS_START 23
+GST_DEBUG_CATEGORY_EXTERN(mediaplayerlib_debug);
+#define GST_CAT_DEFAULT mediaplayerlib_debug
 
 #ifdef PP_CONFIG_ENABLED
 #include <list>
@@ -1337,7 +1339,7 @@ class MediaPlayerPrivate {
         {adk::mediaplayerlib::kDap, NULL},
         {adk::mediaplayerlib::kSoundx, NULL},
         {adk::mediaplayerlib::kMcdyn, NULL},
-        {adk::mediaplayerlib::kNeuralx, NULL},
+        {adk::mediaplayerlib::kNeuralX, NULL},
         {adk::mediaplayerlib::kAudioConvert, NULL},
         {adk::mediaplayerlib::kCapsFilter, NULL},
         {adk::mediaplayerlib::kADspPostProc, NULL},
@@ -1385,7 +1387,6 @@ class MediaPlayerPrivate {
     bool set_source_buffer_ = false;
     bool is_raw_format_ = false;
     bool is_wake_lock_ = false;
-    sem_t pipeline_sem_;
     bool is_live_src_ = false;
     bool is_ttp_enabled_ = true;
     bool is_stream_pcm_ = false;
@@ -1395,6 +1396,7 @@ class MediaPlayerPrivate {
     bool is_relaunch_ = false;
     bool is_decoder_dap_enabled_ =  false;
     bool decode_only_ = false;
+    bool is_mat_tuning_mode_enabled = false;
 
     // Gst Elements
     std::thread thread_;
@@ -1413,6 +1415,7 @@ class MediaPlayerPrivate {
     GMainLoop *main_loop_;
     GMainContext *thread_main_context_;
     GSource *source_ = NULL;
+    std::mutex pipeline_mutex_;
 
 #ifdef BASEMACHINE_qcs40x
     sd_bus_slot *slot = NULL, *player_slot = NULL, *vm_match_slot = NULL;
@@ -1877,6 +1880,8 @@ class MediaPlayerPrivate {
     void SoundxInMode(void *value);
     void SoundxOutMode(void *value);
     void McdMbhlIoMode(void *value);
+    void PostProcessingStaticPropUpdate(std::string elem_name, std::string prop_name, Types type,
+        void *value);
 
     // AudioSphere functions
     void SetAudioSphereStrength(void *value);
@@ -1941,6 +1946,11 @@ class MediaPlayerPrivate {
     void SetDtsxProblindparma(void *value, int *r);
     void GetDtsxProdirectmode(void *value, int *r);
     void SetDtsxProdirectmode(void *value, int *r);
+    // MAT tuning mode
+    void GetMatTuningMode (void *value, int *r);
+    void SetMatTuningMode (void *value, int *r);
+    void ConfigureMatTuningMode();
+    void ResetMatTuningModeConfigure();
 #endif
     void GetPcmSamplingRate(void *value, int *r);
     void GetPcmChConfig (void *value, int *r);
@@ -1987,6 +1997,7 @@ class MediaPlayerPrivate {
     static int DapGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int SoundxGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int McdynamicsGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
+    static int NeuralXGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int OarGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
     static int AudioSphereGetAllCb(sd_bus_message *m, void *userdata, sd_bus_error *ret_error);
 
