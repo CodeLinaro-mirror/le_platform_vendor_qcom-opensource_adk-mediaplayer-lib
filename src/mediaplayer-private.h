@@ -1343,6 +1343,7 @@ class MediaPlayerPrivate {
         {adk::mediaplayerlib::kAudioConvert, NULL},
         {adk::mediaplayerlib::kCapsFilter, NULL},
         {adk::mediaplayerlib::kADspPostProc, NULL},
+        {adk::mediaplayerlib::kDrift, NULL},
     };
 
     std::map<std::string, bool> is_bm_enable{
@@ -1467,6 +1468,7 @@ class MediaPlayerPrivate {
     guint64 capture_interval_ = 0;
     std::string active_player_;
     std::map<std::string, std::string> player_list_;
+    double drift_value_ = 0;
 
 #ifdef BASEMACHINE_qcs40x
     int hw_channel_count_ = 0;
@@ -1902,6 +1904,8 @@ class MediaPlayerPrivate {
     uint64_t GetTotalDelay();
     //Returns the E2E TTP offset
     uint64_t GetTTPOffset();
+    //Returns the drift value
+    double GetDrift();
 
     //member variables to hold delay values
     uint64_t ddp_delay_;
