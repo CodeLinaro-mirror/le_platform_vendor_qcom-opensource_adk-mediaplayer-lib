@@ -764,6 +764,18 @@ static int property_get_ttp_offset(
     return sd_bus_message_append(reply, "(tt)", priv->GetTTPOffset(), priv->GetTotalDelay());
 }
 
+static int property_get_drift_value(
+    sd_bus *bus G_GNUC_UNUSED,
+    const char *path G_GNUC_UNUSED,
+    const char *interface G_GNUC_UNUSED,
+    const char *property G_GNUC_UNUSED,
+    sd_bus_message *reply,
+    void *userdata,
+    sd_bus_error *error G_GNUC_UNUSED) {
+    MediaPlayerPrivate *priv = static_cast<MediaPlayerPrivate *>(userdata);
+
+    return sd_bus_message_append(reply, "d", priv->GetDrift());
+}
 
 // The vtable of our little object, implements the org.mpris.MediaPlayer2 interface
 static const sd_bus_vtable root_mediaplayer_vtable[] = {
@@ -802,6 +814,7 @@ static const sd_bus_vtable mediaplayer_vtable[] = {
     SD_BUS_PROPERTY("CanShuffle", "b", property_get_can_shuffle, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_PROPERTY("GSTPipelineDelay", "t", property_get_gst_pipeline_delay, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_PROPERTY("TTPOffset", "(tt)", property_get_ttp_offset, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("drift", "d", property_get_drift_value, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
     SD_BUS_VTABLE_END};
 
 static int control_only_method_next(sd_bus_message *m, void *userdata, sd_bus_error *ret_error G_GNUC_UNUSED) {
@@ -3817,7 +3830,13 @@ void MediaPlayerPrivate::ReadTopology() {
                     pp.plugin_name = iter1->name;
                     pp.factoryname = "adsppostproc";
                     PluginNameToElement.insert({pp.plugin_name, NULL});
-                } else {
+                } else if (((iter1->name.find("drift")) != std::string::npos) &&
+                             !(player_flags_ & MediaPlayer::Flags::Timestamp) &&
+                             !(player_flags_ & MediaPlayer::Flags::EnableLiveSource)) {
+                    ADK_LOG_DEBUG(LOGTAG " Timestamp flag is not enabled so skipping drift");
+                    continue;
+                }
+                else {
                     pp.plugin_name = pp.factoryname = iter1->name;
                 }
                 pp.topologyId = topoId;

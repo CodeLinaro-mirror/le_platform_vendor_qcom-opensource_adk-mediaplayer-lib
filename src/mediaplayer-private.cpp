@@ -598,20 +598,29 @@ gboolean MediaPlayerPrivate::BusCallback(
             break;
         }
 
-#ifdef DUALMONO_ENABLED
         case GST_MESSAGE_APPLICATION:
         {
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "Sequence#d %d Got %s from %s..\n",
                     GST_MESSAGE_SEQNUM(msg),
                     GST_MESSAGE_TYPE_NAME(msg),
                     GST_MESSAGE_SRC_NAME(msg));
+#ifdef DUALMONO_ENABLED
             if (gst_message_has_name (msg, "isDualMono")) {
                 /* Set the is_current_stream_dual_mono variable*/
                 priv->dual_mono_info_.is_current_stream_dual_mono = TRUE;
             }
-        }
-        break;
 #endif /* DUALMONO_ENABLED */
+            if(gst_message_has_name (msg, "drift")) {
+                 const GstStructure *s;
+                 s = gst_message_get_structure(msg);
+                 priv->drift_value_ = g_value_get_double(gst_structure_get_value(s,"drift_value"));
+                 ADK_LOG_INFO("Recieved drift value %lf", priv->drift_value_);
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
+                 priv->EmitPropertyChangeSignal("drift");
+#endif /* BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx */
+            }
+            break;
+        }
 
         default:
             break;
@@ -6090,6 +6099,15 @@ uint64_t MediaPlayerPrivate::GetTTPOffset() {
 uint64_t MediaPlayerPrivate::GetTotalDelay() {
     //TODO: append src_delay only for LSS instance. Need to revisit this for other players e.g. bt-manager
     return delay_fields.gst_pipeline_delay + delay_fields.src_delay;
+}
+
+double MediaPlayerPrivate::GetDrift() {
+    auto itr = PluginNameToElement.find(adk::mediaplayerlib::kDrift);
+
+    if ((itr != PluginNameToElement.end()) && (itr->second)) {
+        g_object_get(G_OBJECT(itr->second), "drift_value", &drift_value_, NULL);
+    }
+    return drift_value_;
 }
 
 uint64_t MediaPlayerPrivate::WalkPipeline(GstElement *elt, std::string indent) {
