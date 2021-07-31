@@ -1538,6 +1538,7 @@ class MediaPlayerPrivate {
     int CreateSourceBin(setup_info_t info);
     bool SetSource(std::string uri);
     bool MakePPPlugins();
+    bool CreatePPTopologyElements();
 #ifdef MELOD_DOLBY_PP_PLUGINS
     int AddDolbyPP();
     void InitDolbyPP();
@@ -1654,6 +1655,8 @@ class MediaPlayerPrivate {
     bool CheckPPElement(std::string element_name);
     void GetPPTopologyInfo(std::string codec_name);
     void GetPPTopologyList();
+    // This flag is to check weather PP Topology is read or not
+    bool is_pp_topology_read = false;
     void ReadTopology();
     int HandlePPInterfaceAddedSignal(sd_bus_message *msg,
         std::string elem_name, std::string interface_name);
