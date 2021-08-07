@@ -3238,7 +3238,7 @@ void MediaPlayerPrivate::MelodLink() {
         elements_order.push_back(melod_around_);
         gst_bin_add(GST_BIN(melod_postproc_bin_), melod_audioconvert_around_);
         elements_order.push_back(melod_audioconvert_around_);
-    } else if (melod_matrix_ && melod_audioconvert_matrix_ && melod_around_ && melod_audioconvert_around_ && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ == (hw_channel_count_ - hw_height_channels_))) {
+    } else if (melod_stereo_virtualization_ && melod_matrix_ && melod_audioconvert_matrix_ && melod_around_ && melod_audioconvert_around_ && (channel_count_ == 2) && (input_height_channels == 0) && (channel_count_ == (hw_channel_count_ - hw_height_channels_))) {
         g_print("Melod around and melod matrix both will be added\n");
         i_caps_matrix = gst_caps_new_simple("audio/x-raw",
             "channels", G_TYPE_INT, 6,
@@ -3332,26 +3332,28 @@ void MediaPlayerPrivate::MelodLink() {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s-->%s linking\n",
             gst_element_get_name(melod_current), gst_element_get_name(elements_order[i]));
         if ((elements_order[i] == melod_audioconvert_s32le_) && melod_audioconvert_u32le_ != NULL) {
+            g_print("%d: Current melod element is %s\n", __LINE__, gst_element_get_name(melod_current));
             if (!gst_element_link_pads_filtered(melod_current, "src", melod_audioconvert_s32le_, "sink", i_caps_format)) {
                 GST_CAT_ERROR(GST_CAT_DEFAULT, "%s failed in linking", gst_element_get_name(elements_order[i]));
-                ADK_LOG_ERROR(LOGTAG "%s failed in linking", gst_element_get_name(elements_order[i]));
+                ADK_LOG_ERROR(LOGTAG " Failed Linking %s -> %s", gst_element_get_name(melod_current), gst_element_get_name(melod_audioconvert_s32le_));
                 return;
             } else {
-                g_print("%s linked", gst_element_get_name(elements_order[i]));
+                g_print("Linked %s -> %s", gst_element_get_name(melod_current), gst_element_get_name(melod_audioconvert_s32le_));
             }
-
             melod_current = elements_order[i];
-            g_print("%d: CURRENT melod element is %s\n", __LINE__, gst_element_get_name(melod_current));
+            g_print("%d: current melod element is %s\n", __LINE__, gst_element_get_name(melod_current));
             gst_caps_unref(i_caps_format);
         } else if (elements_order[i] == melod_matrix_) {
+            g_print("%d: Current melod element is %s\n", __LINE__, gst_element_get_name(melod_current));
             if (!gst_element_link_pads_filtered(melod_current, "src", melod_matrix_, "sink", i_caps_matrix)) {
                 GST_CAT_ERROR(GST_CAT_DEFAULT, "%s failed in linking", gst_element_get_name(elements_order[i]));
-                ADK_LOG_ERROR(LOGTAG "%s-->%s failed in linking", gst_element_get_name(melod_current), gst_element_get_name(elements_order[i]));
+                ADK_LOG_ERROR(LOGTAG "%s-->%s failed in linking", gst_element_get_name(melod_current), gst_element_get_name(melod_matrix_));
                 return;
             } else{
-               g_print("%s-->%s linked", gst_element_get_name(melod_current), gst_element_get_name(elements_order[i]));
+               g_print("%s-->%s linked", gst_element_get_name(melod_current), gst_element_get_name(melod_matrix_));
             }
             melod_current = melod_matrix_;
+            g_print("%d: Current melod element is %s\n", __LINE__, gst_element_get_name(melod_current));
             gst_caps_unref(i_caps_matrix);
         } else if ((melod_current == melod_audioconvert_around_) && (i != (elements_order.size() - 1))) {
             if (!gst_element_link_pads_filtered(melod_current, "src", elements_order[i], "sink", i_caps_around)) {
@@ -3362,32 +3364,34 @@ void MediaPlayerPrivate::MelodLink() {
                 g_print("%s-->%s  linked\n", gst_element_get_name(melod_current), gst_element_get_name(elements_order[i]));
             }
             melod_current = elements_order[i];
+            g_print("%d: Current melod element is %s\n", __LINE__, gst_element_get_name(melod_current));
             gst_caps_unref(i_caps_around);
         } else if (elements_order[i] == melod_bassmanagement_) {
+            g_print("%d: Current melod element is %s\n", __LINE__, gst_element_get_name(melod_current));
             if (!gst_element_link_pads_filtered(melod_current, "src", melod_bassmanagement_, "sink", i_caps_bm)) {
                 GST_CAT_ERROR(GST_CAT_DEFAULT, "%s failed in linking", gst_element_get_name(elements_order[i]));
-                ADK_LOG_ERROR(LOGTAG "%s failed in linking", gst_element_get_name(elements_order[i]));
+                ADK_LOG_ERROR(LOGTAG " failed in linking %s -> %s", gst_element_get_name(melod_current), gst_element_get_name(melod_bassmanagement_));
                 return;
             } else {
-                g_print("%s linked", gst_element_get_name(elements_order[i]));
+                g_print("linking %s -> %s", gst_element_get_name(melod_current), gst_element_get_name(melod_bassmanagement_));
             }
             melod_current = melod_bassmanagement_;
-            g_print("%d: CURRENT melod element is %s\n", __LINE__, gst_element_get_name(melod_current));
+            g_print("%d: Current melod element is %s\n", __LINE__, gst_element_get_name(melod_current));
             gst_caps_unref(i_caps_bm);
         } else {
-            g_print("%d: CURRENT melod element is %s\n", __LINE__, gst_element_get_name(melod_current));
-            g_print("%d: MATRIX: element_order[%d]: %s\n", __LINE__, i, gst_element_get_name(elements_order[i]));
+            g_print("%d: current melod element is %s\n", __LINE__, gst_element_get_name(melod_current));
             if (!gst_element_link_pads(melod_current, "src", elements_order[i], "sink")) {
                 GST_CAT_ERROR(GST_CAT_DEFAULT, "%s failed in linking", gst_element_get_name(elements_order[i]));
-                ADK_LOG_ERROR(LOGTAG "%s failed in linking", gst_element_get_name(elements_order[i]));
+                ADK_LOG_ERROR(LOGTAG "failed in linking %s -> %s", gst_element_get_name(melod_current), gst_element_get_name(elements_order[i]));
                 return;
             } else{
-                g_print("%s linked with %s\n", gst_element_get_name(elements_order[i]), gst_element_get_name(melod_current));
+                g_print("%s linked with %s\n", gst_element_get_name(melod_current), gst_element_get_name(elements_order[i]));
             }
             melod_current = elements_order[i];
-            g_print("%d: CURRENT melod element is %s\n", __LINE__, gst_element_get_name(melod_current));
+            g_print("%d: current melod element is %s\n", __LINE__, gst_element_get_name(melod_current));
         }
     }
+    g_print("LAST melod element in bin is %s\n", gst_element_get_name(elements_order.back()));
     /* set melod_postproc_bin ghost sink pads to actual element pad */
     pad = gst_element_get_static_pad(elements_order.back(), "src");
     gst_ghost_pad_set_target(GST_GHOST_PAD_CAST(melod_bin_src_pad_), pad);
@@ -3619,7 +3623,6 @@ int MediaPlayerPrivate::HandlePPInterfaceAddedSignal(sd_bus_message *msg, std::s
 int MediaPlayerPrivate::PPConfigInterfaceAddedCb(
     sd_bus_message *msg, void *userdata, sd_bus_error *err) {
     auto priv = (MediaPlayerPrivate *)userdata;
-    ADK_LOG_INFO("%s, " LOGTAG " %s", priv->app_name_.c_str(), __func__);
 
     const char *object_path = NULL;
     int r = sd_bus_message_read(msg, "o", &object_path);
@@ -3629,14 +3632,25 @@ int MediaPlayerPrivate::PPConfigInterfaceAddedCb(
         return r;
     }
 
+    ADK_LOG_INFO("%s, " LOGTAG " %s, object path is : %s", priv->app_name_.c_str(), __func__,
+        object_path);
 #ifdef MELOD_DOLBY_PP_PLUGINS
 
-    if (object_path == adk::mediaplayerlib::kAMPPConfigurationObjPath) {
+    if (std::string(object_path) == std::string(adk::mediaplayerlib::kAMPPConfigurationObjPath)) {
         /* Possible start / restart of audio manager, re-initialize pp configuration */
         // GetPPElementsList();
         // GetPPElementInfo("dap");
         // GetPPElementInfo("improper");
-        priv->ReadTopology();
+        /*TODO: This check is added to avoid reading topology twice as we don't know
+         * side effects of reading topology twice. In future better to avoid this condition */
+        if (!priv->is_pp_topology_read) {
+            ADK_LOG_INFO("%s, " LOGTAG " %s, Reading PP Topology", priv->app_name_.c_str(),
+                __func__);
+            priv->ReadTopology();
+        } else {
+            ADK_LOG_INFO("%s, " LOGTAG " %s, PP Topology is already read", priv->app_name_.c_str(),
+                __func__);
+        }
     } else if (std::string(object_path) == std::string(adk::mediaplayerlib::kAMEffectsControllerObjPath) + "/" + std::string(adk::mediaplayerlib::kDapUuid)) {
         return priv->HandlePPInterfaceAddedSignal(msg, adk::mediaplayerlib::kDap,
             adk::mediaplayerlib::kAMDapIface);
@@ -3742,8 +3756,10 @@ void MediaPlayerPrivate::ReadTopology() {
         &m,
         NULL);
     if (r < 0) {
-        g_print("AvailablePPTopologies failed : %d - %s", -r, strerror(-r));
+        ADK_LOG_INFO(LOGTAG " %s, AvailablePPTopologies method call failed : %d - %s",
+            __func__, -r, strerror(-r));
     } else {
+        ADK_LOG_INFO(LOGTAG " %s, AvailablePPTopologies method call success", __func__);
         std::list<PPTopology> topos = ProcessPPTopologyList(m);
         for (auto iter = topos.begin(); iter != topos.end(); ++iter) {
             CodecPlugin cp;
@@ -3814,6 +3830,10 @@ void MediaPlayerPrivate::ReadTopology() {
             }
             g_print("\n");
             codec_topology_.CodecPluginVector.push_back(cp);
+        }
+        is_pp_topology_read = true;
+        if(!CreatePPTopologyElements()) {
+            ADK_LOG_ERROR("%s, " LOGTAG "Failed to create PP topology elements", app_name_.c_str());
         }
     }
     sd_bus_message_unref(m);
