@@ -1045,8 +1045,9 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
     if (config_) {
         config_->Read(
             &compressed_offload_flag_, "mediaplayer.compressed_offload");
-         config_->Read(
+        config_->Read(
             &melod_stereo_virtualization_, "mediaplayer.melod_stereo_virtualization");
+        ReadDRCreferenceLevelfromDB();
     }
     if (type != MediaPlayer::StreamType::ControlOnly) {
         // Technically this needs to be called just once, but repeated calls
@@ -1266,8 +1267,6 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
         ADK_LOG_DEBUG(LOGTAG " Delay reported by Pipeline+Source: %" PRIu64, total_delay);
         uint64_t ttp_offset = ComputeTTPOffset(total_delay, true);
         ADK_LOG_DEBUG(LOGTAG " Final TTP offset: %" PRIu64, ttp_offset);
-
-
     }
     InitGlobalSetting();
 
@@ -1327,6 +1326,34 @@ bool MediaPlayerPrivate::HandleNonMusicStreamVolume(std::string name){
         ADK_LOG_INFO(LOGTAG "linked volume_plugin to sink\n");
     }
     return true;
+}
+
+void MediaPlayerPrivate::ReadDRCreferenceLevelfromDB(){
+    int value_int;
+    if(config_ && config_->Read(
+        &value_int, adk::mediaplayerlib::kDolbyDrcReferenceLevel)){
+        dolby_drc_reference_level_ = static_cast<int16_t>(value_int);
+        ADK_LOG_INFO(LOGTAG "DRC reference level for dolby stream is %d", dolby_drc_reference_level_);
+    } else {
+        ADK_LOG_ERROR(LOGTAG "Unable to read DRC reference level for dolby stream\n");
+        dolby_drc_reference_level_ = -25; //tuned value for dolby extended graph volume normalization
+    }
+    if(config_ && config_->Read(
+        &value_int, adk::mediaplayerlib::kDtsDrcReferenceLevel)){
+        dts_drc_reference_level_ = static_cast<int16_t>(value_int);
+        ADK_LOG_INFO(LOGTAG "DRC reference level for dts stream is %d", dts_drc_reference_level_);
+    } else {
+        ADK_LOG_ERROR(LOGTAG "Unable to read DRC reference level for DTS stream\n");
+        dts_drc_reference_level_ = -30; //tuned value for DTS stream volume normalization
+    }
+    if(config_ && config_->Read(
+        &value_int, adk::mediaplayerlib::kPcmDrcReferenceLevel)){
+        pcm_drc_reference_level_ = static_cast<int16_t>(value_int);
+        ADK_LOG_INFO(LOGTAG "DRC reference level for PCM stream is %d", pcm_drc_reference_level_);
+    } else {
+        ADK_LOG_ERROR(LOGTAG "Unable to read DRC reference level for PCM stream\n");
+        pcm_drc_reference_level_ = -35; //tuned value for PCM stream volume normalization
+    }
 }
 
 void MediaPlayerPrivate::SetPreferredSinkLatencyInMilliSeconds(
