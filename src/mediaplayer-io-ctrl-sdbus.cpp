@@ -3416,14 +3416,14 @@ void MediaPlayerPrivate::MelodLink() {
         if(is_live_src_){
             if(cur_stream_type_ == GST_STREAM_TYPE_ENCODED && cur_codec_type_ != GST_CODEC_TYPE_DTSX && cur_codec_type_ != GST_CODEC_TYPE_DTS_CD){
                 ADK_LOG_INFO(LOGTAG " The current codec is dolby\n");
-                am_melod_props_.drc.ref_level = -25; //tuned value for dolby extended graph volume normalization
+                am_melod_props_.drc.ref_level = dolby_drc_reference_level_; // tuned value for dolby extended graph volume normalization obtained from db
             } else if((cur_codec_type_ == GST_CODEC_TYPE_DTSX && cur_stream_type_ == GST_STREAM_TYPE_ENCODED) ||
                 (cur_codec_type_ == GST_CODEC_TYPE_DTS_CD && cur_stream_type_ == GST_STREAM_TYPE_DTS_CD)){
                 ADK_LOG_INFO(LOGTAG " The current codec is DTS\n");
-                am_melod_props_.drc.ref_level = -30; //tuned value for DTS stream volume normalization
+                am_melod_props_.drc.ref_level = dts_drc_reference_level_; // read tuned value for DTS stream volume normalization obtained from db
             } else if(cur_stream_type_ == GST_STREAM_TYPE_PCM){
                 ADK_LOG_INFO(LOGTAG " The current stream is PCM\n");
-                am_melod_props_.drc.ref_level = -35; //tuned value for PCM stream volume normalization
+                am_melod_props_.drc.ref_level = pcm_drc_reference_level_; //tuned value for PCM stream volume normalization obtained from db
             }
         }
         ADK_LOG_DEBUG(LOGTAG " %s:%d The new reference value is %d\n", __func__, __LINE__, am_melod_props_.drc.ref_level);
