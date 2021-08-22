@@ -950,6 +950,7 @@ bool MediaPlayerPrivate::StopCb() {
 
 void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
     auto priv = (MediaPlayerPrivate *)data;
+    GST_DEBUG_OBJECT (priv->pipeline_, "Entry of padadded callback\n");
     GstCaps *caps = NULL;
     GstPad *sinkpad = NULL;
 
@@ -1042,6 +1043,7 @@ void MediaPlayerPrivate::PadAdded(GstElement *dec, GstPad *pad, gpointer data) {
             GST_PAD_NAME(pad), GST_ELEMENT_NAME(GST_PAD_PARENT(pad)),
             GST_PAD_NAME(sinkpad), GST_ELEMENT_NAME(GST_PAD_PARENT(sinkpad)));
     }
+    GST_DEBUG_OBJECT (priv->pipeline_,"End of padadded callback\n");
     gst_object_unref(sinkpad);
 }
 
@@ -1246,6 +1248,13 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
                     }
                 }
                 g_signal_connect(uridecodebin_, "pad-added", G_CALLBACK(PadAdded), this);
+                if (melod_postproc_bin_){
+                    pad = gst_element_get_static_pad(pulsesink_, "sink");
+                    gst_pad_add_probe(pad,
+                        (GstPadProbeType)(GST_PAD_PROBE_TYPE_BLOCK | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM|GST_PAD_PROBE_TYPE_EVENT_FLUSH),
+                        MelodFlushProbeCallback, this, NULL);
+                    gst_object_unref(pad);
+                }
             }
         }
     }
@@ -2109,7 +2118,7 @@ MediaPlayer::Result MediaPlayerPrivate::Pause() {
 }
 
 MediaPlayer::Result MediaPlayerPrivate::Stop() {
-    ADK_LOG_ERROR(LOGTAG " %s",__func__);
+    ADK_LOG_DEBUG(LOGTAG " IN %s",__func__);
     if (stream_type_ == MediaPlayer::StreamType::ControlOnly) {
         PlaybackStatusChanged(MediaPlayer::State::Stopped);
         return MediaPlayer::Result::Success;
@@ -2122,7 +2131,7 @@ MediaPlayer::Result MediaPlayerPrivate::Stop() {
     }
 
     auto ret = gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_NULL);
-    ADK_LOG_ERROR(LOGTAG " %s: Successfully set pipeline to NULL",__func__);
+    ADK_LOG_DEBUG(LOGTAG " %s: Successfully set pipeline to NULL",__func__);
 
     StateChanged(MediaPlayer::State::Stopped);
     ClearMetadata();
@@ -3262,6 +3271,27 @@ void MediaPlayerPrivate::EncodedStreamDecodebinPadAddedCb(
     state = gst_element_set_state(GST_ELEMENT(priv->pulsedirectsink_), GST_STATE_PLAYING);
 }
 #ifdef MELOD_DOLBY_PP_PLUGINS
+GstPadProbeReturn  MediaPlayerPrivate::MelodFlushProbeCallback(
+        GstPad *pad, GstPadProbeInfo *info, gpointer user_data){
+        ADK_LOG_INFO(LOGTAG "In DRC pad probe callback\n");
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "In DRC pad probe callback\n");
+        auto priv = static_cast<MediaPlayerPrivate *>(user_data);
+        GstEvent *event = NULL;
+        const GstStructure *event_structure = NULL;
+        GstEventType event_type;
+
+        event = gst_pad_probe_info_get_event(info);
+        switch(GST_EVENT_TYPE (event)){
+            case GST_EVENT_FLUSH_STOP:
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, "Flush stop event is received\n");
+                priv->MelodInit();
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, "All melod plugins are re-initialized again now\n");
+                return GST_PAD_PROBE_PASS;
+            default:
+                return GST_PAD_PROBE_PASS;
+        }
+}
+
 GstPadProbeReturn MediaPlayerPrivate::MelodBinPadProbeCallback(
     GstPad *pad, GstPadProbeInfo *info, gpointer user_data){
     ADK_LOG_DEBUG(LOGTAG " IN Func %s\n", __func__);
@@ -3280,6 +3310,18 @@ GstPadProbeReturn MediaPlayerPrivate::MelodBinPadProbeCallback(
 
     event = gst_pad_probe_info_get_event(info);
     event_type = event->type;
+
+    if(event)
+        event_structure = gst_event_get_structure(event);
+
+    if (gst_structure_has_name(event_structure, "discontinuity")) {
+        ADK_LOG_INFO(LOGTAG "Pass stream discontinuity to pulsedirectsink from Melodbinprobe");
+        GST_DEBUG_OBJECT (priv->pipeline_, "Pass stream discontinuity to pulsedirectsink from Melodbinprobe");
+        priv->MelodInit();
+        ADK_LOG_INFO(LOGTAG " All melod plugins are initialized again\n");
+        GST_DEBUG_OBJECT (priv->pipeline_, " All melod plugins are initialized again\n");
+        return GST_PAD_PROBE_PASS;
+    }
 
     switch (event_type) {
         case GST_EVENT_CAPS:
