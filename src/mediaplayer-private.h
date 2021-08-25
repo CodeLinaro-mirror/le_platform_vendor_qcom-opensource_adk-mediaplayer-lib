@@ -1454,7 +1454,13 @@ class MediaPlayerPrivate {
     std::unique_ptr<adk::config::Config> config_;
     bool higher_sample_rate_flag_ = false;
     double avs_speech_volume_;
+    // to read from db whether to enable melod stereo virtualization or not
     bool melod_stereo_virtualization_ = false;
+
+    // to read the drc reference levels per stream from db
+    int16_t dolby_drc_reference_level_;
+    int16_t dts_drc_reference_level_;
+    int16_t pcm_drc_reference_level_;
 
     double rate_ = 1.0;
     double min_rate_ = 1.0;
@@ -1531,6 +1537,7 @@ class MediaPlayerPrivate {
     void ParseDbusReplyDSPTopologies(sd_bus_message *reply);
     void setSnakeTopoProps(GstElement *element, uint32_t topo_id);
     bool HandleNonMusicStreamVolume(std::string name);
+    void ReadDRCreferenceLevelfromDB();
 
  public:
     MediaPlayerPrivate();
