@@ -1707,6 +1707,8 @@ class MediaPlayerPrivate {
         GstPad *pad, gpointer user_data);
     static GstPadProbeReturn MelodBinPadProbeCallback(
         GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
+    static GstPadProbeReturn MelodFlushProbeCallback(
+        GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
     int LinkSink(GstElement *element);
     int AddDecoderToDecoderBin(GstElement *stream_parser, GstElement *element);
     bool AddMelodBinToPipeline();
