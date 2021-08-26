@@ -598,20 +598,29 @@ gboolean MediaPlayerPrivate::BusCallback(
             break;
         }
 
-#ifdef DUALMONO_ENABLED
         case GST_MESSAGE_APPLICATION:
         {
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "Sequence#d %d Got %s from %s..\n",
                     GST_MESSAGE_SEQNUM(msg),
                     GST_MESSAGE_TYPE_NAME(msg),
                     GST_MESSAGE_SRC_NAME(msg));
+#ifdef DUALMONO_ENABLED
             if (gst_message_has_name (msg, "isDualMono")) {
                 /* Set the is_current_stream_dual_mono variable*/
                 priv->dual_mono_info_.is_current_stream_dual_mono = TRUE;
             }
-        }
-        break;
 #endif /* DUALMONO_ENABLED */
+            if(gst_message_has_name (msg, "drift")) {
+                 const GstStructure *s;
+                 s = gst_message_get_structure(msg);
+                 priv->drift_value_ = g_value_get_double(gst_structure_get_value(s,"drift_value"));
+                 ADK_LOG_INFO("Recieved drift value %lf", priv->drift_value_);
+#if defined BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx
+                 priv->EmitPropertyChangeSignal("drift");
+#endif /* BASEMACHINE_qcs40x || defined BASEMACHINE_IPQx */
+            }
+            break;
+        }
 
         default:
             break;
@@ -1045,6 +1054,8 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
     if (config_) {
         config_->Read(
             &compressed_offload_flag_, "mediaplayer.compressed_offload");
+         config_->Read(
+            &melod_stereo_virtualization_, "mediaplayer.melod_stereo_virtualization");
     }
     if (type != MediaPlayer::StreamType::ControlOnly) {
         // Technically this needs to be called just once, but repeated calls
@@ -1260,78 +1271,12 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
 #endif
     } else {
         ADK_LOG_INFO("%s, " LOGTAG "DBusInit successfull\n", app_name_.c_str());
-        if (PABusInit() < 0) {
-            ADK_LOG_ERROR("%s, " LOGTAG "Pulse Audio DBus init failed", app_name_.c_str());
-        } else {
-            ADK_LOG_INFO("%s, " LOGTAG "Pulse Audio DBus init success", app_name_.c_str());
-#ifdef MELOD_DOLBY_PP_PLUGINS
-            ReadDSPTopologies();
-#endif // MELOD_DOLBY_PP_PLUGINS
-        }
         uint64_t total_delay = GetTotalDelay();
         ADK_LOG_DEBUG(LOGTAG " Delay reported by Pipeline+Source: %" PRIu64, total_delay);
         uint64_t ttp_offset = ComputeTTPOffset(total_delay, true);
         ADK_LOG_DEBUG(LOGTAG " Final TTP offset: %" PRIu64, ttp_offset);
 
-#ifdef MELOD_DOLBY_PP_PLUGINS
-        if (!MakePPPlugins()) {
-            ADK_LOG_ERROR(LOGTAG "Couldn't create all PP plugins from topology\n");
-            return -1;
-        } else {
-            ADK_LOG_INFO(LOGTAG "Created required PP plugins from topology\n");
-        }
-        if ( !(flags & MediaPlayer::Flags::EnableLiveSource)
-            && !compressed_offload_flag_ ) {
-            // Add PP elements to the pipeline
-            if (!SetDefaultPPElements()) {
-                ADK_LOG_ERROR(LOGTAG " %s: SetDefaultPPElements failed", __func__);
-            } else {
-                ADK_LOG_INFO(LOGTAG " %s: SetDefaultPPElements successfull\n", __func__);
-            }
-            // Link the PP elements
-            if (plugin_vector_.size() > 0) {
-                if (link_topology_plugins() < 0) {
-                    ADK_LOG_ERROR(LOGTAG "PP plugins were not linked properly\n");
-                    return -1;
-                } else {
-                    ADK_LOG_INFO(LOGTAG "PP plugins linked properly\n");
-                }
-                // Link the last element to meloD bin if meloD bin is present
-                if (melod_postproc_bin_) {
-                    GstPad *srcpad = gst_element_get_static_pad(plugin_vector_.back(), "src");
-                    GstPad *melodbin_sinkpad = gst_element_get_static_pad(melod_postproc_bin_, "sink");
-                    GstPadLinkReturn link_ret = gst_pad_link(srcpad, melodbin_sinkpad);
-                    if (link_ret != GST_PAD_LINK_OK) {
-                        ADK_LOG_ERROR(LOGTAG "%s :: Line %d, gst_pad_link failed", __func__, __LINE__);
-                        ADK_LOG_ERROR(LOGTAG " %s: %s pad of %s --> %s pad of %s  failed...",
-                            __func__,
-                            GST_PAD_NAME(srcpad), GST_ELEMENT_NAME(GST_PAD_PARENT(srcpad)),
-                            GST_PAD_NAME(melodbin_sinkpad), GST_ELEMENT_NAME(GST_PAD_PARENT(melodbin_sinkpad)));
-                        ADK_LOG_ERROR(LOGTAG " %s: Failed -- %d:%s", __func__,
-                            link_ret, gst_pad_link_get_name (link_ret));
-                    } else {
-                        ADK_LOG_INFO(LOGTAG " %s: %s pad of %s --> %s pad of %s  success...",
-                            __func__,
-                            GST_PAD_NAME(srcpad), GST_ELEMENT_NAME(GST_PAD_PARENT(srcpad)),
-                            GST_PAD_NAME(melodbin_sinkpad), GST_ELEMENT_NAME(GST_PAD_PARENT(melodbin_sinkpad)));
-                    }
-                    gst_object_unref(srcpad);
-                    gst_object_unref(melodbin_sinkpad);
-                } else {
-                    // If meloD not present, link last element to pulsedirectsink
-                    if (!gst_element_link(plugin_vector_.back(), pulsesink_)) {
-                        ADK_LOG_ERROR(LOGTAG " %s: Could not link %s -> %s", __func__,
-                            GST_ELEMENT_NAME(plugin_vector_.back()),
-                            GST_ELEMENT_NAME(pulsesink_));
-                    } else {
-                        ADK_LOG_INFO(LOGTAG " %s: Linked success %s -> %s", __func__,
-                            GST_ELEMENT_NAME(plugin_vector_.back()),
-                            GST_ELEMENT_NAME(pulsesink_));
-                    }
-                }
-            }
-        }
-#endif
+
     }
     InitGlobalSetting();
 
@@ -1524,6 +1469,7 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
     format_ucase = g_ascii_strup(format.c_str(), format.length());
     ADK_LOG_INFO(LOGTAG " Format from sample is: %s\n", format.c_str());
     ADK_LOG_INFO(LOGTAG " Format after conversion: %s\n", format_ucase);
+    is_pcm_content_ = false;
 
     // Calculating capture interval for pulsedirectsrc
     fmt_info = gst_audio_format_get_info(gst_audio_format_from_string(format_ucase));
@@ -1610,6 +1556,7 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
         } else {
             GST_CAT_DEBUG(GST_CAT_DEFAULT, " Its PCM !!!");
             encoding_format = "audio/x-raw";
+            is_pcm_content_ = true;
             caps = gst_caps_new_simple(encoding_format,
                "rate", G_TYPE_INT, params_.sampling_rate,
                "channels", G_TYPE_INT, params_.channels,
@@ -4671,6 +4618,76 @@ bool MediaPlayerPrivate::MakePPPlugins() {
     return true;
 }
 
+bool MediaPlayerPrivate::CreatePPTopologyElements(){
+    if (PABusInit() < 0) {
+        ADK_LOG_ERROR("%s, " LOGTAG "Pulse Audio DBus init failed", app_name_.c_str());
+    } else {
+        ADK_LOG_INFO("%s, " LOGTAG "Pulse Audio DBus init success", app_name_.c_str());
+#ifdef MELOD_DOLBY_PP_PLUGINS
+        ReadDSPTopologies();
+#endif // MELOD_DOLBY_PP_PLUGINS
+    }
+#ifdef MELOD_DOLBY_PP_PLUGINS
+    if (!MakePPPlugins()) {
+        ADK_LOG_ERROR(LOGTAG "Couldn't create all PP plugins from topology\n");
+        return false;
+    } else {
+        ADK_LOG_INFO(LOGTAG "Created required PP plugins from topology\n");
+    }
+    if ( !is_live_src_ ) {
+        // Add PP elements to the pipeline
+        if (!SetDefaultPPElements()) {
+            ADK_LOG_ERROR(LOGTAG " %s: SetDefaultPPElements failed", __func__);
+        } else {
+            ADK_LOG_INFO(LOGTAG " %s: SetDefaultPPElements successfull\n", __func__);
+        }
+        // Link the PP elements
+        if (plugin_vector_.size() > 0) {
+            if (link_topology_plugins() < 0) {
+                ADK_LOG_ERROR(LOGTAG "PP plugins were not linked properly\n");
+                return false;
+            } else {
+                ADK_LOG_INFO(LOGTAG "PP plugins linked properly\n");
+            }
+            // Link the last element to meloD bin if meloD bin is present
+            if (melod_postproc_bin_) {
+                GstPad *srcpad = gst_element_get_static_pad(plugin_vector_.back(), "src");
+                GstPad *melodbin_sinkpad = gst_element_get_static_pad(melod_postproc_bin_, "sink");
+                GstPadLinkReturn link_ret = gst_pad_link(srcpad, melodbin_sinkpad);
+                if (link_ret != GST_PAD_LINK_OK) {
+                    ADK_LOG_ERROR(LOGTAG "%s :: Line %d, gst_pad_link failed", __func__, __LINE__);
+                    ADK_LOG_ERROR(LOGTAG " %s: %s pad of %s --> %s pad of %s  failed...",
+                        __func__,
+                        GST_PAD_NAME(srcpad), GST_ELEMENT_NAME(GST_PAD_PARENT(srcpad)),
+                        GST_PAD_NAME(melodbin_sinkpad), GST_ELEMENT_NAME(GST_PAD_PARENT(melodbin_sinkpad)));
+                    ADK_LOG_ERROR(LOGTAG " %s: Failed -- %d:%s", __func__,
+                        link_ret, gst_pad_link_get_name (link_ret));
+                } else {
+                   ADK_LOG_INFO(LOGTAG " %s: %s pad of %s --> %s pad of %s  success...",
+                        __func__,
+                        GST_PAD_NAME(srcpad), GST_ELEMENT_NAME(GST_PAD_PARENT(srcpad)),
+                        GST_PAD_NAME(melodbin_sinkpad), GST_ELEMENT_NAME(GST_PAD_PARENT(melodbin_sinkpad)));
+                }
+                gst_object_unref(srcpad);
+                gst_object_unref(melodbin_sinkpad);
+            } else {
+                // If meloD not present, link last element to pulsedirectsink
+                if (!gst_element_link(plugin_vector_.back(), pulsesink_)) {
+                    ADK_LOG_ERROR(LOGTAG " %s: Could not link %s -> %s", __func__,
+                        GST_ELEMENT_NAME(plugin_vector_.back()),
+                        GST_ELEMENT_NAME(pulsesink_));
+                } else {
+                    ADK_LOG_INFO(LOGTAG " %s: Linked success %s -> %s", __func__,
+                        GST_ELEMENT_NAME(plugin_vector_.back()),
+                        GST_ELEMENT_NAME(pulsesink_));
+                }
+            }
+        }
+    }
+#endif
+    return true;
+}
+
 bool MediaPlayerPrivate::CheckCodec(){
     ADK_LOG_DEBUG(LOGTAG " Current codec is %s\n", current_codec_.c_str());
     for (auto it = codec_topology_.CodecPluginVector.begin();  it != codec_topology_.CodecPluginVector.end(); it++){
@@ -6084,6 +6101,15 @@ uint64_t MediaPlayerPrivate::GetTotalDelay() {
     return delay_fields.gst_pipeline_delay + delay_fields.src_delay;
 }
 
+double MediaPlayerPrivate::GetDrift() {
+    auto itr = PluginNameToElement.find(adk::mediaplayerlib::kDrift);
+
+    if ((itr != PluginNameToElement.end()) && (itr->second)) {
+        g_object_get(G_OBJECT(itr->second), "drift_value", &drift_value_, NULL);
+    }
+    return drift_value_;
+}
+
 uint64_t MediaPlayerPrivate::WalkPipeline(GstElement *elt, std::string indent) {
     uint64_t latency = 0;
 
@@ -6389,61 +6415,6 @@ void MediaPlayerPrivate::GetElemProperty(GstElement *elem, std::string prop_name
     }
 }
 
-void MediaPlayerPrivate::PostProcessingStaticPropUpdate(std::string elem_name, std::string prop_name,
-    Types type, void *value) {
-    ADK_LOG_INFO("%s, " LOGTAG " %s for : %s, property : %s",
-        app_name_.c_str(), __func__, elem_name.c_str(), prop_name.c_str());
-    GstElement *elem = IsPPElementPresent(elem_name);
-
-    if (!elem) {
-        ADK_LOG_ERROR("%s, " LOGTAG " %s, %s element is null",
-            app_name_.c_str(), __func__, elem_name.c_str());
-        return;
-    }
-
-    /*
-    If element is in NULL state, set the property to element and no need to relaunch pipeline
-    If element is not in NULL state, it would be in the pipeline and need to relaunch pipeline
-          DeviceRemoved ->set the property to element -> SetSource
-    */
-    GstState elem_curState;
-    GstState elem_pending;
-    auto elem_stateChangeRet = gst_element_get_state(GST_ELEMENT(elem), &elem_curState,
-        &elem_pending, GST_CLOCK_TIME_NONE);
-    ADK_LOG_INFO(LOGTAG " %s, gst_element_get_state of element returned %d, current state : %s,"
-        " pending : %s\n", __func__, elem_stateChangeRet, gst_element_state_get_name(elem_curState),
-        gst_element_state_get_name(elem_pending));
-    if (elem_curState == GST_STATE_NULL) {
-        ADK_LOG_INFO(LOGTAG " %s, requested decoder is in NULL state", __func__);
-        SetElemProperty(elem, prop_name, type, value);
-        return;
-    }
-
-    GstState curState;
-    GstState pending;
-    auto stateChangeRet = gst_element_get_state(GST_ELEMENT(pipeline_), &curState,
-        &pending, GST_CLOCK_TIME_NONE);
-    ADK_LOG_INFO(LOGTAG " %s, gst_element_get_state of pipeline returned %d, current state : %s,"
-        " pending : %s\n",__func__, stateChangeRet, gst_element_state_get_name(curState),
-        gst_element_state_get_name(pending));
-    // Only stop if currently not stopped.
-    if (curState != GST_STATE_NULL) {
-        is_relaunch_ = true;
-        DeviceRemoved();
-        ADK_LOG_DEBUG(LOGTAG " %s, Device removal is done \n", __func__);
-    }
-
-    SetElemProperty(elem, prop_name, type, value);
-
-    if (curState != GST_STATE_NULL) {
-        if (!SetSource(player_info_)) {
-            ADK_LOG_ERROR(LOGTAG " %s, Unable to restart pipeline\n", __func__);
-        } else {
-            ADK_LOG_DEBUG(LOGTAG " %s, Able to restart pipeline\n", __func__);
-        }
-    }
-    return;
-}
 
 void MediaPlayerPrivate::DecoderStaticPropUpdate(decoder_t decoder, std::string prop_name,
     Types type, void *value, int *r) {
@@ -6503,6 +6474,63 @@ void MediaPlayerPrivate::DecoderStaticPropUpdate(decoder_t decoder, std::string 
 }
 
 #ifdef MELOD_DOLBY_PP_PLUGINS
+void MediaPlayerPrivate::PostProcessingStaticPropUpdate(std::string elem_name, std::string prop_name,
+    Types type, void *value) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s for : %s, property : %s",
+        app_name_.c_str(), __func__, elem_name.c_str(), prop_name.c_str());
+    GstElement *elem = IsPPElementPresent(elem_name);
+
+    if (!elem) {
+        ADK_LOG_ERROR("%s, " LOGTAG " %s, %s element is null",
+            app_name_.c_str(), __func__, elem_name.c_str());
+        return;
+    }
+
+    /*
+    If element is in NULL state, set the property to element and no need to relaunch pipeline
+    If element is not in NULL state, it would be in the pipeline and need to relaunch pipeline
+          DeviceRemoved ->set the property to element -> SetSource
+    */
+    GstState elem_curState;
+    GstState elem_pending;
+    auto elem_stateChangeRet = gst_element_get_state(GST_ELEMENT(elem), &elem_curState,
+        &elem_pending, GST_CLOCK_TIME_NONE);
+    ADK_LOG_INFO(LOGTAG " %s, gst_element_get_state of element returned %d, current state : %s,"
+        " pending : %s\n", __func__, elem_stateChangeRet, gst_element_state_get_name(elem_curState),
+        gst_element_state_get_name(elem_pending));
+    if (elem_curState == GST_STATE_NULL) {
+        ADK_LOG_INFO(LOGTAG " %s, requested decoder is in NULL state", __func__);
+        SetElemProperty(elem, prop_name, type, value);
+        return;
+    }
+
+    GstState curState;
+    GstState pending;
+    auto stateChangeRet = gst_element_get_state(GST_ELEMENT(pipeline_), &curState,
+        &pending, GST_CLOCK_TIME_NONE);
+    ADK_LOG_INFO(LOGTAG " %s, gst_element_get_state of pipeline returned %d, current state : %s,"
+        " pending : %s\n",__func__, stateChangeRet, gst_element_state_get_name(curState),
+        gst_element_state_get_name(pending));
+    // Only stop if currently not stopped.
+    if (curState != GST_STATE_NULL) {
+        is_relaunch_ = true;
+        DeviceRemoved();
+        ADK_LOG_DEBUG(LOGTAG " %s, Device removal is done \n", __func__);
+    }
+
+    SetElemProperty(elem, prop_name, type, value);
+
+    if (curState != GST_STATE_NULL) {
+        if (!SetSource(player_info_)) {
+            ADK_LOG_ERROR(LOGTAG " %s, Unable to restart pipeline\n", __func__);
+        } else {
+            ADK_LOG_DEBUG(LOGTAG " %s, Able to restart pipeline\n", __func__);
+        }
+    }
+    return;
+}
+
+
 void MediaPlayerPrivate::GetIDECDolbyGraph(void *value, int *r) {
     ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
     if (dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP){

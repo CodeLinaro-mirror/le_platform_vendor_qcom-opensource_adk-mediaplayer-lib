@@ -44,6 +44,7 @@ const char kIdentitySrc[] = "identity_src";
 const char kIdentitySink[] = "identity_sink";
 const char kCapsFilter[] = "capsfilter";
 const char kTppOffsetAdder[] = "mpl-ttpoffsetadder";
+const char kDrift[] = "drift";
 
 // Decoder bin element strings
 const char kAvdecDsd[] = "avdec_dsd";

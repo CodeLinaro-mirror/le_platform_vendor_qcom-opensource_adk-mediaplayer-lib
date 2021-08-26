@@ -1343,6 +1343,7 @@ class MediaPlayerPrivate {
         {adk::mediaplayerlib::kAudioConvert, NULL},
         {adk::mediaplayerlib::kCapsFilter, NULL},
         {adk::mediaplayerlib::kADspPostProc, NULL},
+        {adk::mediaplayerlib::kDrift, NULL},
     };
 
     std::map<std::string, bool> is_bm_enable{
@@ -1453,6 +1454,7 @@ class MediaPlayerPrivate {
     std::unique_ptr<adk::config::Config> config_;
     bool higher_sample_rate_flag_ = false;
     double avs_speech_volume_;
+    bool melod_stereo_virtualization_ = false;
 
     double rate_ = 1.0;
     double min_rate_ = 1.0;
@@ -1466,6 +1468,7 @@ class MediaPlayerPrivate {
     guint64 capture_interval_ = 0;
     std::string active_player_;
     std::map<std::string, std::string> player_list_;
+    double drift_value_ = 0;
 
 #ifdef BASEMACHINE_qcs40x
     int hw_channel_count_ = 0;
@@ -1538,6 +1541,7 @@ class MediaPlayerPrivate {
     int CreateSourceBin(setup_info_t info);
     bool SetSource(std::string uri);
     bool MakePPPlugins();
+    bool CreatePPTopologyElements();
 #ifdef MELOD_DOLBY_PP_PLUGINS
     int AddDolbyPP();
     void InitDolbyPP();
@@ -1654,6 +1658,8 @@ class MediaPlayerPrivate {
     bool CheckPPElement(std::string element_name);
     void GetPPTopologyInfo(std::string codec_name);
     void GetPPTopologyList();
+    // This flag is to check weather PP Topology is read or not
+    bool is_pp_topology_read = false;
     void ReadTopology();
     int HandlePPInterfaceAddedSignal(sd_bus_message *msg,
         std::string elem_name, std::string interface_name);
@@ -1898,12 +1904,15 @@ class MediaPlayerPrivate {
     uint64_t GetTotalDelay();
     //Returns the E2E TTP offset
     uint64_t GetTTPOffset();
+    //Returns the drift value
+    double GetDrift();
 
     //member variables to hold delay values
     uint64_t ddp_delay_;
     uint64_t dts_delay_;
     uint64_t neuralx_delay_;
     bool is_dap_pass_through_ = false;
+    bool is_pcm_content_ = false;
 
     // This flag is set to false by player application in case it doesn't want
     // MPL to add ttp-offset. i.e. aptx-ad codec usecase.
