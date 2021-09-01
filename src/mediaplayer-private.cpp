@@ -3047,6 +3047,16 @@ int MediaPlayerPrivate::InitElements() {
                 "device", SINKOFFLOAD0, "slave-method", 2,
                 "stream-properties", sink_props_, NULL);
     }
+    dolby_audio_convert_ =  gst_element_factory_make("audioconvert", "dolby_audio_convert");
+    dolby_caps_filter_ =  gst_element_factory_make("capsfilter", "dolby_caps_filter");
+
+    if (!dolby_audio_convert_ && !dolby_caps_filter_) {
+        gst_object_unref(dolby_audio_convert_);
+        dolby_audio_convert_ = NULL;
+        gst_object_unref(dolby_caps_filter_);
+        dolby_caps_filter_ = NULL;
+        g_printerr("couldn't create audioconvert and capsfilter element\n");
+    }
     return 0;
 }
 
@@ -4227,6 +4237,58 @@ int MediaPlayerPrivate::AddDecoderToDecoderBin(
 }
 
 #ifdef MELOD_DOLBY_PP_PLUGINS
+int MediaPlayerPrivate::EnableAudioconvertForDapPostprocessing(GstElement *element){
+
+    if (dolby_audio_convert_ && dolby_caps_filter_) {
+        GST_DEBUG_OBJECT(pipeline_, "Enabling audio_convert before DAP postprocessing");
+        ADK_LOG_DEBUG(LOGTAG "Enabling audio_convert before DAP postprocessing");
+        GST_DEBUG_OBJECT(pipeline_, "incoming caps: %s", gst_caps_to_string(caps_));
+        ADK_LOG_DEBUG(LOGTAG "incoming caps: %s", gst_caps_to_string(caps_));
+
+        GstCaps *new_caps = gst_caps_copy(caps_);
+        if (!new_caps) {
+            g_printerr("Could not create copy of incoming caps\n");
+            return -1;
+        }
+
+        /* change format to S32LE to force dolby_audio_convert */
+        GValue format = G_VALUE_INIT;
+        g_value_init(&format, G_TYPE_STRING);
+        g_value_set_string(&format, "S32LE");
+        gst_caps_set_value(new_caps, "format", &format);
+
+        GST_DEBUG_OBJECT(pipeline_, "updated caps: %s", gst_caps_to_string(new_caps));
+        ADK_LOG_DEBUG(LOGTAG "Updated compatible caps:%s", gst_caps_to_string(new_caps));
+        g_object_set(G_OBJECT(dolby_caps_filter_), "caps", new_caps, NULL);
+        gst_caps_unref(new_caps);
+
+        if (!gst_bin_add(GST_BIN(pipeline_), dolby_caps_filter_)) {
+            ADK_LOG_ERROR(LOGTAG " dolby_caps_filter is not added to pipeline\n");
+            return -1;
+        } else {
+            auto it = plugin_vector_.begin();
+            plugin_vector_.insert(it, dolby_caps_filter_);
+            bin_ele_stacks_.pipeline_stack.push(dolby_caps_filter_);
+            ADK_LOG_DEBUG(LOGTAG " dolby_caps_filter is added to pipeline\n");
+        }
+        if (!gst_bin_add(GST_BIN(pipeline_), dolby_audio_convert_)) {
+            ADK_LOG_ERROR(LOGTAG " dolby_audio_convert is not added to pipeline\n");
+            return -1;
+        } else {
+            auto it = plugin_vector_.begin();
+            plugin_vector_.insert(it, dolby_audio_convert_);
+            bin_ele_stacks_.pipeline_stack.push(dolby_audio_convert_);
+            ADK_LOG_DEBUG(LOGTAG " dolby_audio_convert is added to pipeline\n");
+        }
+        ADK_LOG_INFO(LOGTAG " size of PP plugin elements vector now is %d", plugin_vector_.size());
+    } else {
+        GST_DEBUG_OBJECT(pipeline_, "audioconvert and capsfilter are not available");
+        ADK_LOG_ERROR(LOGTAG "audioconvert and capsfilter are not available");
+        return -1;
+    }
+    return 0;
+}
+
 int MediaPlayerPrivate::LinkMelodBin(GstElement *element) {
     ADK_LOG_INFO(LOGTAG " :%s\n", __func__);
 
@@ -4424,6 +4486,7 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
     gchar *pp_name = NULL;
     GstStateChangeReturn state;
     GstElement *pp_element = NULL;
+
     g_object_get(G_OBJECT(element), "name", &name, NULL);
 #ifdef MELOD_DOLBY_PP_PLUGINS
     ADK_LOG_INFO(LOGTAG " %s:%d DRC disabled:%d\n", __func__,  __LINE__, disable_drc_);
@@ -4444,6 +4507,10 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
         dap_props.static_params.speakers = spkr_mask_;
         dap_props.static_params.is_speakers_updated = false;
         dlb_dap_update_static (&dap_props, dap_, dolby_graph_);
+        if(EnableAudioconvertForDapPostprocessing(element) < 0){
+            ADK_LOG_ERROR(LOGTAG "Could not enable audioconvert before DAP post processing in the pipeline\n");
+            return -1;
+        }
     }
 #endif
     pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "audioresampler");
@@ -4451,6 +4518,7 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
         g_object_set(G_OBJECT(pp_element), "mode", 1, NULL);
     }
 #ifdef MELOD_DOLBY_PP_PLUGINS
+    g_object_get(G_OBJECT(element), "name", &name, NULL);
     if(plugin_vector_.size() > 0){
         g_object_get(G_OBJECT(plugin_vector_[0]), "name", &pp_name, NULL);
         GST_DEBUG_OBJECT(pipeline_, "linking..%s -> %s", name, pp_name);
