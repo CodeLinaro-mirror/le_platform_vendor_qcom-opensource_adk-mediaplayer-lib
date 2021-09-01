@@ -1279,6 +1279,9 @@ class MediaPlayerPrivate {
     GstElement *playsink_ = NULL;
     GstElement *accumulator_ = NULL;
     GstElement *bm_capsfilter_ = NULL;
+    GstElement *dolby_audio_convert_ = NULL;
+    GstElement *dolby_caps_filter_ = NULL;
+
 
     // Dummy ppbin
     GstElement *postprocbin_ = NULL;
@@ -1716,6 +1719,7 @@ class MediaPlayerPrivate {
     void UpdateVolumeLeveler();
     int LinkDap(GstElement *element);
     void MelodBMInit();
+    int EnableAudioconvertForDapPostprocessing(GstElement *element);
 
     void SetupDelayProbe(GstElement *element);
     static GstPadProbeReturn DelayPadProbeCallback(
