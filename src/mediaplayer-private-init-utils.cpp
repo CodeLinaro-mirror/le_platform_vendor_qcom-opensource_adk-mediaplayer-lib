@@ -347,7 +347,7 @@ static uint64_t delayFunctionDap([[maybe_unused]] GstElement* element,
     // measured with Dolby DDP demo clip, so need to check with other formats
     // (both encoding and sample rate/size) and ~1ms of processing).
     //bool is_dap_pass_through;
-    gdouble dap_latency = 0;
+    guint32 dap_latency = 0;
     //g_object_get(G_OBJECT(element), "pass-through", &is_dap_pass_through, NULL);
     //ADK_LOG_INFO("DAP pass-through value is %d\n", is_dap_pass_through);
     if(priv->is_dap_pass_through_){
@@ -355,7 +355,13 @@ static uint64_t delayFunctionDap([[maybe_unused]] GstElement* element,
         dap_latency = 0;
     } else {
         g_print("DAP is not PASS THROUGH\n");
-        dap_latency = 12000;
+        if(priv->is_pcm_content_){
+            g_print("PCM content\n");
+            g_object_get(G_OBJECT(element), "latency", &dap_latency, nullptr);
+        } else {
+            g_print("Encoded content\n");
+            dap_latency = 12000;
+        }
     }
     return dap_latency;
 }
@@ -433,8 +439,7 @@ void MediaPlayerPrivate::InitDelayTables() {
         {mediaplayerlib::kDatDownmix, {}},      // no latency to speak of
         {mediaplayerlib::kDatDownmixPassthrough, {}},
         {mediaplayerlib::kSoundx, delayFunctionSoundx},
-        {mediaplayerlib::kMcdynamics, delayFunctionMcdynamics},
-        {mediaplayerlib::kMcdyn, {}},  // <450us
+        {mediaplayerlib::kMcdyn, delayFunctionMcdynamics},
 #ifdef BASEMACHINE_qcs40x
         {mediaplayerlib::kMelodMultibandDrc, {}},  // <100us
         {mediaplayerlib::kMelodAudioConvDrc, {}},  // <400us

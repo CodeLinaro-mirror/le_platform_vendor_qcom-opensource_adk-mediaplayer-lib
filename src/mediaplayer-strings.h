@@ -44,6 +44,7 @@ const char kIdentitySrc[] = "identity_src";
 const char kIdentitySink[] = "identity_sink";
 const char kCapsFilter[] = "capsfilter";
 const char kTppOffsetAdder[] = "mpl-ttpoffsetadder";
+const char kDrift[] = "drift";
 
 // Decoder bin element strings
 const char kAvdecDsd[] = "avdec_dsd";
@@ -153,6 +154,9 @@ const char kDtsDisableImax[] = "mediaplayer.dts_disable_imax";
 const char kDdpDelay[] = "mediaplayer.ddp_delay";
 const char kDtsDelay[] = "mediaplayer.dts_delay";
 const char kNeuralxDelay[] = "mediaplayer.neuralx_delay";
+const char kDolbyDrcReferenceLevel[] = "mediaplayer.dolby_drcreferencelevel";
+const char kDtsDrcReferenceLevel[] = "mediaplayer.dts_drcreferencelevel";
+const char kPcmDrcReferenceLevel[] = "mediaplayer.pcm_drcreferencelevel";
 }  // namespace mediaplayerlib
 }  // namespace adk
 #endif  //MEDIAPLAYER_STRINGS_H_
