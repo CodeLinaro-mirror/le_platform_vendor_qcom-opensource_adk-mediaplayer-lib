@@ -1167,6 +1167,8 @@ struct MelodBassManagementProps {
     bool spk_surr_height_right;
     uint16_t corner_freq_bass_stage1; //bmgt_par_auto_setup_t.stage1_freq
     uint16_t corner_freq_bass_stage2; //bmgt_par_auto_setup_t.stage2_freq
+    int32_t lfe_gain; //bmgt_par_lfe_sub_gain_t.lfe_gain
+    int32_t sub_gain; //bmgt_par_lfe_sub_gain_t.sub_gain
 };
 
 struct MelodDRCProps {
