@@ -333,11 +333,9 @@ static uint64_t delayFunctionDtsx([[maybe_unused]] GstElement* element,
     return latency;
 }
 #endif
-
 static uint64_t delayFunctionAac([[maybe_unused]] GstElement* element) {
-    return 5000;
+    return 30000;
 }
-
 static uint64_t delayFunctionMp3([[maybe_unused]] GstElement* element) {
     return 5000;
 }

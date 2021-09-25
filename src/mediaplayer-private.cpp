@@ -6239,8 +6239,13 @@ uint64_t MediaPlayerPrivate::WalkPipeline(GstElement *elt, std::string indent) {
         name = adk::mediaplayerlib::kADspPostProc;
     }
 
+    // To handle the multi-instance availability for avdec decoder plugin
+    if(name.rfind(adk::mediaplayerlib::kAacDecoder, 0) == 0){
+        name = adk::mediaplayerlib::kAacDecoder;
+    }
     // Add this element latency
     auto delay_iter = delay_map_.find(name);
+
     if (delay_iter == delay_map_.end()) {
         ADK_LOG_DEBUG(LOGTAG "  %s - %s: delay = %" PRIu64 " (no delay function)", indent.c_str(), element_name.c_str(), latency);
     } else if (!delay_iter->second) {
