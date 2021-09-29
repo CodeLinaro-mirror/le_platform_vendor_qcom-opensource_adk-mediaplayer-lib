@@ -3997,7 +3997,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                             return GST_PAD_PROBE_DROP;
                         }
                         ADK_LOG_INFO(LOGTAG " Bass management audioconvert Setting to playing state successfull\n");
-                        state = gst_element_set_state(priv->bm_capsfilter_, GST_STATE_PLAYING);
+                        state = gst_element_set_state(priv->melod_capsfilter_bm_, GST_STATE_PLAYING);
                         if (state == GST_STATE_CHANGE_FAILURE) {
                             ADK_LOG_ERROR(LOGTAG "bm_capsfilter Setting to playing state failed \n");
                             ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
@@ -4375,20 +4375,12 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
     if(is_melod_bm_present_){
         ADK_LOG_DEBUG(LOGTAG "Melod BM is present in topology for PCM\n");
 
-        std::string channel_str, key;
-        std::vector<std::string> channel_vector;
-        for (int i = 0; (i < hw_channel_count_); i++) {
-            key = "audio.manager.zone1.profile_1.ch_list." + std::to_string(i) + ".ch_label";
-            audiomanager_config_->Read(&channel_str, key);
-            channel_vector.push_back(channel_str);
-        }
-
-        g_print(" Channal vector from db is:\n");
-        for (auto i = channel_vector.begin(); i != channel_vector.end(); ++i)
+         g_print(" Channal vector from db is:\n");
+        for (auto i = channel_string_.begin(); i != channel_string_.end(); ++i)
             std::cout << *i << "\t";
         g_print("\n");
 
-        guint64 channel_mask = GetChannelMaskFromChannelMap(hw_channel_count_, channel_vector);
+        guint64 channel_mask = GetChannelMaskFromChannelMap(hw_channel_count_, channel_string_);
         ADK_LOG_DEBUG(" The hw channel count at end is %d\n", hw_channel_count_);
         ADK_LOG_DEBUG(" The channel mask from calculation is %0x\n", channel_mask);
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "channel mask from calculation is = %0x", channel_mask);
@@ -4402,13 +4394,8 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
                 "format", G_TYPE_STRING, "S32LE",
                 "layout", G_TYPE_STRING, "interleaved",
                 NULL);
-            bm_capsfilter_ = gst_element_factory_make("capsfilter", "bm_capsfilter");
-            if(!bm_capsfilter_){
-                ADK_LOG_ERROR(LOGTAG "Couldn't create bm_capsfilter\n");
-                return -1;
-            }
             /* Set caps */
-            g_object_set(G_OBJECT(bm_capsfilter_), "caps", i_caps_bm, NULL);
+            g_object_set(G_OBJECT(melod_capsfilter_bm_), "caps", i_caps_bm, NULL);
             GValue v = G_VALUE_INIT;
             g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
             g_object_set_property(G_OBJECT(melod_audioconvert_bm_), "mix-matrix", &v);
@@ -4423,12 +4410,12 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
                 bin_ele_stacks_.pipeline_stack.push(melod_audioconvert_bm_);
             }
 
-            if(!gst_bin_add(GST_BIN(pipeline_), bm_capsfilter_)){
+            if(!gst_bin_add(GST_BIN(pipeline_), melod_capsfilter_bm_)){
                 ADK_LOG_ERROR(LOGTAG "bm_capsfilter is not added pipeline\n");
                 return -1;
             } else {
                 ADK_LOG_INFO(LOGTAG "bm_capsfilter is added pipeline\n");
-                bin_ele_stacks_.pipeline_stack.push(bm_capsfilter_);
+                bin_ele_stacks_.pipeline_stack.push(melod_capsfilter_bm_);
             }
 
             if(!gst_bin_add(GST_BIN(pipeline_), melod_bassmanagement_)){
@@ -4446,14 +4433,14 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
                 return -1;
             }
             ADK_LOG_DEBUG(LOGTAG " Linking audioconvert to capsfilter\n");
-            if (!gst_element_link_pads(melod_audioconvert_bm_, "src", bm_capsfilter_, "sink")) {
+            if (!gst_element_link_pads(melod_audioconvert_bm_, "src", melod_capsfilter_bm_, "sink")) {
                 ADK_LOG_ERROR(LOGTAG "Couldn't link audioconvert and bm_capsfilter\n");
                 return -1;
             } else {
                 ADK_LOG_DEBUG(LOGTAG "linked audioconvert and capsfilter\n");
             }
             ADK_LOG_DEBUG(LOGTAG " Linking capsfilter to melod bassmanagement\n");
-            if (!gst_element_link_pads(bm_capsfilter_, "src", melod_bassmanagement_, "sink")) {
+            if (!gst_element_link_pads(melod_capsfilter_bm_, "src", melod_bassmanagement_, "sink")) {
                 ADK_LOG_ERROR(LOGTAG "Couldn't link bm_scapsfilter to melod bassmanagement\n");
                 return -1;
             } else {
