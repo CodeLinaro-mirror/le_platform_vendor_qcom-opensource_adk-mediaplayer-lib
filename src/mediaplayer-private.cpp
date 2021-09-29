@@ -3011,6 +3011,8 @@ int MediaPlayerPrivate::InitElements() {
         //g_object_set(G_OBJECT(pulsedirectsrc_), "provide-clock", FALSE, NULL );
         g_object_set(G_OBJECT(livesrc_parsers_.stream_detect),
             "interpolate-timestamp", TRUE, NULL);
+         g_object_set(G_OBJECT(livesrc_parsers_.pcm_stream_detect),
+            "interpolate-timestamp", TRUE, NULL);
     } else {
         if (latency_ == LATENCY_LOW)
             g_object_set(G_OBJECT(pulsesrc_), "stream-flags", 0x0000220f,
