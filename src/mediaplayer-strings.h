@@ -53,7 +53,7 @@ const char kMatDecoder[] = "mat_decoder";
 const char kTrueHdDecoder[] = "truehd_decoder";
 const char kDtsxDecoder[] = "dtsx_decoder";
 const char kOar[] = "oar";
-const char kAacDecoder[] = "aac_decoder";
+const char kAacDecoder[] = "avdec_aac";
 const char kMp3Decoder[] = "mp3_decoder";
 
 // Codec format strings
