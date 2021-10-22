@@ -3186,6 +3186,22 @@ void MediaPlayerPrivate::EmptyMelodBin() {
         if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_bassmanagement_))
             ADK_LOG_WARNING(LOGTAG " failed to remove melod_bassmanagement");
     }
+    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodcapsfilterformat")) {
+        if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_capsfilter_format_))
+            ADK_LOG_WARNING(LOGTAG " failed to remove melodcapsfilterformat");
+    }
+    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodcapsfiltermatrix")) {
+        if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_capsfilter_matrix_))
+            ADK_LOG_WARNING(LOGTAG " failed to remove melodcapsfiltermatrix");
+    }
+    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodcapsfilteraround")) {
+        if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_capsfilter_around_))
+            ADK_LOG_WARNING(LOGTAG " failed to remove melodcapsfilteraround");
+    }
+    if (gst_bin_get_by_name(GST_BIN(melod_postproc_bin_), "melodcapsfilterbassmanagement")) {
+        if (!gst_bin_remove(GST_BIN(melod_postproc_bin_), melod_capsfilter_bm_))
+            ADK_LOG_WARNING(LOGTAG " failed to remove melodcapsfilterbassmanagement");
+    }
 }
 
 void MediaPlayerPrivate::MelodLink() {
