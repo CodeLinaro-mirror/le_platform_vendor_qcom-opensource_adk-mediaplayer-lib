@@ -213,6 +213,8 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"BassManagementSpkSurrHeightRight", std::make_tuple(GstElemPropType::kPointer, "surr_h_right", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "surr_h_right", _1, true))},
         {"BassManagementCornerFreqBassStage1", std::make_tuple(GstElemPropType::kPointer, "freq_stage1", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "freq_stage1", _1, true))},
         {"BassManagementCornerFreqBassStage2", std::make_tuple(GstElemPropType::kPointer, "freq_stage2", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "freq_stage2", _1, true))},
+        {"BassManagementLFEGain", std::make_tuple(GstElemPropType::kPointer, "lfe_gain", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "lfe_gain", _1, true))},
+        {"BassManagementSUBGain", std::make_tuple(GstElemPropType::kPointer, "sub_gain", Types::kVoidptr, std::bind(&MediaPlayerPrivate::BMHelper, this, "sub_gain", _1, true))},
 
         {"DRCEnable", std::make_tuple(GstElemPropType::kPointer, "enable", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DRCHelper, this, "enable", _1, true))},
         {"DRCMode", std::make_tuple(GstElemPropType::kPointer, "mode", Types::kVoidptr, std::bind(&MediaPlayerPrivate::DRCHelper, this, "mode", _1, true))},
@@ -331,11 +333,9 @@ static uint64_t delayFunctionDtsx([[maybe_unused]] GstElement* element,
     return latency;
 }
 #endif
-
 static uint64_t delayFunctionAac([[maybe_unused]] GstElement* element) {
-    return 5000;
+    return 30000;
 }
-
 static uint64_t delayFunctionMp3([[maybe_unused]] GstElement* element) {
     return 5000;
 }
@@ -529,6 +529,8 @@ void MediaPlayerPrivate::MelodPropInitialize() {
     am_melod_props_.bass_management.spk_surr_height_right = false;
     am_melod_props_.bass_management.corner_freq_bass_stage1 = 100;
     am_melod_props_.bass_management.corner_freq_bass_stage2 = 250;
+    am_melod_props_.bass_management.lfe_gain = 424433723; //0x194c583b
+    am_melod_props_.bass_management.sub_gain = 134217728; //0x8000000
 
     am_melod_props_.drc.enable = 1;
     am_melod_props_.drc.mode = "night_plus";
