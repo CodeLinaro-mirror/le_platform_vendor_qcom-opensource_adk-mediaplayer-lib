@@ -746,4 +746,355 @@ void MediaPlayerPrivate::SetPropertiesFromDB() {
     }
 #endif
 }
+
+void MediaPlayerPrivate::InitDbusPPInfo() {
+    using std::placeholders::_1;
+    using std::placeholders::_2;
+    // For better readability, every entry of DTable, is intentionally arranged as follows:
+    // Line 1: <Dbus property name>
+    // Line 2: <property name, property type>
+    // Line 3: <get API, if any>
+    // Line 4: <set API, if any>
+    DTable dap_prop_match = {
+        {"Mode",
+            std::make_tuple("dap-profile", Types::kInt32,
+            nullptr,
+            nullptr)
+        },
+        {"SpeakerPresenceMask",
+            std::make_tuple("", Types::kUint64,
+            std::bind(&MediaPlayerPrivate::GetDapSpeakerPresenceMask, this, _1, _2),
+            nullptr)
+        },
+        {"VirtualizationMode",
+            std::make_tuple("virtualizer-enable", Types::kInt32,
+            nullptr,
+            nullptr)
+        },
+        {"FrontSpeakerAngle",
+            std::make_tuple("virtualizer", Types::kUint32,
+            std::bind(&MediaPlayerPrivate::GetDapVirtualizerProp, this, "FrontSpeakerAngle", _1, _2),
+            nullptr)
+        },
+        {"SurroundSpeakerAngle",
+            std::make_tuple("virtualizer", Types::kUint32,
+            std::bind(&MediaPlayerPrivate::GetDapVirtualizerProp, this, "SurroundSpeakerAngle", _1, _2),
+            nullptr)
+        },
+        {"RearSurroundSpeaker",
+            std::make_tuple("virtualizer", Types::kUint32,
+            std::bind(&MediaPlayerPrivate::GetDapVirtualizerProp, this, "RearSurroundSpeaker", _1, _2),
+            nullptr)
+        },
+        {"HeightSpeakerAngle",
+            std::make_tuple("virtualizer", Types::kUint32,
+            std::bind(&MediaPlayerPrivate::GetDapVirtualizerProp, this, "HeightSpeakerAngle", _1, _2),
+            nullptr)
+        },
+        {"RearHeightSpeakerAngle",
+            std::make_tuple("virtualizer", Types::kUint32,
+            std::bind(&MediaPlayerPrivate::GetDapVirtualizerProp, this, "RearHeightSpeakerAngle", _1, _2),
+            nullptr)
+        },
+        {"HeightFilterEn",
+            std::make_tuple("", Types::kBool,
+            std::bind(&MediaPlayerPrivate::GetDapHeightFilterEn, this, _1, _2),
+            nullptr)
+        },
+        {"VolLevelerEnable",
+            std::make_tuple("volume-leveler", Types::kBool,
+            std::bind(&MediaPlayerPrivate::GetDapVolumeLevelerProp, this, "VolLevelerEnable", _1, _2),
+            nullptr)
+        },
+        {"VolLevelerAmount",
+            std::make_tuple("volume-leveler", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetDapVolumeLevelerProp, this, "VolLevelerAmount", _1, _2),
+            nullptr)
+        },
+        {"VolLevelerInTarget",
+            std::make_tuple("volume-leveler", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetDapVolumeLevelerProp, this, "VolLevelerInTarget", _1, _2),
+            nullptr)
+        },
+        {"VolLevelerOutTarget",
+            std::make_tuple("volume-leveler", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetDapVolumeLevelerProp, this, "VolLevelerOutTarget", _1, _2),
+            nullptr)
+        },
+        {"UpmixEnable",
+            std::make_tuple("surround-decoder-enable", Types::kBool,
+            nullptr,
+            nullptr)
+        },
+        {"Vmcal",
+            std::make_tuple("volume-modeler-calibration", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetDapVmcal, this, _1, _2),
+            nullptr)
+        },
+        {"XmlFile",
+            std::make_tuple("xml-file-location", Types::kStr,
+            nullptr,
+            nullptr)
+        },
+        {"IntelligentEqEnable",
+            std::make_tuple("intelligent-equilizer", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetDapIntelligentEquilizerProp, this, "IntelligentEqEnable", _1, _2),
+            nullptr)
+        },
+        {"IntelligentEqAmount",
+            std::make_tuple("intelligent-equilizer", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetDapIntelligentEquilizerProp, this, "IntelligentEqAmount", _1, _2),
+            nullptr)
+        },
+        {"DialogueEnhancerEnable",
+            std::make_tuple("dialog-enhancer", Types::kBool,
+            std::bind(&MediaPlayerPrivate::GetDapDialogEnhancerProp, this, "DialogueEnhancerEnable", _1, _2),
+            nullptr)
+        },
+        {"DialogueEnhancerAmount",
+            std::make_tuple("dialog-enhancer", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetDapDialogEnhancerProp, this, "DialogueEnhancerAmount", _1, _2),
+            nullptr)
+        },
+        {"DialogueEnhancerDucking",
+            std::make_tuple("dialog-enhancer", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetDapDialogEnhancerProp, this, "DialogueEnhancerDucking", _1, _2),
+            nullptr)
+        },
+        {"SurroundBoost",
+            std::make_tuple("surround-boost", Types::kInt32,
+            nullptr,
+            nullptr)
+        },
+        {"CenterSpread",
+            std::make_tuple("surround-decoder-center-spreading-enable", Types::kBool,
+            nullptr,
+            nullptr)
+        },
+        {"DialogEnhancerEnable",
+            std::make_tuple("media-intelligence", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetDapMediaIntelligenceProp, this, "DialogEnhancerEnable", _1, _2),
+            nullptr)
+        },
+        {"MiVolLevelerEnable",
+            std::make_tuple("media-intelligence", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetDapMediaIntelligenceProp, this, "MiVolLevelerEnable", _1, _2),
+            nullptr)
+        },
+        {"IntEqEnable",
+            std::make_tuple("media-intelligence", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetDapMediaIntelligenceProp, this, "IntEqEnable", _1, _2),
+            nullptr)
+        },
+        {"SurroundCompressorEnable",
+            std::make_tuple("media-intelligence", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetDapMediaIntelligenceProp, this, "SurroundCompressorEnable", _1, _2),
+            nullptr)
+        },
+        {"VolumeModelerEnable",
+            std::make_tuple("volume-modeler-enable", Types::kBool,
+            nullptr,
+            nullptr)
+        },
+        {"VolumeMaxBoost",
+            std::make_tuple("volume-boost", Types::kInt32,
+            nullptr,
+            nullptr)
+        },
+        {"BassExtractionEnable",
+            std::make_tuple("bass-extraction-enable", Types::kBool,
+            nullptr,
+            nullptr)
+        },
+        {"BassLfeGain",
+            std::make_tuple("bass-extraction-lfe-gain", Types::kInt32,
+            nullptr,
+            nullptr)
+        },
+        {"BassCutoffFreq",
+            std::make_tuple("bass-extraction-cutoff-freq", Types::kInt32,
+            nullptr,
+            nullptr)
+        },
+        {"BassEnhancementEnable",
+            std::make_tuple("bass-enhancer", Types::kBool,
+            std::bind(&MediaPlayerPrivate::GetDapBassEnhancerProp, this, "BassEnhancementEnable", _1, _2),
+            nullptr)
+        },
+        {"BassEnhancementBoost",
+            std::make_tuple("bass-enhancer", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetDapBassEnhancerProp, this, "BassEnhancementBoost", _1, _2),
+            nullptr)
+        },
+        {"BassEnhancementCutoffFreq",
+            std::make_tuple("bass-enhancer", Types::kUint32,
+            std::bind(&MediaPlayerPrivate::GetDapBassEnhancerProp, this, "BassEnhancementCutoffFreq", _1, _2),
+            nullptr)
+        },
+        {"BassEnhancementWidth",
+            std::make_tuple("bass-enhancer", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetDapBassEnhancerProp, this, "BassEnhancementWidth", _1, _2),
+            nullptr)
+        },
+        {"PreGain",
+            std::make_tuple("pregain", Types::kInt32,
+            nullptr,
+            nullptr)
+        },
+        {"PostGain",
+            std::make_tuple("post-gain", Types::kInt32,
+            nullptr,
+            nullptr)
+        },
+        {"SystemGain",
+            std::make_tuple("system-gain", Types::kInt32,
+            nullptr,
+            nullptr)
+        },
+        {"CalibrationBoost",
+            std::make_tuple("calibration-boost", Types::kInt32,
+            nullptr,
+            nullptr)
+        },
+        {"AudioRegulatorEnable",
+            std::make_tuple("audio-regulator", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetDapAudioRegulatorProp, this, "AudioRegulatorEnable", _1, _2),
+            nullptr)
+        },
+        {"RegulatorSpeakerDistortionEnable",
+            std::make_tuple("audio-regulator", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetDapAudioRegulatorProp, this, "RegulatorSpeakerDistortionEnable", _1, _2),
+            nullptr)
+        },
+        {"RegulatorRelaxationAmount",
+            std::make_tuple("audio-regulator", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetDapAudioRegulatorProp, this, "RegulatorRelaxationAmount", _1, _2),
+            nullptr)
+        },
+        {"RegulatorTimbrePreservation",
+            std::make_tuple("audio-regulator", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetDapAudioRegulatorProp, this, "RegulatorTimbrePreservation", _1, _2),
+            nullptr)
+        },
+        {"VlampEn",
+            std::make_tuple("", Types::kInt32,
+            std::bind(&MediaPlayerPrivate::GetDapVlampEnProp, this, _1, _2),
+            nullptr)
+        },
+        {"EndpointName",
+            std::make_tuple("xml-endpoint", Types::kStr,
+            nullptr,
+            nullptr)
+        },
+        {"MediaIntelligenceEnable",
+            std::make_tuple("disable-mi-process", Types::kBool,
+            nullptr,
+            nullptr)
+        },
+    };
+
+    //sd-bus vtables for properties that adk-mediaplayer-lib is exposing on Dbus
+    static const sd_bus_vtable dap_dbus_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_PROPERTY("Mode", "y",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("SpeakerPresenceMask", "t",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("VirtualizationMode", "y",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("FrontSpeakerAngle", "y",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("SurroundSpeakerAngle", "y",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("RearSurroundSpeaker", "y",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("HeightSpeakerAngle", "y",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("RearHeightSpeakerAngle", "y",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("HeightFilterEn", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("VolLevelerEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("VolLevelerAmount", "y",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("VolLevelerInTarget", "i",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("VolLevelerOutTarget", "i",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("UpmixEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("Vmcal", "d",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("XmlFile", "s",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("IntelligentEqEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("IntelligentEqAmount", "y",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("DialogueEnhancerEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("DialogueEnhancerAmount", "y",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("DialogueEnhancerDucking", "y",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("SurroundBoost", "y",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("CenterSpread", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("DialogEnhancerEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("MiVolLevelerEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("IntEqEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("SurroundCompressorEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("VolumeModelerEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("VolumeMaxBoost", "i",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("BassExtractionEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("BassLfeGain", "i",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("BassCutoffFreq", "i",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("BassEnhancementEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("BassEnhancementBoost", "i",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("BassEnhancementCutoffFreq", "i",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("BassEnhancementWidth", "i",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("PreGain", "i",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("PostGain", "i",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("SystemGain", "i",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("CalibrationBoost", "y",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("AudioRegulatorEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("RegulatorSpeakerDistortionEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("RegulatorRelaxationAmount", "y",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("RegulatorTimbrePreservation", "y",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("VlampEn", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("EndpointName", "s",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("MediaIntelligenceEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_VTABLE_END};
+
+    dbus_info_for_pp = {
+        {std::string(adk::mediaplayerlib::kDap), std::make_tuple(dap_dbus_vtable, std::string(adk::mediaplayerlib::kDap), dap_prop_match)}
+    };
+}
+
 }  // namespace adk

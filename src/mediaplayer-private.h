@@ -2077,6 +2077,26 @@ class MediaPlayerPrivate {
         GVariant *parameters, gpointer user_data);
     void UpdateProperty(std::string name);
 #endif
+
+    //map {name used in dbus interface of pp: vtable of pp,
+    //        name used during factory make of pp gstreamer element, DTable of pp}
+    std::unordered_map<std::string, std::tuple<const sd_bus_vtable *, std::string, DTable>>
+        dbus_info_for_pp;
+    void InitDbusPPInfo();
+    void DbusMPLInit();
+    static int pp_get_property(sd_bus *bus, const char *path, const char *interface,
+        const char *property, sd_bus_message *reply, void *userdata, sd_bus_error *error);
+    void GetDapSpeakerPresenceMask(void *value, int *r);
+    void GetDapVirtualizerProp(std::string property, void *value, int *r);
+    void GetDapHeightFilterEn(void *value, int *r);
+    void GetDapVolumeLevelerProp(std::string property, void *value, int *r);
+    void GetDapVmcal(void *value, int *r);
+    void GetDapIntelligentEquilizerProp(std::string property, void *value, int *r);
+    void GetDapDialogEnhancerProp(std::string property, void *value, int *r);
+    void GetDapMediaIntelligenceProp(std::string property, void *value, int *r);
+    void GetDapBassEnhancerProp(std::string property, void *value, int *r);
+    void GetDapAudioRegulatorProp(std::string property, void *value, int *r);
+    void GetDapVlampEnProp(void *value, int *r);
 };
 }  // namespace adk
 
