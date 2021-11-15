@@ -1495,6 +1495,42 @@ void MediaPlayerPrivate::BMHelper(std::string key, void *value_p, bool update_fr
             ADK_LOG_INFO(LOGTAG "%s, am_melod_props_.bass_management.sub_gain "
                 "updated to %d",__func__, am_melod_props_.bass_management.sub_gain);
         }
+    } else if (key.compare("input_gain") == 0) {
+        bmgt_par_io_gain_param_t *payload_ptr = NULL;
+        g_object_get(
+            G_OBJECT(melod_bassmanagement_), "io-gain", &payload_ptr, NULL);
+        if (payload_ptr) {
+            payload_ptr->input_gain = *static_cast<int32_t *>(value_p);
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %d \n", payload_ptr->input_gain);
+            ADK_LOG_INFO(LOGTAG " value %d \n", payload_ptr->input_gain);
+            g_object_set(
+                G_OBJECT(melod_bassmanagement_), "io-gain", payload_ptr, NULL);
+            g_free(payload_ptr);
+        }
+        if (update_from_audio_manager) {
+            am_melod_props_.bass_management.input_gain =
+                *static_cast<int32_t *>(value_p);
+            ADK_LOG_INFO(LOGTAG "%s, am_melod_props_.bass_management.input_gain "
+                "updated to %d",__func__, am_melod_props_.bass_management.input_gain);
+        }
+    } else if (key.compare("output_gain") == 0) {
+        bmgt_par_io_gain_param_t *payload_ptr = NULL;
+        g_object_get(
+            G_OBJECT(melod_bassmanagement_), "io-gain", &payload_ptr, NULL);
+        if (payload_ptr) {
+            payload_ptr->output_gain = *static_cast<int32_t *>(value_p);
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %d \n", payload_ptr->output_gain);
+            ADK_LOG_INFO(LOGTAG " value %d \n", payload_ptr->output_gain);
+            g_object_set(
+                G_OBJECT(melod_bassmanagement_), "io-gain", payload_ptr, NULL);
+            g_free(payload_ptr);
+        }
+        if (update_from_audio_manager) {
+            am_melod_props_.bass_management.output_gain =
+                *static_cast<int32_t *>(value_p);
+            ADK_LOG_INFO(LOGTAG "%s, am_melod_props_.bass_management.output_gain "
+                "updated to %d",__func__, am_melod_props_.bass_management.output_gain);
+        }
     } else {
         ADK_LOG_ERROR(LOGTAG " key %s not supported", key);
     }
@@ -1973,6 +2009,14 @@ void MediaPlayerPrivate::MelodBMInit(){
     ADK_LOG_INFO(LOGTAG "%s am_melod_props_.bass_management.sub_gain value : %d",
         __func__, am_melod_props_.bass_management.sub_gain);
     BMHelper("sub_gain", &am_melod_props_.bass_management.sub_gain);
+
+    ADK_LOG_INFO(LOGTAG "%s am_melod_props_.bass_management.input_gain value : %d",
+        __func__, am_melod_props_.bass_management.input_gain);
+    BMHelper("input_gain", &am_melod_props_.bass_management.input_gain);
+
+    ADK_LOG_INFO(LOGTAG "%s am_melod_props_.bass_management.output_gain value : %d",
+        __func__, am_melod_props_.bass_management.output_gain);
+    BMHelper("output_gain", &am_melod_props_.bass_management.output_gain);
 }
 
 
@@ -2219,6 +2263,14 @@ void MediaPlayerPrivate::MelodInit() {
         ADK_LOG_INFO(LOGTAG "%s am_melod_props_.bass_management.sub_gain value : %d",
             __func__, am_melod_props_.bass_management.sub_gain);
         BMHelper("sub_gain", &am_melod_props_.bass_management.sub_gain);
+
+        ADK_LOG_INFO(LOGTAG "%s am_melod_props_.bass_management.input_gain value : %d",
+            __func__, am_melod_props_.bass_management.input_gain);
+        BMHelper("input_gain", &am_melod_props_.bass_management.input_gain);
+
+        ADK_LOG_INFO(LOGTAG "%s am_melod_props_.bass_management.output_gain value : %d",
+            __func__, am_melod_props_.bass_management.output_gain);
+        BMHelper("output_gain", &am_melod_props_.bass_management.output_gain);
     }
 }  // namespace adk
 #endif  // MELOD_DOLBY_PP_PLUGINS
