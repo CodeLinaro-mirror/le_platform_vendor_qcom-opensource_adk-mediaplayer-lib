@@ -1170,6 +1170,8 @@ struct MelodBassManagementProps {
     uint16_t corner_freq_bass_stage2; //bmgt_par_auto_setup_t.stage2_freq
     int32_t lfe_gain; //bmgt_par_lfe_sub_gain_t.lfe_gain
     int32_t sub_gain; //bmgt_par_lfe_sub_gain_t.sub_gain
+    int32_t input_gain; //bmgt_par_io_gain_param_t.input_gain
+    int32_t output_gain; //bmgt_par_io_gain_param_t.output_gain
 };
 
 struct MelodDRCProps {
