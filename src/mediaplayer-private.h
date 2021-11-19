@@ -37,6 +37,7 @@
 #include <stdint.h>
 #include <semaphore.h>
 #include <unistd.h>
+#include <iostream>
 
 
 #ifdef BASEMACHINE_qcs40x
@@ -1167,6 +1168,8 @@ struct MelodBassManagementProps {
     bool spk_surr_height_right;
     uint16_t corner_freq_bass_stage1; //bmgt_par_auto_setup_t.stage1_freq
     uint16_t corner_freq_bass_stage2; //bmgt_par_auto_setup_t.stage2_freq
+    int32_t lfe_gain; //bmgt_par_lfe_sub_gain_t.lfe_gain
+    int32_t sub_gain; //bmgt_par_lfe_sub_gain_t.sub_gain
 };
 
 struct MelodDRCProps {
@@ -1279,6 +1282,9 @@ class MediaPlayerPrivate {
     GstElement *playsink_ = NULL;
     GstElement *accumulator_ = NULL;
     GstElement *bm_capsfilter_ = NULL;
+    GstElement *dolby_audio_convert_ = NULL;
+    GstElement *dolby_caps_filter_ = NULL;
+
 
     // Dummy ppbin
     GstElement *postprocbin_ = NULL;
@@ -1327,6 +1333,10 @@ class MediaPlayerPrivate {
     GstElement *melod_audioconvert_matrix_ = NULL;
     GstElement *melod_audioconvert_around_ = NULL;
     GstElement *melod_audioconvert_bm_ = NULL;
+    GstElement *melod_capsfilter_format_ = NULL;
+    GstElement *melod_capsfilter_matrix_ = NULL;
+    GstElement *melod_capsfilter_around_ = NULL;
+    GstElement *melod_capsfilter_bm_ = NULL;
     // flag to check presence of bm in db/config tool for live source path
     bool is_melod_bm_present_ = false;
     // dont add DRC in melodBin when "Regular dolby graph" being used.
@@ -1454,7 +1464,13 @@ class MediaPlayerPrivate {
     std::unique_ptr<adk::config::Config> config_;
     bool higher_sample_rate_flag_ = false;
     double avs_speech_volume_;
+    // to read from db whether to enable melod stereo virtualization or not
     bool melod_stereo_virtualization_ = false;
+
+    // to read the drc reference levels per stream from db
+    int16_t dolby_drc_reference_level_;
+    int16_t dts_drc_reference_level_;
+    int16_t pcm_drc_reference_level_;
 
     double rate_ = 1.0;
     double min_rate_ = 1.0;
@@ -1477,6 +1493,7 @@ class MediaPlayerPrivate {
     std::unique_ptr<adk::config::Config> audiomanager_config_;
     // max channels supported by bass management is 12
     std::vector<uint16_t> channel_position_;
+    std::vector<std::string> channel_string_;
 #endif
 
     std::function<void(MediaPlayer::ErrorType error_type, std::string error_msg,
@@ -1531,6 +1548,7 @@ class MediaPlayerPrivate {
     void ParseDbusReplyDSPTopologies(sd_bus_message *reply);
     void setSnakeTopoProps(GstElement *element, uint32_t topo_id);
     bool HandleNonMusicStreamVolume(std::string name);
+    void ReadDRCreferenceLevelfromDB();
 
  public:
     MediaPlayerPrivate();
@@ -1700,6 +1718,8 @@ class MediaPlayerPrivate {
         GstPad *pad, gpointer user_data);
     static GstPadProbeReturn MelodBinPadProbeCallback(
         GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
+    static GstPadProbeReturn MelodFlushProbeCallback(
+        GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
     int LinkSink(GstElement *element);
     int AddDecoderToDecoderBin(GstElement *stream_parser, GstElement *element);
     bool AddMelodBinToPipeline();
@@ -1707,6 +1727,7 @@ class MediaPlayerPrivate {
     void UpdateVolumeLeveler();
     int LinkDap(GstElement *element);
     void MelodBMInit();
+    int EnableAudioconvertForDapPostprocessing(GstElement *element);
 
     void SetupDelayProbe(GstElement *element);
     static GstPadProbeReturn DelayPadProbeCallback(
