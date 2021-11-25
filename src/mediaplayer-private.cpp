@@ -341,6 +341,9 @@ gboolean MediaPlayerPrivate::BusCallback(
                      */
                     GST_CAT_ERROR(GST_CAT_DEFAULT, "%s", error->message);
                     ADK_LOG_ERROR(LOGTAG "ERROR:%s", error->message);
+                    ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                    priv->pipeline_mutex_.unlock();
                     return false;
                 } else if (g_error_matches(error, GST_STREAM_ERROR,
                                GST_STREAM_ERROR_DECODE)) {
@@ -3682,7 +3685,13 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         state = gst_element_set_state(GST_ELEMENT(decoder), GST_STATE_PLAYING);
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "state change of pipeline is %d\n", state);
         ADK_LOG_INFO(LOGTAG "state change of pipeline is %d\n", state);
-
+        if (state == GST_STATE_CHANGE_FAILURE) {
+        ADK_LOG_ERROR(LOGTAG "decoder Setting to playing state failed \n");
+            ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+            priv->pipeline_mutex_.unlock();
+            return GST_PAD_PROBE_DROP;
+        }
         return GST_PAD_PROBE_PASS;
     }
 #ifdef MELOD_DOLBY_PP_PLUGINS
@@ -3758,6 +3767,13 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     state = gst_element_set_state(GST_ELEMENT(priv->pipeline_), GST_STATE_PLAYING);
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "state change of pipeline is %d\n", state);
     ADK_LOG_INFO(LOGTAG "state change of pipeline is %d\n", state);
+    if (state == GST_STATE_CHANGE_FAILURE) {
+        ADK_LOG_ERROR(LOGTAG "pipeline Setting to playing state failed \n");
+        ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+        priv->pipeline_mutex_.unlock();
+        return GST_PAD_PROBE_DROP;
+    }
     return GST_PAD_PROBE_PASS;
 }
 
@@ -3946,6 +3962,14 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 ADK_LOG_INFO(LOGTAG "unblocking pcmdetector blocked pad");
                 state = gst_element_set_state(
                     GST_ELEMENT(priv->pipeline_), GST_STATE_PLAYING);
+                if(state == GST_STATE_CHANGE_FAILURE){
+                    ADK_LOG_ERROR(LOGTAG " pipeline setting to PLAYING state failed \n");
+                    GST_CAT_ERROR(GST_CAT_DEFAULT, "pipeline setting to PLAYING state failed \n");
+                    ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                    priv->pipeline_mutex_.unlock();
+                    return GST_PAD_PROBE_DROP;
+                }
                 return GST_PAD_PROBE_PASS;
 
             } else
