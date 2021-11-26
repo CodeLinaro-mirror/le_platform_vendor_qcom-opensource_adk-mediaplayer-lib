@@ -132,6 +132,7 @@ MediaPlayerPrivate::MediaPlayerPrivate() {
     InitPPPropMatchTables();
     DapPropInitialize();
     MelodPropInitialize();
+    InitDbusPPInfo();
 #endif
     InitDelayTables();
     SetPropertiesFromDB();
@@ -9199,5 +9200,194 @@ void MediaPlayerPrivate::gst_set_both_channel_playback (MediaPlayerPrivate *priv
     return;
 }
 #endif /* DUALMONO_ENABLED */
+
+void MediaPlayerPrivate::GetDapSpeakerPresenceMask(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    *(static_cast<uint64_t *>(value)) = dap_props.static_params.updated_speakers;
+}
+
+void MediaPlayerPrivate::GetDapVirtualizerProp(std::string property, void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+
+    virtualizer_t *virtualizer = NULL;
+    g_object_get(G_OBJECT(dap_), "virtualizer", &virtualizer, NULL);
+    if (!virtualizer) {
+        ADK_LOG_ERROR(LOGTAG "%s, could not retrieve virtualizer gst property of dap", __func__);
+        *r =-1;
+    } else {
+        if (property == "FrontSpeakerAngle") {
+            *(static_cast<uint32_t *>(value)) = virtualizer->virtualizer_front_speaker_angle;
+        } else if (property == "SurroundSpeakerAngle") {
+            *(static_cast<uint32_t *>(value)) = virtualizer->virtualizer_surround_speaker_angle;
+        } else if (property == "RearSurroundSpeaker") {
+            *(static_cast<uint32_t *>(value)) =
+                virtualizer->virtualizer_rear_surround_speaker_angle;
+        } else if (property == "HeightSpeakerAngle") {
+            *(static_cast<uint32_t *>(value)) = virtualizer->virtualizer_height_speaker_angle;
+        } else if (property == "RearHeightSpeakerAngle") {
+            *(static_cast<uint32_t *>(value)) = virtualizer->virtualizer_rear_height_speaker_angle;
+        }
+    }
+}
+
+bool get_dap_height_filter_enabled (const uint64_t speakers, const int virtualization_enabled,
+    const int height_filter_mode)
+{
+    if (height_filter_mode != QAP_DAP_CPDP_HEIGHT_FILTER_DISABLED) {
+        if (height_filter_mode == QAP_DAP_CPDP_HEIGHT_FILTER_UP_FIRING && (speakers & AR_SPEAKER_HEIGHTS_MASK))
+            return true;
+        else if (height_filter_mode == QAP_DAP_CPDP_HEIGHT_FILTER_FRONT_FIRING && virtualization_enabled)
+            return true;
+    }
+    return false;
+}
+
+void MediaPlayerPrivate::GetDapHeightFilterEn(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+
+    gint32 value_gint32;
+    g_object_get(G_OBJECT(dap_), "height-filter", &value_gint32, NULL);
+    *(static_cast<bool *>(value)) = get_dap_height_filter_enabled(dap_props.static_params.speakers,
+                                        dap_props.static_params.virt_mode,
+                                        static_cast<int32_t>(value_gint32));
+}
+
+void MediaPlayerPrivate::GetDapVolumeLevelerProp(std::string property, void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+
+    volume_leveler_t *vol = NULL;
+    g_object_get(G_OBJECT(dap_), "volume-leveler", &vol, NULL);
+    if (!vol) {
+        ADK_LOG_ERROR(LOGTAG "%s, could not retrieve volume-leveler gst property of dap", __func__);
+        *r = -1;
+    } else {
+        if (property == "VolLevelerEnable") {
+            *(static_cast<bool *>(value)) = vol->volume_leveler_enable;
+        } else if (property == "VolLevelerAmount") {
+            *(static_cast<int32_t *>(value)) = vol->volume_leveler_amount;
+        } else if (property == "VolLevelerInTarget") {
+            *(static_cast<int32_t *>(value)) = vol->volume_leveler_in_target;
+        } else if (property == "VolLevelerOutTarget") {
+            *(static_cast<int32_t *>(value)) = vol->volume_leveler_out_target;
+        }
+    }
+}
+
+void MediaPlayerPrivate::GetDapVmcal(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+
+    gint32 value_gint32;
+    g_object_get(G_OBJECT(dap_), "volume-modeler-calibration", &value_gint32, NULL);
+    *(static_cast<int32_t *>(value)) =
+        value_gint32/(1 << QAP_DAP_CPDP_VOLUME_MODELER_CALIBRATION_FRAC_BITS);
+}
+
+void MediaPlayerPrivate::GetDapIntelligentEquilizerProp(std::string property, void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG "%s", app_name_.c_str(), __func__);
+
+    intelligent_equalizer_t *ineq = NULL;
+    g_object_get(G_OBJECT(dap_), "intelligent-equilizer", &ineq, NULL);
+    if (!ineq) {
+        ADK_LOG_ERROR(LOGTAG "%s, could not retrieve intelligent-equilizer gst property of dap",
+            __func__);
+        *r = -1;
+    } else {
+        if (property == "IntelligentEqEnable") {
+            *(static_cast<int32_t *>(value)) = ineq->ieq_en;
+        } else if (property == "IntelligentEqAmount") {
+            *(static_cast<int32_t *>(value)) = ineq->ieq_set;
+        }
+    }
+}
+
+void MediaPlayerPrivate::GetDapDialogEnhancerProp(std::string property, void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG "%s", app_name_.c_str(), __func__);
+
+    dialog_enhancer_t *dia = NULL;
+    g_object_get(G_OBJECT(dap_), "dialog-enhancer", &dia, NULL);
+    if (!dia) {
+        ADK_LOG_ERROR(LOGTAG "%s, could not retrieve dialog-enhancer gst property of dap",
+            __func__);
+        *r=-1;
+    } else {
+        if (property == "DialogueEnhancerEnable") {
+            *(static_cast<bool *>(value)) = dia->dialog_enhancer_enable;
+        } else if (property == "DialogueEnhancerAmount") {
+            *(static_cast<int32_t *>(value)) = dia->dialog_enhance_amt;
+        } else if (property == "DialogueEnhancerDucking") {
+            *(static_cast<int32_t *>(value)) = dia->dialog_enhance_ducking_amt;
+        }
+    }
+}
+
+void MediaPlayerPrivate::GetDapMediaIntelligenceProp(std::string property, void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG "%s", app_name_.c_str(), __func__);
+
+    media_intelligence_t *media = NULL;
+    g_object_get(G_OBJECT(dap_), "media-intelligence", &media, NULL);
+    if (!media) {
+        ADK_LOG_ERROR(LOGTAG "%s, could not retrieve media-intelligence gst property of dap",
+            __func__);
+        *r = -1;
+    } else {
+        if (property == "DialogEnhancerEnable") {
+            *(static_cast<int32_t *>(value)) = media->mi_dialog_enhancer_en;
+        } else if (property == "MiVolLevelerEnable") {
+            *(static_cast<int32_t *>(value)) = media->mi_vol_leveler_en;
+        } else if (property == "IntEqEnable") {
+            *(static_cast<int32_t *>(value)) = media->mi_ieq_en;
+        } else if (property == "SurroundCompressorEnable") {
+            *(static_cast<int32_t *>(value)) = media->mi_surround_boost_en;
+        }
+    }
+}
+
+void MediaPlayerPrivate::GetDapBassEnhancerProp(std::string property, void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG "%s", app_name_.c_str(), __func__);
+
+    bass_enhancer_t *bass = NULL;
+    g_object_get(G_OBJECT(dap_), "bass-enhancer", &bass, NULL);
+    if (!bass) {
+        ADK_LOG_ERROR(LOGTAG "%s, could not retrieve bass-enhancer gst property of dap", __func__);
+        *r = -1;
+    } else {
+        if (property == "BassEnhancementEnable") {
+            *(static_cast<bool *>(value)) = bass->bass_enhancer_enable;
+        } else if (property == "BassEnhancementBoost") {
+            *(static_cast<int32_t *>(value)) = bass->bass_enhancer_boost_set;
+        } else if (property == "BassEnhancementCutoffFreq") {
+            *(static_cast<uint32_t *>(value)) = bass->bass_enhancer_cutoff_freq;
+        } else if (property == "BassEnhancementWidth") {
+            *(static_cast<int32_t *>(value)) = bass->bass_enhancer_width_set;
+        }
+    }
+}
+
+void MediaPlayerPrivate::GetDapAudioRegulatorProp(std::string property, void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG "%s", app_name_.c_str(), __func__);
+
+    audio_regulator_t *reg = NULL;
+    g_object_get(G_OBJECT(dap_), "audio-regulator", &reg, NULL);
+    if (!reg) {
+        ADK_LOG_ERROR(LOGTAG "%s, could not retrieve audio-regulator gst property of dap",
+            __func__);
+        *r=-1;
+    } else {
+        if (property == "AudioRegulatorEnable") {
+            *(static_cast<int32_t *>(value)) = reg->regulator_enable;
+        } else if (property == "RegulatorSpeakerDistortionEnable") {
+            *(static_cast<int32_t *>(value)) = reg->regulator_speaker_dist_enable;
+        } else if (property == "RegulatorRelaxationAmount") {
+            *(static_cast<int32_t *>(value)) = reg->regulator_relaxation_amount;
+        } else if (property == "RegulatorTimbrePreservation") {
+            *(static_cast<int32_t *>(value)) = reg->regulator_timbre_preservation;
+        }
+    }
+}
+
+void MediaPlayerPrivate::GetDapVlampEnProp(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG "%s", app_name_.c_str(), __func__);
+    *(static_cast<int32_t *>(value)) = dap_props.dynamic_params.b_vlamp;
+}
 
 }  // namespace adk

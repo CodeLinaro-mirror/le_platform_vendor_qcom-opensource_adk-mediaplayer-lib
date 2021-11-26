@@ -2831,6 +2831,9 @@ int MediaPlayerPrivate::DBusInit() {
         MPRISInit();
     }
 
+    if (stream_type_ == MediaPlayer::StreamType::Music) {
+        DbusMPLInit();
+    }
     return res;
 }
 
@@ -4467,4 +4470,158 @@ bool MediaPlayerPrivate::StopActivePlayers() {
     }
     return true;
 }//StopActivePlayers
+
+void MediaPlayerPrivate::DbusMPLInit() {
+    ADK_LOG_INFO(LOGTAG "%s", __func__);
+    int res = 0;
+
+    std::string common_object_path = std::string(adk::mediaplayerlib::kMplDbusObjectPath);
+    std::string common_interface_name = std::string(adk::mediaplayerlib::kMplDbusInterface);
+
+    if (d_bus) {
+        for (auto itr1=dbus_info_for_pp.begin(); itr1 != dbus_info_for_pp.end(); itr1++) {
+            res = sd_bus_add_object_vtable(d_bus,
+                NULL,
+                (common_object_path + itr1->first).c_str(),  // object path
+                (common_interface_name + itr1->first).c_str(),   // interface name
+                std::get<0>(itr1->second),
+                this);
+            if(res < 0) {
+                ADK_LOG_ERROR(LOGTAG "vtable creation failed for %s, %s",
+                    itr1->first.c_str(), strerror(-res));
+            }
+        }
+    } else {
+        ADK_LOG_ERROR(LOGTAG "%s, No dbus connection", __func__);
+    }
+}
+
+template <typename T>
+void CastValueTo(void *value, Types from_type, T *to_value) {
+    switch(from_type) {
+        case Types::kBool: *to_value = static_cast<T>(*static_cast<bool *>(value)); break;
+        case Types::kUint8: *to_value = static_cast<T>(*static_cast<uint8_t *>(value)); break;
+        case Types::kUint16: *to_value = static_cast<T>(*static_cast<uint16_t *>(value)); break;
+        case Types::kUint32: *to_value = static_cast<T>(*static_cast<uint32_t *>(value)); break;
+        case Types::kInt32: *to_value = static_cast<T>(*static_cast<int32_t *>(value)); break;
+        case Types::kUint64: *to_value = static_cast<T>(*static_cast<uint64_t *>(value)); break;
+        case Types::kInt64: *to_value = static_cast<T>(*static_cast<int64_t *>(value)); break;
+        case Types::kDouble: *to_value = static_cast<T>(*static_cast<double *>(value)); break;
+    }
+}
+
+int MediaPlayerPrivate::pp_get_property(sd_bus *bus, const char *path,
+    const char *interface, const char *property, sd_bus_message *reply, void *userdata,
+    sd_bus_error *error){
+    ADK_LOG_DEBUG(LOGTAG "%s, object path is : %s, interface is : %s, property is : %s",
+        __func__, path, interface, property);
+
+    int r = -1;
+    MediaPlayerPrivate *mpp = static_cast<MediaPlayerPrivate *>(userdata);
+    std::string pp =
+        std::string(path).erase(0, std::string(adk::mediaplayerlib::kMplDbusObjectPath).length());
+    std::string pp_name = std::get<1>((mpp->dbus_info_for_pp.find(pp))->second);
+
+    GstElement *elem = mpp->IsPPElementPresent(pp_name);
+    if (!elem) {
+        ADK_LOG_ERROR(LOGTAG " %s, %s element is null",__func__, pp_name.c_str());
+        return r;
+    }
+
+    DTable d_table = std::get<2>((mpp->dbus_info_for_pp.find(pp))->second);
+    if (d_table.find(std::string(property)) == d_table.end()) {
+        ADK_LOG_ERROR(LOGTAG " %s, property - %s is not present in DTable of %s",
+            __func__, property, pp.c_str());
+        return r;
+    }
+
+    auto val = d_table[std::string(property)];
+    std::string mpl_property = std::get<0>(val);
+    Types mpl_type = std::get<1>(val);
+
+    void *mpl_value;
+    bool value_boolean;
+    uint8_t value_uint8;
+    uint16_t value_uint16;
+    uint32_t value_uint32;
+    int32_t value_int32;
+    uint64_t value_uint64;
+    int64_t value_int64;
+    double value_double;
+    std::string value_string;
+    switch(mpl_type) {
+        case Types::kBool: mpl_value = &value_boolean; break;
+        case Types::kUint8: mpl_value = &value_uint8; break;
+        case Types::kUint16: mpl_value = &value_uint16; break;
+        case Types::kUint32: mpl_value = &value_uint32; break;
+        case Types::kInt32: mpl_value = &value_int32; break;
+        case Types::kUint64: mpl_value = &value_uint64; break;
+        case Types::kInt64: mpl_value = &value_int64; break;
+        case Types::kDouble: mpl_value = &value_double; break;
+        case Types::kStr: mpl_value = &value_string; break;
+    }
+
+    r=0;
+    if (std::get<2>(val) != nullptr) {
+        std::get<2>(val)(mpl_value, &r);
+    } else {
+        mpp->GetElemProperty(elem, mpl_property, mpl_type, mpl_value);
+    }
+
+    if(r!=0) {
+        ADK_LOG_ERROR(LOGTAG " %s, failed for property - %s", __func__, property);
+        return r;
+    }
+
+    const char *type = sd_bus_message_get_signature(reply, 0);
+    switch(*type) {
+        case SD_BUS_TYPE_BYTE: {
+            if (mpl_type != Types::kUint8) {
+                CastValueTo(mpl_value, mpl_type, &value_uint8);
+            }
+            r = sd_bus_message_append(reply, type, value_uint8);
+        } break;
+        case SD_BUS_TYPE_INT32: {
+            if (mpl_type != Types::kInt32) {
+                CastValueTo(mpl_value, mpl_type, &value_int32);
+            }
+            r = sd_bus_message_append(reply, type, value_int32);
+        } break;
+        case SD_BUS_TYPE_UINT32: {
+            if (mpl_type != Types::kUint32) {
+                CastValueTo(mpl_value, mpl_type, &value_uint32);
+            }
+            r = sd_bus_message_append(reply, type, value_uint32);
+        } break;
+        case SD_BUS_TYPE_UINT64: {
+            if (mpl_type != Types::kUint64) {
+                CastValueTo(mpl_value, mpl_type, &value_uint64);
+            }
+            r = sd_bus_message_append(reply, type, value_uint64);
+        } break;
+        case SD_BUS_TYPE_DOUBLE: {
+            if (mpl_type != Types::kDouble) {
+                CastValueTo(mpl_value, mpl_type, &value_double);
+            }
+            r = sd_bus_message_append(reply, type, value_double);
+        } break;
+        case SD_BUS_TYPE_BOOLEAN: {
+            if (mpl_type != Types::kInt32) {
+                CastValueTo(mpl_value, mpl_type, &value_int32);
+            }
+            r = sd_bus_message_append(reply, type, value_int32);
+        } break;
+        case SD_BUS_TYPE_STRING: {
+            r = sd_bus_message_append(reply, type, value_string.c_str());
+        } break;
+        default:
+            ADK_LOG_ERROR(LOGTAG "%s, signature of type : %s is not yet handled\n", __func__, type);
+            break;
+    }
+
+    if (r < 0)
+        ADK_LOG_ERROR(LOGTAG "%s, failed", __func__);
+    return r;
+}
+
 }  // namespace adk
