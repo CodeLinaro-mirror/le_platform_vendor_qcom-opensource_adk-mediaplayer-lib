@@ -1055,6 +1055,7 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
     MediaPlayer::Flags flags, MediaPlayer::Properties props) {
     ADK_LOG_INFO(LOGTAG " %s: Player name:%s flags:0x%04x", __func__, name.c_str(), flags);
     player_flags_ = flags;
+    ADK_LOG_INFO(LOGTAG "player flags are %d\n", player_flags_);
     // Read value of compressed offload flag from database.
     GstPad *pad;
     if (config_) {
@@ -2754,6 +2755,7 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
         ADK_LOG_INFO(LOGTAG " Dolby decoding only is not enabled\n");
         if (!SetDefaultPPElements()) {
             ADK_LOG_INFO(LOGTAG " %s: SetDefaultPPElements failed", __func__);
+            disable_drc_ = false;
             return -1;
         }
         pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "dap");
@@ -3033,8 +3035,9 @@ int MediaPlayerPrivate::InitElements() {
     g_object_set(G_OBJECT(pulsedirectsink_), "tlength", 40, NULL);
     accumulator_ = gst_element_factory_make("accumulator", "accumulator");
     if (NULL == accumulator_) {
-        ADK_LOG_ERROR(LOGTAG "Couldn't create accumulator plugin");
-        return -1;
+        ADK_LOG_WARNING(LOGTAG "Couldn't create accumulator !!! Valve plugin will be created\n");
+        accumulator_ = gst_element_factory_make("valve", "accumulator_passthrough");
+        g_object_set(G_OBJECT(accumulator_), "drop", TRUE, NULL);
     }
 
     if (is_ttp_enabled_) {
@@ -3124,7 +3127,6 @@ int MediaPlayerPrivate::CreateDecoders() {
             "Dolby TrueHD decoder not found!"
             "All the TrueHD buffers will be dropped");
     }
-
     if (dtsdecprops_.dts_disable_imax_)
         livesrc_decoders_.dtsxdec = gst_element_factory_make(
             "dtshddec", "dtshd_decoder");
@@ -4620,92 +4622,6 @@ exit:
     return 0;
 }
 
-#ifdef MELOD_DOLBY_PP_PLUGINS
-void MediaPlayerPrivate::InitDolbyPP() {
-    if (!dap_) {
-        ADK_LOG_INFO(LOGTAG " %s:Dap is not from topology", __func__);
-        dap_ = gst_element_factory_make("dap", "dap");
-        if (!dap_) {
-            GST_CAT_WARNING(GST_CAT_DEFAULT,
-                "Dolby DAP not found! DAP post processing is disabled");
-            ADK_LOG_WARNING(LOGTAG "Dolby DAP not found! DAP post processing is disabled");
-            dap_ = gst_element_factory_make("identity", "dap_passthrough");
-            g_object_set(G_OBJECT(dap_), "signal-handoffs", FALSE, NULL);
-        } else {
-            ADK_LOG_INFO(LOGTAG " DAP is created explicitly\n");
-        }
-    } else {
-        g_print("DAP is present\n");
-    }
-    datdownmix_ = gst_element_factory_make("datdownmix", "datdownmix");
-    if (datdownmix_ == NULL) {
-        ADK_LOG_WARNING(LOGTAG
-            " datdownmix is not created, identity plugin will be used\n");
-        datdownmix_ =
-            gst_element_factory_make("identity", "datdownmix_passthrough");
-        g_object_set(G_OBJECT(datdownmix_), "signal-handoffs", FALSE, NULL);
-    }
-    audioresampler_ =
-        gst_element_factory_make("audioresampler", "audioresampler");
-    if (audioresampler_)
-        g_object_set(G_OBJECT(audioresampler_), "mode", 1, NULL);
-    else {
-        ADK_LOG_WARNING(LOGTAG
-            " audioresampler is not created, identity plugin will be used\n");
-        audioresampler_ = gst_element_factory_make(
-            "identity", "audioresampler_passthrough");
-        g_object_set(
-            G_OBJECT(audioresampler_), "signal-handoffs", FALSE, NULL);
-    }
-}
-
-int MediaPlayerPrivate::AddDolbyPP() {
-    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, audioresampler_);
-    ADK_LOG_INFO(LOGTAG " adding audioresampler to pipeline\n");
-    if (!gst_bin_add(GST_BIN(pipeline_), audioresampler_)) {
-        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add audioresampler to pipeline\n");
-        ADK_LOG_ERROR(LOGTAG "couldn't add audioresampler to pipeline\n");
-        return -1;
-    } else {
-        ADK_LOG_INFO(LOGTAG " added audioresampler to pipeline\n");
-        bin_ele_stacks_.pipeline_stack.push(audioresampler_);
-        plugin_vector_.push_back(audioresampler_);
-        ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
-            bin_ele_stacks_.pipeline_stack.size());
-    }
-
-    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, datdownmix_);
-    ADK_LOG_INFO(LOGTAG " adding datdownmix to pipeline\n");
-    if (!gst_bin_add(GST_BIN(pipeline_), datdownmix_)) {
-        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add datdownmix to pipeline\n");
-        ADK_LOG_ERROR(LOGTAG "couldn't add datdownmix to pipeline\n");
-        return -1;
-    } else {
-        ADK_LOG_INFO(LOGTAG " added datdownmix to pipeline\n");
-        bin_ele_stacks_.pipeline_stack.push(datdownmix_);
-        plugin_vector_.push_back(datdownmix_);
-        ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
-            bin_ele_stacks_.pipeline_stack.size());
-    }
-
-    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, dap_);
-    ADK_LOG_INFO(LOGTAG " adding dap to pipeline\n");
-    if (!gst_bin_add(GST_BIN(pipeline_), dap_)) {
-        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add dap to pipeline\n");
-        ADK_LOG_ERROR(LOGTAG "couldn't add dap to pipeline\n");
-        return -1;
-    } else {
-        ADK_LOG_INFO(LOGTAG " added dap to pipeline\n");
-        bin_ele_stacks_.pipeline_stack.push(dap_);
-        plugin_vector_.push_back(dap_);
-        ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
-            bin_ele_stacks_.pipeline_stack.size());
-    }
-
-    return 0;
-}
-#endif
-
 void MediaPlayerPrivate::setSnakeTopoProps(GstElement *element, uint32_t topo_id) {
     gboolean topo_supported = FALSE;
     for (auto it = dsp_topos_.begin(); it != dsp_topos_.end(); it++) {
@@ -4725,15 +4641,22 @@ void MediaPlayerPrivate::setSnakeTopoProps(GstElement *element, uint32_t topo_id
 bool MediaPlayerPrivate::MakePPPlugins() {
     ADK_LOG_INFO(LOGTAG "MakePPPlugins: Read the PP topology\n");
 #ifdef MELOD_DOLBY_PP_PLUGINS
-    oar_ = gst_element_factory_make("oar", "oar");
-    if (!oar_) {
-        GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby OAR not found! Atmos processing is disabled");
-        ADK_LOG_WARNING(LOGTAG "Dolby OAR not found! Atmos processing is disabled");
-        oar_ = gst_element_factory_make("identity", "oar_passthrough");
-        g_object_set(G_OBJECT(oar_), "signal-handoffs", FALSE, NULL);
+    ADK_LOG_INFO(LOGTAG "player flags are %d\n", player_flags_);
+    if ((player_flags_ & MediaPlayer::Flags::EnableLiveSource) &&
+        !(player_flags_ & MediaPlayer::Flags::DisableDecoder)) {
+        ADK_LOG_INFO("OAR will be created only for LiveSource kind of players\n");
+        oar_ = gst_element_factory_make("oar", "oar");
+        if (!oar_) {
+            GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby OAR not found! Atmos processing is disabled");
+            ADK_LOG_WARNING(LOGTAG "Dolby OAR not found! Atmos processing is disabled");
+            oar_ = gst_element_factory_make("identity", "oar_passthrough");
+            g_object_set(G_OBJECT(oar_), "signal-handoffs", FALSE, NULL);
+        } else {
+            g_object_set(G_OBJECT(oar_), "speaker-bitfield", 1039, NULL);
+            PluginNameToElement.insert({adk::mediaplayerlib::kOar, oar_});
+        }
     } else {
-        g_object_set(G_OBJECT(oar_), "speaker-bitfield", 1039, NULL);
-        PluginNameToElement.insert({adk::mediaplayerlib::kOar, oar_});
+        ADK_LOG_INFO("OAR will be not created for Non-LiveSource kind of players\n");
     }
 #endif
     for (auto j = codec_topology_.CodecPluginVector.begin();
@@ -4806,10 +4729,6 @@ bool MediaPlayerPrivate::MakePPPlugins() {
             }
         }
     }
-#ifdef MELOD_DOLBY_PP_PLUGINS
-    InitDolbyPP();
-
-#endif
     return true;
 }
 
