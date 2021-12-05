@@ -1562,10 +1562,6 @@ class MediaPlayerPrivate {
     bool SetSource(std::string uri);
     bool MakePPPlugins();
     bool CreatePPTopologyElements();
-#ifdef MELOD_DOLBY_PP_PLUGINS
-    int AddDolbyPP();
-    void InitDolbyPP();
-#endif
     bool SetDefaultPPElements();
     bool CheckCodec();
     bool SetSource(MediaPlayer::MediaInfo info,
