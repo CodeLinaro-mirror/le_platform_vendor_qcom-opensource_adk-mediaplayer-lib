@@ -3239,10 +3239,13 @@ void MediaPlayerPrivate::EncodedStreamDecodebinPadAddedCb(
     const GstStructure *s;
     const GValue *val = NULL;
     const gchar *name = NULL;
+    const gchar *plugin_name = NULL;
     GstStateChangeReturn state;
     GstElement *sink;
 
     caps = gst_pad_get_current_caps(pad);
+    priv->caps_ = caps;
+    ADK_LOG_DEBUG(LOGTAG "Caps in %s is: %s", __func__, gst_caps_to_string(priv->caps_));
     s = gst_caps_get_structure(caps, 0);
     /* get rate, channels to be used for decoder properties */
     val = gst_structure_get_value(s, "rate");
@@ -3275,43 +3278,77 @@ void MediaPlayerPrivate::EncodedStreamDecodebinPadAddedCb(
 
     g_object_get(G_OBJECT(element), "name", &name, NULL);
     std::unique_ptr<const gchar, gcharFree> name_ptr {name};
-    ADK_LOG_INFO(LOGTAG " %s: DAP PP is to be applied\n", __func__);
 #ifdef MELOD_DOLBY_PP_PLUGINS
-    if (priv->CreateDolbyPPBin(element) < 0) {
-        ADK_LOG_ERROR(LOGTAG " %s: Couldn't create dolby pp elements\n", __func__);
-        GST_CAT_ERROR(GST_CAT_DEFAULT, " %s: Couldn't create dolby pp elements\n", __func__);
-        ADK_LOG_INFO(LOGTAG " %s will be linked to sink\n", name);
-        priv->disable_drc_ = false;
-        ADK_LOG_INFO(LOGTAG " %s:%d DRC disabled: %d\n", __func__,  __LINE__, priv->disable_drc_);
-        if (priv->LinkMelodBin(element) < 0) {
-            ADK_LOG_ERROR(LOGTAG "Couldn't  add and link melodbin\n");
-            ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
-            GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
-            priv->pipeline_mutex_.unlock();
-            return;
-        }
-        ADK_LOG_INFO(LOGTAG "Added and Linked melodbin to pipeline\n");
-    } else {
-        ADK_LOG_INFO(LOGTAG "DAP pp elements added and linked successfully\n");
-    }
+    priv->disable_drc_ = false;
 #endif
+    if (priv->LinkSink(element) < 0) {
+        ADK_LOG_ERROR(LOGTAG "Could not link sink to the pipeline");
+        ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+        priv->pipeline_mutex_.unlock();
+        return;
+    }
     GST_CAT_DEBUG(GST_CAT_DEFAULT,
         "The number of elements in pipeline are %d\n",
         GST_BIN_NUMCHILDREN(GST_BIN(priv->pipeline_)));
     ADK_LOG_INFO(LOGTAG " The number of elements in pipeline are %d\n",
         GST_BIN_NUMCHILDREN(GST_BIN(priv->pipeline_)));
 #ifdef MELOD_DOLBY_PP_PLUGINS
-    if(priv->plugin_vector_.size() == 0){
-        if(priv->melod_postproc_bin_)
-            gst_element_set_state(GST_ELEMENT(priv->melod_postproc_bin_), GST_STATE_PLAYING);
-    } else {
-        gst_element_set_state(GST_ELEMENT(priv->oar_), GST_STATE_PLAYING);
-        for(auto it = priv->plugin_vector_.begin(); it != priv->plugin_vector_.end(); ++it){
-            gst_element_set_state(*it, GST_STATE_PLAYING);
+    if(priv->plugin_vector_.size() > 0){
+        for (auto it = priv->plugin_vector_.begin(); it != priv->plugin_vector_.end(); ++it) {
+            g_object_get(*it, "name", &plugin_name, NULL);
+            state = gst_element_set_state(*it, GST_STATE_PLAYING);
+            if (state == GST_STATE_CHANGE_FAILURE) {
+                ADK_LOG_ERROR(LOGTAG " %s Setting to playing state failed \n", plugin_name);
+                ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                priv->pipeline_mutex_.unlock();
+                return;
+            }
+        }
+    }
+    if(!priv->disable_drc_ || priv->is_melod_bm_present_) {
+        if(priv->is_dap_enabled_){
+            state = gst_element_set_state(priv->melod_audioconvert_bm_, GST_STATE_PLAYING);
+            if (state == GST_STATE_CHANGE_FAILURE) {
+                ADK_LOG_ERROR(LOGTAG "Bass management audioconvert Setting to playing state failed \n");
+                ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                priv->pipeline_mutex_.unlock();
+                return;
+            }
+            ADK_LOG_INFO(LOGTAG " Bass management audioconvert Setting to playing state successfull\n");
+            state = gst_element_set_state(priv->melod_capsfilter_bm_, GST_STATE_PLAYING);
+            if (state == GST_STATE_CHANGE_FAILURE) {
+                ADK_LOG_ERROR(LOGTAG "bm_capsfilter Setting to playing state failed \n");
+                ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                priv->pipeline_mutex_.unlock();
+                return;
+            }
+            ADK_LOG_INFO(LOGTAG " bm_capsfilter  Setting to playing state successfull\n");
+            state = gst_element_set_state(priv->melod_bassmanagement_, GST_STATE_PLAYING);
+            if (state == GST_STATE_CHANGE_FAILURE) {
+                ADK_LOG_ERROR(LOGTAG "Melod Bassmanagement Setting to playing state failed \n");
+                ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                priv->pipeline_mutex_.unlock();
+                return;
+            }
+            ADK_LOG_INFO(LOGTAG " Melod Bassmanagement  Setting to playing state successfull\n");
+        } else {
+            gst_element_sync_state_with_parent(priv->melod_postproc_bin_);
         }
     }
 #endif
     state = gst_element_set_state(GST_ELEMENT(priv->pulsedirectsink_), GST_STATE_PLAYING);
+    if(state == GST_STATE_CHANGE_FAILURE){
+        ADK_LOG_ERROR(LOGTAG " sink Setting to playing state failed \n");
+        ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+        priv->pipeline_mutex_.unlock();
+        return;
+    }
 }
 #ifdef MELOD_DOLBY_PP_PLUGINS
 GstPadProbeReturn  MediaPlayerPrivate::MelodFlushProbeCallback(
@@ -4283,6 +4320,13 @@ int MediaPlayerPrivate::EnableAudioconvertForDapPostprocessing(GstElement *eleme
         g_value_init(&format, G_TYPE_STRING);
         g_value_set_string(&format, "S32LE");
         gst_caps_set_value(new_caps, "format", &format);
+
+        if (cur_codec_type_ == GST_CODEC_TYPE_AAC) {
+            if (channel_count_ == 6) {
+                guint64 channel_mask = 0xc0f;
+                gst_caps_set_simple(new_caps, "channel-mask", GST_TYPE_BITMASK, channel_mask, NULL);
+            }
+        }
 
         GST_DEBUG_OBJECT(pipeline_, "updated caps: %s", gst_caps_to_string(new_caps));
         ADK_LOG_DEBUG(LOGTAG "Updated compatible caps:%s", gst_caps_to_string(new_caps));
