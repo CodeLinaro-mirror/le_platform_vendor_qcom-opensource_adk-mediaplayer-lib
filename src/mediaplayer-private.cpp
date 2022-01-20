@@ -1653,6 +1653,7 @@ int MediaPlayerPrivate::CreateSourceBin(setup_info_t info) {
     ADK_LOG_INFO(LOGTAG "%s:Set device name to source and caps to capsfilter", __func__);
     cur_device_name_ = (gchar *)info.device_info.name_.c_str();
     caps = GetGstCaps(info.device_info);
+    caps_ = caps;
 
     if (caps != NULL)
         size = gst_caps_get_size(caps);
@@ -1804,21 +1805,35 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "Incoming stream type is PCM");
         ADK_LOG_INFO(LOGTAG "Incoming stream type is PCM");
 
-        GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT,
-            livesrc_parsers_.pcm_stream_detect);
-        ADK_LOG_INFO(LOGTAG "adding pcm_stream_detect parser to pipeline");
-        gst_bin_add(GST_BIN(pipeline_), livesrc_parsers_.pcm_stream_detect);
-        bin_ele_stacks_.pipeline_stack.push(livesrc_parsers_.pcm_stream_detect);
+        if ((strcmp(gst_element_get_name(livesrc_parsers_.pcm_stream_detect),
+            adk::mediaplayerlib::kPcmDetectorPassThrough)) == 0) {
+            /* in the absence of pcmstreamdetect plugin,form pipeline for the
+             * PCM stream without adding pcmstreamdetect element */
+            ADK_LOG_INFO(LOGTAG "pcmdetector is not present");
+            cur_stream_type_ = GST_STREAM_TYPE_PCM;
+            current_stream_format_ = STREAM_FORMAT_PCM;
+            current_codec_ = "Others";
+#ifdef MELOD_DOLBY_PP_PLUGINS
+            disable_drc_ = false;
+#endif
+            LinkSink(livesrc_parsers_.capsfilter);
+        } else {
+            ADK_LOG_INFO(LOGTAG "pcmdetector is present");
+            GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT,
+                livesrc_parsers_.pcm_stream_detect);
+            ADK_LOG_INFO(LOGTAG "adding pcm_stream_detect parser to pipeline");
+            gst_bin_add(GST_BIN(pipeline_), livesrc_parsers_.pcm_stream_detect);
+            bin_ele_stacks_.pipeline_stack.push(livesrc_parsers_.pcm_stream_detect);
 
-        ADK_LOG_INFO(LOGTAG "Linking capsfilter->pcm_stream-detect parser");
-        GST_DEBUG_OBJECT(pipeline_, "linking..capsfilter->pcm_stream_detect");
-        if (!gst_element_link(livesrc_parsers_.capsfilter,
-                livesrc_parsers_.pcm_stream_detect)) {
-            ADK_LOG_ERROR(LOGTAG "Could not link capsfilter to pcm_stream_detect");
-            g_printerr("Could not link capsfilter to pcm_stream_detect\n");
-            return false;
+            ADK_LOG_INFO(LOGTAG "Linking capsfilter->pcm_stream-detect parser");
+            GST_DEBUG_OBJECT(pipeline_, "linking..capsfilter->pcm_stream_detect");
+            if (!gst_element_link(livesrc_parsers_.capsfilter,
+                    livesrc_parsers_.pcm_stream_detect)) {
+                ADK_LOG_ERROR(LOGTAG "Could not link capsfilter to pcm_stream_detect");
+                g_printerr("Could not link capsfilter to pcm_stream_detect\n");
+                return false;
+            }
         }
-
         device_status_ = GST_DEVICE_ACTIVE;
         gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_PLAYING);
     } else if (is_stream_dsd_) {
@@ -2998,8 +3013,10 @@ int MediaPlayerPrivate::InitElements() {
     }
 
     if (NULL == livesrc_parsers_.pcm_stream_detect) {
-        ADK_LOG_WARNING(LOGTAG "Couldn't create PCM stream parser!!! Valve plugin will be created\n");
-        livesrc_parsers_.pcm_stream_detect = gst_element_factory_make("valve", "pcmdetector_passthrough");
+        ADK_LOG_WARNING(LOGTAG "Couldn't create PCM stream parser!!! "
+            "Valve plugin will be created\n");
+        livesrc_parsers_.pcm_stream_detect = gst_element_factory_make("valve",
+            adk::mediaplayerlib::kPcmDetectorPassThrough);
         g_object_set(G_OBJECT(livesrc_parsers_.pcm_stream_detect), "drop", TRUE, NULL);
     }
 
