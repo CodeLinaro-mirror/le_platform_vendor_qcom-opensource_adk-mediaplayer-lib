@@ -3454,6 +3454,7 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     const gchar *ele_name;
     const gchar *decoder_name;
     GstStateChangeReturn state;
+    gboolean drop = FALSE;
 
     if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_DATA(info))
         == GST_EVENT_CUSTOM_DOWNSTREAM) {
@@ -3676,13 +3677,12 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         ADK_LOG_INFO(LOGTAG " size of PP plugin vector after removal is %d\n", priv->plugin_vector_.size());
     }
     priv->cur_codec_type_ = priv->new_codec_type_;
-    if (!decoder) {
-        GST_CAT_DEBUG(GST_CAT_DEFAULT,
-            "Cannot decode the received content. Decoder not available");
-        ADK_LOG_INFO(LOGTAG
-            "Cannot decode received content. Decoder not available");
-        ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
-        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+    g_object_get(G_OBJECT(decoder), "drop", &drop, NULL);
+    if (drop || !decoder) {
+        ADK_LOG_INFO(LOGTAG "%s: The required decoder element is not present,"
+            "unlocking pipeline mutex", __func__);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: The required decoder element is not present,"
+            "unlocking pipeline mutex", __func__);
         priv->pipeline_mutex_.unlock();
         return GST_PAD_PROBE_DROP;
     }
@@ -3943,6 +3943,15 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
             if(priv->cur_pcm_decoded_stream_type_ == GST_STREAM_TYPE_DTS_CD){
                 GST_CAT_DEBUG(GST_CAT_DEFAULT, "DTS CD type detected");
                 ADK_LOG_INFO(LOGTAG "DTS CD type detected");
+                gboolean drop = FALSE;
+                g_object_get(G_OBJECT(priv->livesrc_decoders_.dtsxdec), "drop", &drop, NULL);
+                if (drop) {
+                    ADK_LOG_INFO(LOGTAG "%s: DTSX decoder is disabled, "
+                        "unlocking pipeline mutex", __func__);
+                    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                    priv->pipeline_mutex_.unlock();
+                    return GST_PAD_PROBE_DROP;
+                }
                 priv->cur_codec_type_ = GST_CODEC_TYPE_DTS_CD;
                 priv->cur_stream_type_ = GST_STREAM_TYPE_DTS_CD;
                 priv->current_codec_ = "x-dts";
@@ -3980,7 +3989,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                     priv->pipeline_mutex_.unlock();
                     return GST_PAD_PROBE_DROP;
                 } else {
-                    ADK_LOG_INFO(LOGTAG "linked stream parser to dtsxdeocder\n");
+                    ADK_LOG_INFO(LOGTAG "linked pcm stream parser to dtsxdeocder\n");
                 }
 
                 ADK_LOG_INFO(LOGTAG " PP is to be applied now\n");
