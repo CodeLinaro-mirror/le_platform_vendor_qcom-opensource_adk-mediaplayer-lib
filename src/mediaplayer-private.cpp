@@ -25,6 +25,40 @@
  * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
  * OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ *
+ * Changes from Qualcomm Innovation Center are provided under the following license:
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted (subject to the limitations in the
+ * disclaimer below) provided that the following conditions are met:
+ *
+ *  * Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ *
+ *  * Redistributions in binary form must reproduce the above
+ *    copyright notice, this list of conditions and the following
+ *    disclaimer in the documentation and/or other materials provided
+ *    with the distribution.
+ *
+ *  * Neither the name of Qualcomm Innovation Center, Inc. nor the names of its
+ *    contributors may be used to endorse or promote products derived
+ *    from this software without specific prior written permission.
+ *
+ * NO EXPRESS OR IMPLIED LICENSES TO ANY PARTY'S PATENT RIGHTS ARE
+ * GRANTED BY THIS LICENSE. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT
+ * HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED
+ * WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+ * IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ * ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+ * GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
+ * IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+ * OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
+ * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ *
  */
 
 #include "mediaplayer-private.h"
@@ -3426,8 +3460,9 @@ GstPadProbeReturn MediaPlayerPrivate::MelodBinPadProbeCallback(
         case GST_EVENT_CAPS:
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "melod_postproc_bin pad is blocked now");
             ADK_LOG_INFO(LOGTAG "melod_postproc_bin  pad is blocked now");
-            ADK_LOG_DEBUG(LOGTAG " The channel count before updation is %d\n", priv->channel_count_);
-            ADK_LOG_DEBUG(LOGTAG " The channel mask before updation is %0x\n", priv->channel_mask_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The channel count before updation is %d\n", __func__, priv->channel_count_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The channel mask before updation is %0x\n", __func__, priv->channel_mask_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The sample rate before updation is %d\n", __func__, priv->sample_rate_);
 
             /* Parsing the caps */
             gst_event_parse_caps(event, &caps);
@@ -3447,9 +3482,9 @@ GstPadProbeReturn MediaPlayerPrivate::MelodBinPadProbeCallback(
             gst_structure_get (s, "channel-mask", GST_TYPE_BITMASK, &mask, NULL);
             ADK_LOG_INFO(LOGTAG " channel mask from caps is  %0x\n", mask);
             priv->channel_mask_ = mask;
-            ADK_LOG_DEBUG(LOGTAG " The channel mask  after updation is %0x\n", priv->channel_mask_);
-
-            ADK_LOG_DEBUG(LOGTAG " The channel count after updation is %d\n", priv->channel_count_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The channel mask  after updation is %0x\n", __func__, priv->channel_mask_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The sample rate after updation is %d\n", __func__, priv->sample_rate_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The channel count after updation is %d\n", __func__, priv->channel_count_);
             priv->MelodLink();
             ADK_LOG_DEBUG(LOGTAG " Unblocking melobin pad probe\n");
             gst_element_sync_state_with_parent(priv->melod_postproc_bin_);
