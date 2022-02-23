@@ -45,7 +45,6 @@
 #define MAX_WAKE_LOCK_COMMAND_STRING 100
 #define WAKELOCK_NO_TIMEOUT 0
 #define WAKELOCK_RELEASE_AFTER_3_SEC 3000000000
-#define LATENCY_MARGIN 0.15  // Margin (percent) to handle scheduling jitter and elements with negligible latency
 
 GST_DEBUG_CATEGORY(mediaplayerlib_debug);
 #define LOGTAG "MEDIAPLAYER_PRIVATE "
@@ -1510,6 +1509,7 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
     format_ucase = g_ascii_strup(format.c_str(), format.length());
     ADK_LOG_INFO(LOGTAG " Format from sample is: %s\n", format.c_str());
     ADK_LOG_INFO(LOGTAG " Format after conversion: %s\n", format_ucase);
+    source_format_ = format_ucase;
     is_pcm_content_ = false;
 
     // Calculating capture interval for pulsedirectsrc
@@ -4149,6 +4149,23 @@ void MediaPlayerPrivate::SetupDelayProbe(GstElement *element) {
     ADK_LOG_DEBUG(LOGTAG " Installed delay probe #%lx", id);
 }
 
+void MediaPlayerPrivate::UpdateLatencyMargin(int sample_rate){
+    bool is_device_hdmi = false;
+    const gchar *current_device_name = NULL;
+    g_object_get(G_OBJECT(pulsedirectsrc_), "device", &current_device_name, NULL);
+    ADK_LOG_INFO(LOGTAG "In fun %s: current device name is %s", __func__, current_device_name);
+    if (static_cast<std::string>(current_device_name).find("hdmi") != std::string::npos) {
+        ADK_LOG_INFO(LOGTAG "The device is hdmi\n");
+        is_device_hdmi = true;
+    }
+    if(source_format_ == "S32LE" && sample_rate >= 176000 && current_stream_format_ == STREAM_FORMAT_PCM && is_device_hdmi) {
+        ADK_LOG_INFO(LOGTAG "High latency margin needed\n");
+        delay_fields.margin_high_needed = true;
+    } else {
+        ADK_LOG_INFO(LOGTAG "High latency margin is not needed\n");
+    }
+}
+
 GstPadProbeReturn MediaPlayerPrivate::DelayPadProbeCallback(
     [[maybe_unused]] GstPad *pad, [[maybe_unused]] GstPadProbeInfo *info, gpointer user_data) {
     auto priv = static_cast<MediaPlayerPrivate *>(user_data);
@@ -4162,6 +4179,22 @@ GstPadProbeReturn MediaPlayerPrivate::DelayPadProbeCallback(
             // Format change, install a full probe and remove ourselves
             ADK_LOG_DEBUG(LOGTAG " Caps received, delay computation needed");
             priv->delay_fields.pipeline_delay_valid = false;
+            priv->delay_fields.margin_high_needed = false;
+
+            GstStructure *s = NULL;
+            GstCaps *caps = NULL;
+            const GValue *val = NULL;
+            GstEvent *event = NULL;
+
+            event = gst_pad_probe_info_get_event(info);
+            gst_event_parse_caps(event, &caps);
+            s = gst_caps_get_structure(caps, 0);
+            val = gst_structure_get_value(s, "rate");
+            if (val) {
+                int sample_rate = g_value_get_int(val);
+                priv->UpdateLatencyMargin(sample_rate);
+                ADK_LOG_DEBUG(LOGTAG " margin_high_needed=%d, sample_rate=%d ",priv->delay_fields.margin_high_needed, sample_rate);
+            }
             ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex on %s event",
                 __func__, GST_EVENT_TYPE_NAME(GST_PAD_PROBE_INFO_DATA(info)));
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
@@ -6325,8 +6358,11 @@ void MediaPlayerPrivate::UpdatePipelineDelay() {
     g_assert(pa_sink != nullptr);
 
     pipeline_delay = WalkPipeline(pa_sink, "");
-    pipeline_delay += std::ceil(pipeline_delay * LATENCY_MARGIN);
-
+    if(delay_fields.margin_high_needed){
+        pipeline_delay += std::ceil(pipeline_delay * LATENCY_MARGIN_HIGH);
+    } else {
+        pipeline_delay += std::ceil(pipeline_delay * LATENCY_MARGIN);
+    }
     if (pipeline_delay != delay_fields.gst_pipeline_delay) {
         ADK_LOG_INFO(LOGTAG " Pipeline latency (changed): %" PRIu64, pipeline_delay);
         delay_fields.gst_pipeline_delay = pipeline_delay;
