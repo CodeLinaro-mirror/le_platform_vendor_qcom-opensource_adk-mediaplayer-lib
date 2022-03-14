@@ -110,7 +110,9 @@ typedef enum {
     GST_GRAPH_TYPE_DOLBY_DEC_DAP,
     GST_GRAPH_TYPE_DOLBY_DEC_ONLY,
     GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP, /*regular graph */
-    GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR  /*extended graph */
+    GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR,  /*extended graph */
+    GST_GRAPH_TYPE_DAP_ONLY,
+    GST_GRAPH_TYPE_DAP_OAR,
 } gst_dolby_graph_type_t;
 
 typedef enum {
@@ -1865,6 +1867,7 @@ class MediaPlayerPrivate {
     uint64_t dlb_dap_update_static (struct dap_dbus_handle *u, GstElement *dap, gst_dolby_graph_type_t dolby_graph);
     void dlb_dap_update_dynamic (struct dap_dbus_handle *u, GstElement *dap);
     void InitDolbyRelated();
+    void InitDolbyLPcmRelated();
     void UpdateVolumeRelatedPropsOnDapModeUpdate(int32_t mode);
     void ModifyDrcReferenceLevel(int melod_drc_vol);
 #endif
