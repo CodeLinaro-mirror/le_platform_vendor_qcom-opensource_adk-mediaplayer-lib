@@ -3427,7 +3427,6 @@ GstPadProbeReturn  MediaPlayerPrivate::MelodFlushProbeCallback(
 
 GstPadProbeReturn MediaPlayerPrivate::MelodBinPadProbeCallback(
     GstPad *pad, GstPadProbeInfo *info, gpointer user_data){
-    ADK_LOG_DEBUG(LOGTAG " IN Func %s\n", __func__);
     auto priv = static_cast<MediaPlayerPrivate *>(user_data);
 
     GstEvent *event = NULL;
@@ -4412,10 +4411,12 @@ int MediaPlayerPrivate::EnableAudioconvertForDapPostprocessing(GstElement *eleme
             return -1;
         }
 
-        /* change format to S32LE to force dolby_audio_convert */
+        /* change format to F32LE to force dolby_audio_convert,
+         * Same as dolby reference Implementation.
+         */
         GValue format = G_VALUE_INIT;
         g_value_init(&format, G_TYPE_STRING);
-        g_value_set_string(&format, "S32LE");
+        g_value_set_string(&format, "F32LE");
         gst_caps_set_value(new_caps, "format", &format);
 
         if (cur_codec_type_ == GST_CODEC_TYPE_AAC) {
@@ -4634,6 +4635,62 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
     return 0;
 }
 #endif
+
+/*
+ * This function will help to create pipeline for Dolby Graphs
+ * for Linear PCM streams.
+ */
+
+void MediaPlayerPrivate::InitDolbyLPcmRelated(){
+    ADK_LOG_DEBUG(LOGTAG "%s Enter\n", __func__);
+
+    switch(dolby_graph_) {
+        case GST_GRAPH_TYPE_DAP_ONLY: {
+            if(is_doldy_direct_decoding_enabled_)
+               ADK_LOG_INFO(LOGTAG "Pcm Direct Decode graph is selected");
+            else
+               ADK_LOG_INFO(LOGTAG "Pcm Regular graph is selected");
+        }
+        break;
+        case GST_GRAPH_TYPE_DAP_OAR: {
+            ADK_LOG_INFO(LOGTAG "Pcm Extended graph is selected");
+            ADK_LOG_DEBUG(LOGTAG " Adding OAR to pipeline\n");
+            if (!gst_bin_add(GST_BIN(pipeline_), oar_)) {
+                ADK_LOG_ERROR(LOGTAG " OAR is not added to pipeline\n");
+                return;
+            } else {
+                ADK_LOG_INFO(LOGTAG " added oar to pipeline\n");
+                bin_ele_stacks_.pipeline_stack.push(oar_);
+                ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
+                bin_ele_stacks_.pipeline_stack.size());
+            }
+            auto it =  plugin_vector_.begin();
+            ADK_LOG_DEBUG(LOGTAG "Before inserting OAR\n");
+            for(it=plugin_vector_.begin(); it != plugin_vector_.end(); it++){
+                gchar *n;
+                g_object_get(G_OBJECT(*it), "name", &n, NULL);
+                g_print("%s\t", n);
+            }
+            g_print("\n");
+            it = std::find(plugin_vector_.begin(), plugin_vector_.end(), dap_);
+            plugin_vector_.insert(it+1, oar_);
+            ADK_LOG_DEBUG(LOGTAG "After inserting OAR\n");
+            it = plugin_vector_.begin();
+            for(it = plugin_vector_.begin(); it != plugin_vector_.end(); it++){
+                gchar *n;
+                g_object_get(G_OBJECT(*it), "name", &n, NULL);
+                g_print("%s\t", n);
+            }
+            g_print("\n");
+        }
+        break;
+        default:
+            ADK_LOG_INFO(LOGTAG "%s: Invalid Graph type %d\n", __func__, dolby_graph_);
+        break;
+    }
+    ADK_LOG_DEBUG(LOGTAG "Exit %s\n", __func__);
+}
+
 int MediaPlayerPrivate::LinkSink(GstElement *element) {
     GstElement *sink;
     GstElement *temp;
@@ -4654,20 +4711,28 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
         ADK_LOG_INFO(LOGTAG " %s: SetDefaultPPElements successfull\n", __func__);
     }
 
+    ADK_LOG_INFO(LOGTAG "%s: dolby_graph_ :%d, speaker mask :%d\n",
+        __func__, dolby_graph_, spkr_mask_);
+
     pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "dap");
     if(pp_element){
         is_dap_enabled_ = true;
         disable_drc_ = true;
-        ADK_LOG_INFO(LOGTAG " %s:%d DRC disabled:%d\n", __func__,  __LINE__, disable_drc_);
-        dap_props.static_params.speakers = spkr_mask_;
-        dap_props.static_params.is_speakers_updated = false;
-        dlb_dap_update_static (&dap_props, dap_, dolby_graph_);
+        InitDolbyRelated();
         if(EnableAudioconvertForDapPostprocessing(element) < 0){
             ADK_LOG_ERROR(LOGTAG "Could not enable audioconvert before DAP post processing in the pipeline\n");
             return -1;
         }
+
+        if (!is_doldy_direct_decoding_enabled_){
+            ADK_LOG_INFO(LOGTAG " Dolby direct decoding is not enabled\n");
+            ResetDirectDecodingConfigure();
+        }
+
+        InitDolbyLPcmRelated();
     }
 #endif
+
     pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "audioresampler");
     if (pp_element) {
         g_object_set(G_OBJECT(pp_element), "mode", 1, NULL);
@@ -4692,7 +4757,15 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
         }
         temp = plugin_vector_.back();
     }
+
     if(is_dap_enabled_){
+        ADK_LOG_INFO(LOGTAG "%s: dolby_graph_ :%d and is_doldy_direct_decoding_enabled_ %d\n",
+            __func__, dolby_graph_, is_doldy_direct_decoding_enabled_);
+        if(is_doldy_direct_decoding_enabled_ && dolby_graph_ == GST_GRAPH_TYPE_DAP_ONLY) {
+            ADK_LOG_INFO(LOGTAG " Dolby direct decoding is enabled\n");
+            DirectDecodingConfigure(&spkr_mask_);
+        }
+
         ADK_LOG_DEBUG(LOGTAG " DAP post processing is enabled for PCM stream\n");
         if(LinkDap(plugin_vector_.back()) < 0){
             ADK_LOG_ERROR(LOGTAG "Couldn't  add and link DAP\n");
@@ -7684,7 +7757,7 @@ uint64_t set_dap_output_speaker_mask ( gst_dolby_graph_type_t  graph_type , uint
         or set to default 5.1.2 channel mask
        For dec->dap graph, speaker-mask should be regular*/
 
-    if ( GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP == graph_type || GST_GRAPH_TYPE_DOLBY_DEC_DAP == graph_type  )
+    if (  GST_GRAPH_TYPE_DAP_ONLY == graph_type ||  GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP == graph_type || GST_GRAPH_TYPE_DOLBY_DEC_DAP == graph_type  )
     {
             GST_CAT_DEBUG(GST_CAT_DEFAULT," Validating speaker-mask for DAP in regular graph ... ");
 
@@ -7695,7 +7768,7 @@ uint64_t set_dap_output_speaker_mask ( gst_dolby_graph_type_t  graph_type , uint
             spkr_mask = AR_SPEAKER_512_MASK;
         }
 
-    } else if ( GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR == graph_type )
+    } else if ( graph_type == GST_GRAPH_TYPE_DAP_OAR || GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR == graph_type )
     {
           /* For Extended speaker-mask:
         1. Remove extended speakers from mask
@@ -7892,7 +7965,7 @@ uint64_t MediaPlayerPrivate::dlb_dap_update_static (struct dap_dbus_handle *u, G
      * static and set only when DAP is initialized. */
 
     /* update virtualisation angles only for regular graph and if virtualisation  mode is set as SPEAKER mode */
-    if ( GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP == dolby_graph && DATMOS_VIRT_SPEAKER == u->static_params.virt_mode )
+    if ((GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP == dolby_graph || (GST_GRAPH_TYPE_DAP_ONLY == dolby_graph)) && DATMOS_VIRT_SPEAKER == u->static_params.virt_mode )
         dap_update_virtualisation_mode( output_spkr_mask,u);
 
     dap_params.height_filter_mode = get_dap_height_filter_mode(u->static_params.speakers, u->static_params.virt_mode,
@@ -8269,10 +8342,16 @@ void MediaPlayerPrivate::InitDolbyRelated(){
     if (!is_doldy_direct_decoding_enabled_) {
         if (-1 == validate_extended_graph_spkr_mask(spkr_mask_)){
             ADK_LOG_INFO(LOGTAG "identified graph is regular\n");
-            dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP;
+            if(cur_stream_type_ == GST_STREAM_TYPE_PCM)
+               dolby_graph_ = GST_GRAPH_TYPE_DAP_ONLY;
+            else
+               dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP;
         } else {
             ADK_LOG_INFO(LOGTAG "identified graph is extended\n");
-            dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR;
+            if(cur_stream_type_ == GST_STREAM_TYPE_PCM)
+                dolby_graph_ = GST_GRAPH_TYPE_DAP_OAR;
+            else
+                dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR;
         }
     }
     dap_props.static_params.speakers = spkr_mask_;
@@ -8292,15 +8371,21 @@ void MediaPlayerPrivate::InitDolbyRelated(){
     g_print("IN DolBY:- dolby_graph_ :%d\n", dolby_graph_);
     g_print("IN DolBY:- spkr_mask_ :%llu\n", spkr_mask_);
     g_print("IN Dolby:- dap_props.static_params.virt_mode :%d\n", dap_props.static_params.virt_mode);
+
+     if( dolby_graph_ != GST_GRAPH_TYPE_DAP_ONLY ) {
      guint64 speaker_bitfield= set_oar_speaker_bitfield(dolby_graph_,spkr_mask_,dap_props.static_params.virt_mode );
     ADK_LOG_DEBUG(LOGTAG " IN DolBY:- oar speaker bitfield set to %llu\n",speaker_bitfield);
      GST_CAT_DEBUG(GST_CAT_DEFAULT," oar speaker bitfield set to %lld",speaker_bitfield);
      g_object_set(G_OBJECT(oar_), "speaker-bitfield", speaker_bitfield, NULL);
+     }
      /* Set property only for extended graph.
         these properties are required to beset when
         the playback is channel based content */
-     if ( dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR ) {
-        g_object_set(G_OBJECT(oar_), "oamd-encode-enable", true,"upmixenable",true,NULL);
+     if ( dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR || dolby_graph_ == GST_GRAPH_TYPE_DAP_OAR) {
+        g_object_set(G_OBJECT(oar_), "oamd-encode-enable", true,
+                                     "upmixenable",true,
+                                     "b-enable-tapers",true,
+                                     "b-enable-lwrw-distribution",true,NULL);
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "OAR: oamd-encode-enable and upmixenable set to true" );
         g_print("OAR: oamd-encode-enable and upmixenable set to true" );
      } else {
@@ -8379,19 +8464,21 @@ void MediaPlayerPrivate::ResetDirectDecodingConfigure() {
     }
 
     /* re-configure decoders */
-    if (livesrc_decoders_.thdec) {
-        GST_CAT_DEBUG(GST_CAT_DEFAULT, " reseting thdec ");
-        ADK_LOG_INFO(LOGTAG " reseting thdec\n");
-        g_object_set(G_OBJECT(livesrc_decoders_.thdec), "direct-decode-enable", FALSE,
-           "channel-config", 0, "lfe", 1, NULL);
-    }
+    if(cur_stream_type_ != GST_STREAM_TYPE_PCM) {
+        if (livesrc_decoders_.thdec) {
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, " reseting thdec ");
+            ADK_LOG_INFO(LOGTAG " reseting thdec\n");
+            g_object_set(G_OBJECT(livesrc_decoders_.thdec), "direct-decode-enable", FALSE,
+               "channel-config", 0, "lfe", 1, NULL);
+        }
 
-    if (livesrc_decoders_.ddpdec) {
-        GST_CAT_DEBUG(GST_CAT_DEFAULT, "reseting ddpdec ");
-        ADK_LOG_INFO(LOGTAG " reseting ddpdec\n");
-        g_object_set(G_OBJECT(livesrc_decoders_.ddpdec), "direct-decode-enable", FALSE,
-           "joc-enable", TRUE, "running-mode", 3, "channel-config", -1, "lfe", 1, NULL);
-    }
+        if (livesrc_decoders_.ddpdec) {
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "reseting ddpdec ");
+            ADK_LOG_INFO(LOGTAG " reseting ddpdec\n");
+            g_object_set(G_OBJECT(livesrc_decoders_.ddpdec), "direct-decode-enable", FALSE,
+               "joc-enable", TRUE, "running-mode", 3, "channel-config", -1, "lfe", 1, NULL);
+        }
+   }
 }
 
 
@@ -8411,6 +8498,13 @@ void MediaPlayerPrivate::DirectDecodingConfigure(uint64_t *ch_mask) {
     }
     element = gst_bin_get_by_name(GST_BIN(pipeline_), "datdownmix");
     direct_decoding_config_t direct_dec_params = {0};
+
+    if(cur_stream_type_ == GST_STREAM_TYPE_PCM) {
+        g_object_set(G_OBJECT(element), "bypass", direct_dec_params.dmx_bypass, "speakers",
+            direct_dec_params.dmx_config, "matpcmmode", TRUE, "pcm-input-stream", TRUE, NULL);
+        return;
+    }
+
     if (livesrc_decoders_.ddpdec) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "Setting DDP for direct-decoding mode");
         ADK_LOG_INFO(LOGTAG " Setting DDP for direct-decoding mode\n");
@@ -8625,7 +8719,12 @@ void MediaPlayerPrivate::SetIDECDolbyDirectDecodingEn(void *value, int *r){
     if((*(static_cast<int32_t *>(value)))  >= 1){
         is_doldy_direct_decoding_enabled_ = true;
         ADK_LOG_DEBUG(LOGTAG " %s:%d Dolby direct decoding is enabled\n", __func__, __LINE__);
-        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR;
+        if(cur_stream_type_ == GST_STREAM_TYPE_PCM) {
+            dolby_graph_ = GST_GRAPH_TYPE_DAP_ONLY;
+            spkr_mask_ = 1039;
+        }
+        else
+            dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR;
     } else {
         ADK_LOG_DEBUG(LOGTAG " Dolby direct decoding is not enabled\n");
         is_doldy_direct_decoding_enabled_ = false;
