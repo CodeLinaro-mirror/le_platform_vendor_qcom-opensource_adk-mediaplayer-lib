@@ -4504,6 +4504,7 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
     GstElement *temp;
     gchar *name;
     gchar *name2;
+    GstPad *pad;
 
     g_object_get(G_OBJECT(element), "name", &name, NULL);
     std::unique_ptr<const gchar, gcharFree> name_ptr {name};
@@ -4601,6 +4602,11 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
                 ADK_LOG_DEBUG(LOGTAG "linked bm_capsfilter to melod bassmanagement\n");
             }
             temp = melod_bassmanagement_;
+            pad = gst_element_get_static_pad(melod_bassmanagement_, "sink");
+            gst_pad_add_probe(pad,
+                (GstPadProbeType)(GST_PAD_PROBE_TYPE_BLOCK | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM),
+                MelodBMSinkPadProbeCallback, this, NULL);
+            gst_object_unref(pad);
             MelodBMInit();
         }
     } else {
@@ -4618,6 +4624,82 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
         ADK_LOG_INFO(LOGTAG "linked %s to sink\n", name2);
     }
     return 0;
+}
+
+/* to update the sample rate modified by the upstream elements in the pipeline
+ * and use the same to initialize melod bassmanagement plugin
+ */
+GstPadProbeReturn MediaPlayerPrivate::MelodBMSinkPadProbeCallback(
+    GstPad *pad, GstPadProbeInfo *info, gpointer user_data){
+    ADK_LOG_DEBUG(LOGTAG " IN Func %s\n", __func__);
+    auto priv = static_cast<MediaPlayerPrivate *>(user_data);
+
+    GstEvent *event = NULL;
+    const GstStructure *event_structure = NULL;
+    GstStructure *s = NULL;
+    GstCaps *caps = NULL;
+    GstEventType event_type;
+    const GValue *val = NULL;
+    guint64 mask;
+
+    event = gst_pad_probe_info_get_event(info);
+    event_type = event->type;
+
+    if(event)
+        event_structure = gst_event_get_structure(event);
+
+    /* to re-initialize properties as the flush event received in plugin
+     * will reinitialize the melod module sending stream discontinuity event
+     * to the application which will reset the properties to default values
+     */
+    if (gst_structure_has_name(event_structure, "discontinuity")) {
+        ADK_LOG_INFO(LOGTAG "Pass stream discontinuity to pulsedirectsink "
+            "from Melodbmprobe");
+        GST_DEBUG_OBJECT (priv->pipeline_, "Pass stream discontinuity to "
+            "pulsedirectsink from Melodbmprobe");
+        priv->MelodBMInit();
+        return GST_PAD_PROBE_PASS;
+    }
+    switch (event_type) {
+        case GST_EVENT_CAPS:
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "melod bassmanagement sink pad is blocked now");
+            ADK_LOG_INFO(LOGTAG "melod_bassmanagement sink pad is blocked now");
+            ADK_LOG_DEBUG(LOGTAG "%s: The channel count before updation is %d\n",
+                __func__, priv->channel_count_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The channel mask before updation is %0x\n",
+                __func__, priv->channel_mask_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The sample rate before updation is %d\n",
+                __func__, priv->sample_rate_);
+            /* Parsing the caps */
+            gst_event_parse_caps(event, &caps);
+            priv->caps_ = caps;
+            s = gst_caps_get_structure(caps, 0);
+            val = gst_structure_get_value(s, "rate");
+            if (val)
+                priv->sample_rate_ = g_value_get_int(val);
+            val = gst_structure_get_value(s, "channels");
+            if (val)
+                priv->channel_count_ = g_value_get_int(val);
+             val = gst_structure_get_value(s, "format");
+            if (val){
+                g_print("The format now is %s\n", priv->format_);
+                priv->format_ = g_value_get_string(val);
+            }
+            gst_structure_get (s, "channel-mask", GST_TYPE_BITMASK, &mask, NULL);
+            ADK_LOG_INFO(LOGTAG " channel mask from caps is  %0x\n", mask);
+            priv->channel_mask_ = mask;
+            ADK_LOG_DEBUG(LOGTAG "%s: The channel mask  after updation is %0x\n",
+            __func__, priv->channel_mask_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The sample rate after updation is %d\n",
+            __func__, priv->sample_rate_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The channel count after updation is %d\n",
+            __func__, priv->channel_count_);
+            priv->MelodBMInit();
+            ADK_LOG_DEBUG(LOGTAG " Unblocking melodbm pad probe\n");
+            return GST_PAD_PROBE_PASS;
+        default:
+            return GST_PAD_PROBE_PASS;
+    }
 }
 #endif
 int MediaPlayerPrivate::LinkSink(GstElement *element) {
