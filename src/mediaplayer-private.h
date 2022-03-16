@@ -251,6 +251,9 @@ struct PPTopology {
 #define SINKOFFLOAD0 "offload0"
 #define GST_DEVICE_NAMELEN (2048)
 
+#define LATENCY_MARGIN 0.15  // Margin (percent) to handle scheduling jitter and elements with negligible latency
+#define LATENCY_MARGIN_HIGH 4.5 // Margin (percent) to handle processing of 32bit PCM data in the pipeline
+
 /* Default values for static params */
 #define GST_DOLBY_SPKR_MASK 1039
 #define GST_DOLBY_VIRT_FRONT_ANGLE 15
@@ -1215,6 +1218,7 @@ class MediaPlayerPrivate {
         // False if the pipeline delay must be recomputed at the first
         // opportunity
         bool pipeline_delay_valid = false;
+        bool margin_high_needed = false;
 
         uint64_t src_delay = 0;
         uint64_t gst_pipeline_delay = 0;
@@ -1479,6 +1483,7 @@ class MediaPlayerPrivate {
     double max_rate_ = 1.0;
     int sample_rate_ = 0;
     const gchar *format_;
+    std::string source_format_;
     int channel_count_ = 1;
     guint64 channel_mask_ = 0;
     /* Blocksize and capture-interval for pulsedirectsrc */
@@ -1562,10 +1567,6 @@ class MediaPlayerPrivate {
     bool SetSource(std::string uri);
     bool MakePPPlugins();
     bool CreatePPTopologyElements();
-#ifdef MELOD_DOLBY_PP_PLUGINS
-    int AddDolbyPP();
-    void InitDolbyPP();
-#endif
     bool SetDefaultPPElements();
     bool CheckCodec();
     bool SetSource(MediaPlayer::MediaInfo info,
@@ -1734,6 +1735,7 @@ class MediaPlayerPrivate {
     void SetupDelayProbe(GstElement *element);
     static GstPadProbeReturn DelayPadProbeCallback(
         GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
+    void UpdateLatencyMargin(int sample_rate);
 
     static void ElementSetupCb(GstElement *pipeline, GstElement *element, gpointer user_data);
     static void DecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer data);
