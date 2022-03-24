@@ -118,7 +118,11 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"RegulatorTimbrePreservation", std::make_tuple(GstElemPropType::kPointer, "audio-regulator", Types::kVoidptr, std::bind(&MediaPlayerPrivate::RegulatorTimbrePreservation, this, _1))},
         {"VlampEn", std::make_tuple(GstElemPropType::kDirect, "volume-leveler", Types::kBool, std::bind(&MediaPlayerPrivate::DapVlampEn, this, _1))},
         {"EndpointName", std::make_tuple(GstElemPropType::kDirect, "xml-endpoint", Types::kStr, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "EndpointName", _1))},
-        {"MediaIntelligenceEnable", std::make_tuple(GstElemPropType::kDirect, "disable-mi-process", Types::kBool, nullptr)}};
+        {"MediaIntelligenceEnable", std::make_tuple(GstElemPropType::kDirect, "disable-mi-process", Types::kBool, nullptr)},
+        {"VirtDedCenterEnable", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kBool, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "VirtDedCenterEnable", _1))},
+        {"ProcessChannelGains", std::make_tuple(GstElemPropType::kPointer, "process-channel-gains", Types::kVoidptr, std::bind(&MediaPlayerPrivate::ProcessChannelGainsSet, this, _1))},
+        {"ActiveMixEnable", std::make_tuple(GstElemPropType::kDirect, "active_mix_enable", Types::kBool, nullptr)},
+        {"DlbMusicAppEn", std::make_tuple(GstElemPropType::kDirect,"", Types::kBool, std::bind(&MediaPlayerPrivate::SetDlbMusicAppEn, this, _1))}};
 
     PPTable adsppostproc_prop_match {
         {"Strength", std::make_tuple(GstElemPropType::kDirect, "EffectParams", Types::kInt32, std::bind(&MediaPlayerPrivate::SetAudioSphereStrength, this, _1))},
@@ -503,6 +507,7 @@ void MediaPlayerPrivate::DapPropInitialize() {
     dap_props.static_params.rear_height_angle = 0;
     dap_props.static_params.surr_angle = 30;
     dap_props.static_params.rear_surr_angle = 0;
+    dap_props.static_params.virt_dedicated_center_enable = false;
     dap_props.dynamic_params.mode = DATMOS_DAP_OFF;
 
     dap_props.dynamic_params.b_height_filter = true;
@@ -545,7 +550,13 @@ void MediaPlayerPrivate::DapPropInitialize() {
     dap_props.dynamic_params.post_gain = QAP_DAP_CPDP_POSTGAIN_DEFAULT;
     dap_props.dynamic_params.system_gain = QAP_DAP_CPDP_SYSTEM_GAIN_DEFAULT;
     dap_props.dynamic_params.volume_cal_boost = QAP_DAP_CPDP_CALIBRATION_BOOST_DEFAULT;
-
+    dap_props.dynamic_params.ch_gains_front = 0;
+    dap_props.dynamic_params.ch_gains_center = 0;
+    dap_props.dynamic_params.ch_gains_lfe = 0;
+    dap_props.dynamic_params.ch_gains_surround = 0;
+    dap_props.dynamic_params.ch_gains_height = 0;
+    dap_props.dynamic_params.ch_gains_rear_surround = 0;
+    dap_props.dynamic_params.ch_gains_rear_height = 0;
     dap_props.dynamic_params.mi_vol_leveler_en = 0;
     dap_props.dynamic_params.mi_ieq_en = 0;
     dap_props.dynamic_params.mi_dialog_enhancer_en = 0;
@@ -554,6 +565,7 @@ void MediaPlayerPrivate::DapPropInitialize() {
     dap_props.dynamic_params.audio_regulator_relaxation_amount = QAP_DAP_CPDP_REGULATOR_RELAXATION_AMOUNT_DEFAULT;
     dap_props.dynamic_params.audio_regulator_speaker_dist_en = 0;
     dap_props.dynamic_params.audio_regulator_timbre_preservation = QAP_DAP_CPDP_REGULATOR_TP_AMOUNT_DEFAULT;
+    dap_props.dynamic_params.active_mix_enable = 0;
 }
 
 void MediaPlayerPrivate::MelodPropInitialize() {
@@ -1035,6 +1047,26 @@ void MediaPlayerPrivate::InitDbusPPInfo() {
             nullptr,
             nullptr)
         },
+        {"VirtDedCenterEnable",
+            std::make_tuple("virtualizer", Types::kBool,
+            std::bind(&MediaPlayerPrivate::GetDapVirtualizerProp, this, "VirtDedCenterEnable", _1, _2),
+            nullptr)
+        },
+        {"ProcessChannelGains",
+            std::make_tuple("process-channel-gains", Types::kStr,
+            std::bind(&MediaPlayerPrivate::GetDapProcessChannelGainsProp, this, _1, _2),
+            nullptr)
+        },
+        {"ActiveMixEnable",
+            std::make_tuple("active_mix_enable", Types::kBool,
+            nullptr,
+            nullptr)
+        },
+        {"DlbMusicAppEn",
+            std::make_tuple("", Types::kBool,
+            std::bind(&MediaPlayerPrivate::GetDapDlbMusicAppEn, this, _1, _2),
+            nullptr)
+        },
     };
 
     //sd-bus vtables for properties that adk-mediaplayer-lib is exposing on Dbus
@@ -1133,6 +1165,14 @@ void MediaPlayerPrivate::InitDbusPPInfo() {
     SD_BUS_PROPERTY("EndpointName", "s",
         MediaPlayerPrivate::pp_get_property, 0, 0),
     SD_BUS_PROPERTY("MediaIntelligenceEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("VirtDedCenterEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("ProcessChannelGains", "s",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("ActiveMixEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("DlbMusicAppEn", "b",
         MediaPlayerPrivate::pp_get_property, 0, 0),
     SD_BUS_VTABLE_END};
 
