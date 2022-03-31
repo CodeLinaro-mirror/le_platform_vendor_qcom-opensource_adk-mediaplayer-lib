@@ -40,6 +40,7 @@ const char kPulseDirectSink[] = "pulsedirectsink";
 // Miscellaneous plugins
 const char kIecParser[] = "iec61937parser";
 const char kPcmDetector[] = "pcmdetector";
+const char kPcmDetectorPassThrough[] ="pcmdetector_passthrough";
 const char kIdentitySrc[] = "identity_src";
 const char kIdentitySink[] = "identity_sink";
 const char kCapsFilter[] = "capsfilter";
@@ -157,6 +158,10 @@ const char kNeuralxDelay[] = "mediaplayer.neuralx_delay";
 const char kDolbyDrcReferenceLevel[] = "mediaplayer.dolby_drcreferencelevel";
 const char kDtsDrcReferenceLevel[] = "mediaplayer.dts_drcreferencelevel";
 const char kPcmDrcReferenceLevel[] = "mediaplayer.pcm_drcreferencelevel";
+
+//adk-mediplayer-lib Dbus object path and interface common part
+const char kMplDbusObjectPath[] = "/com/qualcomm/qti/adk/mediaplayerlib/";
+const char kMplDbusInterface[] = "com.qualcomm.qti.adk.mediaplayerlib.";
 }  // namespace mediaplayerlib
 }  // namespace adk
 #endif  //MEDIAPLAYER_STRINGS_H_
