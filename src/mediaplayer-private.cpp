@@ -25,6 +25,40 @@
  * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
  * OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ *
+ * Changes from Qualcomm Innovation Center are provided under the following license:
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted (subject to the limitations in the
+ * disclaimer below) provided that the following conditions are met:
+ *
+ *  * Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ *
+ *  * Redistributions in binary form must reproduce the above
+ *    copyright notice, this list of conditions and the following
+ *    disclaimer in the documentation and/or other materials provided
+ *    with the distribution.
+ *
+ *  * Neither the name of Qualcomm Innovation Center, Inc. nor the names of its
+ *    contributors may be used to endorse or promote products derived
+ *    from this software without specific prior written permission.
+ *
+ * NO EXPRESS OR IMPLIED LICENSES TO ANY PARTY'S PATENT RIGHTS ARE
+ * GRANTED BY THIS LICENSE. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT
+ * HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED
+ * WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+ * IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ * ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+ * GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
+ * IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+ * OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
+ * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ *
  */
 
 #include "mediaplayer-private.h"
@@ -45,7 +79,6 @@
 #define MAX_WAKE_LOCK_COMMAND_STRING 100
 #define WAKELOCK_NO_TIMEOUT 0
 #define WAKELOCK_RELEASE_AFTER_3_SEC 3000000000
-#define LATENCY_MARGIN 0.15  // Margin (percent) to handle scheduling jitter and elements with negligible latency
 
 GST_DEBUG_CATEGORY(mediaplayerlib_debug);
 #define LOGTAG "MEDIAPLAYER_PRIVATE "
@@ -1055,6 +1088,7 @@ bool MediaPlayerPrivate::Init(std::string name, MediaPlayer::StreamType type,
     MediaPlayer::Flags flags, MediaPlayer::Properties props) {
     ADK_LOG_INFO(LOGTAG " %s: Player name:%s flags:0x%04x", __func__, name.c_str(), flags);
     player_flags_ = flags;
+    ADK_LOG_INFO(LOGTAG "player flags are %d\n", player_flags_);
     // Read value of compressed offload flag from database.
     GstPad *pad;
     if (config_) {
@@ -1509,6 +1543,7 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
     format_ucase = g_ascii_strup(format.c_str(), format.length());
     ADK_LOG_INFO(LOGTAG " Format from sample is: %s\n", format.c_str());
     ADK_LOG_INFO(LOGTAG " Format after conversion: %s\n", format_ucase);
+    source_format_ = format_ucase;
     is_pcm_content_ = false;
 
     // Calculating capture interval for pulsedirectsrc
@@ -1652,6 +1687,7 @@ int MediaPlayerPrivate::CreateSourceBin(setup_info_t info) {
     ADK_LOG_INFO(LOGTAG "%s:Set device name to source and caps to capsfilter", __func__);
     cur_device_name_ = (gchar *)info.device_info.name_.c_str();
     caps = GetGstCaps(info.device_info);
+    caps_ = caps;
 
     if (caps != NULL)
         size = gst_caps_get_size(caps);
@@ -1803,21 +1839,35 @@ bool MediaPlayerPrivate::SetSource(setup_info_t info) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "Incoming stream type is PCM");
         ADK_LOG_INFO(LOGTAG "Incoming stream type is PCM");
 
-        GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT,
-            livesrc_parsers_.pcm_stream_detect);
-        ADK_LOG_INFO(LOGTAG "adding pcm_stream_detect parser to pipeline");
-        gst_bin_add(GST_BIN(pipeline_), livesrc_parsers_.pcm_stream_detect);
-        bin_ele_stacks_.pipeline_stack.push(livesrc_parsers_.pcm_stream_detect);
+        if ((strcmp(gst_element_get_name(livesrc_parsers_.pcm_stream_detect),
+            adk::mediaplayerlib::kPcmDetectorPassThrough)) == 0) {
+            /* in the absence of pcmstreamdetect plugin,form pipeline for the
+             * PCM stream without adding pcmstreamdetect element */
+            ADK_LOG_INFO(LOGTAG "pcmdetector is not present");
+            cur_stream_type_ = GST_STREAM_TYPE_PCM;
+            current_stream_format_ = STREAM_FORMAT_PCM;
+            current_codec_ = "Others";
+#ifdef MELOD_DOLBY_PP_PLUGINS
+            disable_drc_ = false;
+#endif
+            LinkSink(livesrc_parsers_.capsfilter);
+        } else {
+            ADK_LOG_INFO(LOGTAG "pcmdetector is present");
+            GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT,
+                livesrc_parsers_.pcm_stream_detect);
+            ADK_LOG_INFO(LOGTAG "adding pcm_stream_detect parser to pipeline");
+            gst_bin_add(GST_BIN(pipeline_), livesrc_parsers_.pcm_stream_detect);
+            bin_ele_stacks_.pipeline_stack.push(livesrc_parsers_.pcm_stream_detect);
 
-        ADK_LOG_INFO(LOGTAG "Linking capsfilter->pcm_stream-detect parser");
-        GST_DEBUG_OBJECT(pipeline_, "linking..capsfilter->pcm_stream_detect");
-        if (!gst_element_link(livesrc_parsers_.capsfilter,
-                livesrc_parsers_.pcm_stream_detect)) {
-            ADK_LOG_ERROR(LOGTAG "Could not link capsfilter to pcm_stream_detect");
-            g_printerr("Could not link capsfilter to pcm_stream_detect\n");
-            return false;
+            ADK_LOG_INFO(LOGTAG "Linking capsfilter->pcm_stream-detect parser");
+            GST_DEBUG_OBJECT(pipeline_, "linking..capsfilter->pcm_stream_detect");
+            if (!gst_element_link(livesrc_parsers_.capsfilter,
+                    livesrc_parsers_.pcm_stream_detect)) {
+                ADK_LOG_ERROR(LOGTAG "Could not link capsfilter to pcm_stream_detect");
+                g_printerr("Could not link capsfilter to pcm_stream_detect\n");
+                return false;
+            }
         }
-
         device_status_ = GST_DEVICE_ACTIVE;
         gst_element_set_state(GST_ELEMENT(pipeline_), GST_STATE_PLAYING);
     } else if (is_stream_dsd_) {
@@ -2754,6 +2804,7 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
         ADK_LOG_INFO(LOGTAG " Dolby decoding only is not enabled\n");
         if (!SetDefaultPPElements()) {
             ADK_LOG_INFO(LOGTAG " %s: SetDefaultPPElements failed", __func__);
+            disable_drc_ = false;
             return -1;
         }
         pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "dap");
@@ -2996,8 +3047,10 @@ int MediaPlayerPrivate::InitElements() {
     }
 
     if (NULL == livesrc_parsers_.pcm_stream_detect) {
-        ADK_LOG_WARNING(LOGTAG "Couldn't create PCM stream parser!!! Valve plugin will be created\n");
-        livesrc_parsers_.pcm_stream_detect = gst_element_factory_make("valve", "pcmdetector_passthrough");
+        ADK_LOG_WARNING(LOGTAG "Couldn't create PCM stream parser!!! "
+            "Valve plugin will be created\n");
+        livesrc_parsers_.pcm_stream_detect = gst_element_factory_make("valve",
+            adk::mediaplayerlib::kPcmDetectorPassThrough);
         g_object_set(G_OBJECT(livesrc_parsers_.pcm_stream_detect), "drop", TRUE, NULL);
     }
 
@@ -3033,8 +3086,9 @@ int MediaPlayerPrivate::InitElements() {
     g_object_set(G_OBJECT(pulsedirectsink_), "tlength", 40, NULL);
     accumulator_ = gst_element_factory_make("accumulator", "accumulator");
     if (NULL == accumulator_) {
-        ADK_LOG_ERROR(LOGTAG "Couldn't create accumulator plugin");
-        return -1;
+        ADK_LOG_WARNING(LOGTAG "Couldn't create accumulator !!! Valve plugin will be created\n");
+        accumulator_ = gst_element_factory_make("valve", "accumulator_passthrough");
+        g_object_set(G_OBJECT(accumulator_), "drop", TRUE, NULL);
     }
 
     if (is_ttp_enabled_) {
@@ -3124,7 +3178,6 @@ int MediaPlayerPrivate::CreateDecoders() {
             "Dolby TrueHD decoder not found!"
             "All the TrueHD buffers will be dropped");
     }
-
     if (dtsdecprops_.dts_disable_imax_)
         livesrc_decoders_.dtsxdec = gst_element_factory_make(
             "dtshddec", "dtshd_decoder");
@@ -3407,8 +3460,9 @@ GstPadProbeReturn MediaPlayerPrivate::MelodBinPadProbeCallback(
         case GST_EVENT_CAPS:
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "melod_postproc_bin pad is blocked now");
             ADK_LOG_INFO(LOGTAG "melod_postproc_bin  pad is blocked now");
-            ADK_LOG_DEBUG(LOGTAG " The channel count before updation is %d\n", priv->channel_count_);
-            ADK_LOG_DEBUG(LOGTAG " The channel mask before updation is %0x\n", priv->channel_mask_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The channel count before updation is %d\n", __func__, priv->channel_count_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The channel mask before updation is %0x\n", __func__, priv->channel_mask_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The sample rate before updation is %d\n", __func__, priv->sample_rate_);
 
             /* Parsing the caps */
             gst_event_parse_caps(event, &caps);
@@ -3428,9 +3482,9 @@ GstPadProbeReturn MediaPlayerPrivate::MelodBinPadProbeCallback(
             gst_structure_get (s, "channel-mask", GST_TYPE_BITMASK, &mask, NULL);
             ADK_LOG_INFO(LOGTAG " channel mask from caps is  %0x\n", mask);
             priv->channel_mask_ = mask;
-            ADK_LOG_DEBUG(LOGTAG " The channel mask  after updation is %0x\n", priv->channel_mask_);
-
-            ADK_LOG_DEBUG(LOGTAG " The channel count after updation is %d\n", priv->channel_count_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The channel mask  after updation is %0x\n", __func__, priv->channel_mask_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The sample rate after updation is %d\n", __func__, priv->sample_rate_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The channel count after updation is %d\n", __func__, priv->channel_count_);
             priv->MelodLink();
             ADK_LOG_DEBUG(LOGTAG " Unblocking melobin pad probe\n");
             gst_element_sync_state_with_parent(priv->melod_postproc_bin_);
@@ -3452,6 +3506,7 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     const gchar *ele_name;
     const gchar *decoder_name;
     GstStateChangeReturn state;
+    gboolean drop = FALSE;
 
     if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_DATA(info))
         == GST_EVENT_CUSTOM_DOWNSTREAM) {
@@ -3674,13 +3729,13 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         ADK_LOG_INFO(LOGTAG " size of PP plugin vector after removal is %d\n", priv->plugin_vector_.size());
     }
     priv->cur_codec_type_ = priv->new_codec_type_;
-    if (!decoder) {
-        GST_CAT_DEBUG(GST_CAT_DEFAULT,
-            "Cannot decode the received content. Decoder not available");
-        ADK_LOG_INFO(LOGTAG
-            "Cannot decode received content. Decoder not available");
-        ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
-        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+
+    g_object_get(G_OBJECT(decoder), "drop", &drop, NULL);
+    if (drop || !decoder) {
+        ADK_LOG_INFO(LOGTAG "%s: The required decoder element is not present,"
+            "unlocking pipeline mutex", __func__);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: The required decoder element is not present,"
+            "unlocking pipeline mutex", __func__);
         priv->pipeline_mutex_.unlock();
         return GST_PAD_PROBE_DROP;
     }
@@ -3941,6 +3996,15 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
             if(priv->cur_pcm_decoded_stream_type_ == GST_STREAM_TYPE_DTS_CD){
                 GST_CAT_DEBUG(GST_CAT_DEFAULT, "DTS CD type detected");
                 ADK_LOG_INFO(LOGTAG "DTS CD type detected");
+                gboolean drop = FALSE;
+                g_object_get(G_OBJECT(priv->livesrc_decoders_.dtsxdec), "drop", &drop, NULL);
+                if (drop) {
+                    ADK_LOG_INFO(LOGTAG "%s: DTSX decoder is disabled,"
+                        "unlocking pipeline mutex", __func__);
+                    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                    priv->pipeline_mutex_.unlock();
+                    return GST_PAD_PROBE_DROP;
+                }
                 priv->cur_codec_type_ = GST_CODEC_TYPE_DTS_CD;
                 priv->cur_stream_type_ = GST_STREAM_TYPE_DTS_CD;
                 priv->current_codec_ = "x-dts";
@@ -3978,7 +4042,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                     priv->pipeline_mutex_.unlock();
                     return GST_PAD_PROBE_DROP;
                 } else {
-                    ADK_LOG_INFO(LOGTAG "linked stream parser to dtsxdeocder\n");
+                    ADK_LOG_INFO(LOGTAG "linked pcm stream parser to dtsxdeocder\n");
                 }
 
                 ADK_LOG_INFO(LOGTAG " PP is to be applied now\n");
@@ -4147,6 +4211,23 @@ void MediaPlayerPrivate::SetupDelayProbe(GstElement *element) {
     ADK_LOG_DEBUG(LOGTAG " Installed delay probe #%lx", id);
 }
 
+void MediaPlayerPrivate::UpdateLatencyMargin(int sample_rate){
+    bool is_device_hdmi = false;
+    const gchar *current_device_name = NULL;
+    g_object_get(G_OBJECT(pulsedirectsrc_), "device", &current_device_name, NULL);
+    ADK_LOG_INFO(LOGTAG "In fun %s: current device name is %s", __func__, current_device_name);
+    if (static_cast<std::string>(current_device_name).find("hdmi") != std::string::npos) {
+        ADK_LOG_INFO(LOGTAG "The device is hdmi\n");
+        is_device_hdmi = true;
+    }
+    if(source_format_ == "S32LE" && sample_rate >= 176000 && current_stream_format_ == STREAM_FORMAT_PCM && is_device_hdmi) {
+        ADK_LOG_INFO(LOGTAG "High latency margin needed\n");
+        delay_fields.margin_high_needed = true;
+    } else {
+        ADK_LOG_INFO(LOGTAG "High latency margin is not needed\n");
+    }
+}
+
 GstPadProbeReturn MediaPlayerPrivate::DelayPadProbeCallback(
     [[maybe_unused]] GstPad *pad, [[maybe_unused]] GstPadProbeInfo *info, gpointer user_data) {
     auto priv = static_cast<MediaPlayerPrivate *>(user_data);
@@ -4160,6 +4241,22 @@ GstPadProbeReturn MediaPlayerPrivate::DelayPadProbeCallback(
             // Format change, install a full probe and remove ourselves
             ADK_LOG_DEBUG(LOGTAG " Caps received, delay computation needed");
             priv->delay_fields.pipeline_delay_valid = false;
+            priv->delay_fields.margin_high_needed = false;
+
+            GstStructure *s = NULL;
+            GstCaps *caps = NULL;
+            const GValue *val = NULL;
+            GstEvent *event = NULL;
+
+            event = gst_pad_probe_info_get_event(info);
+            gst_event_parse_caps(event, &caps);
+            s = gst_caps_get_structure(caps, 0);
+            val = gst_structure_get_value(s, "rate");
+            if (val) {
+                int sample_rate = g_value_get_int(val);
+                priv->UpdateLatencyMargin(sample_rate);
+                ADK_LOG_DEBUG(LOGTAG " margin_high_needed=%d, sample_rate=%d ",priv->delay_fields.margin_high_needed, sample_rate);
+            }
             ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex on %s event",
                 __func__, GST_EVENT_TYPE_NAME(GST_PAD_PROBE_INFO_DATA(info)));
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
@@ -4620,92 +4717,6 @@ exit:
     return 0;
 }
 
-#ifdef MELOD_DOLBY_PP_PLUGINS
-void MediaPlayerPrivate::InitDolbyPP() {
-    if (!dap_) {
-        ADK_LOG_INFO(LOGTAG " %s:Dap is not from topology", __func__);
-        dap_ = gst_element_factory_make("dap", "dap");
-        if (!dap_) {
-            GST_CAT_WARNING(GST_CAT_DEFAULT,
-                "Dolby DAP not found! DAP post processing is disabled");
-            ADK_LOG_WARNING(LOGTAG "Dolby DAP not found! DAP post processing is disabled");
-            dap_ = gst_element_factory_make("identity", "dap_passthrough");
-            g_object_set(G_OBJECT(dap_), "signal-handoffs", FALSE, NULL);
-        } else {
-            ADK_LOG_INFO(LOGTAG " DAP is created explicitly\n");
-        }
-    } else {
-        g_print("DAP is present\n");
-    }
-    datdownmix_ = gst_element_factory_make("datdownmix", "datdownmix");
-    if (datdownmix_ == NULL) {
-        ADK_LOG_WARNING(LOGTAG
-            " datdownmix is not created, identity plugin will be used\n");
-        datdownmix_ =
-            gst_element_factory_make("identity", "datdownmix_passthrough");
-        g_object_set(G_OBJECT(datdownmix_), "signal-handoffs", FALSE, NULL);
-    }
-    audioresampler_ =
-        gst_element_factory_make("audioresampler", "audioresampler");
-    if (audioresampler_)
-        g_object_set(G_OBJECT(audioresampler_), "mode", 1, NULL);
-    else {
-        ADK_LOG_WARNING(LOGTAG
-            " audioresampler is not created, identity plugin will be used\n");
-        audioresampler_ = gst_element_factory_make(
-            "identity", "audioresampler_passthrough");
-        g_object_set(
-            G_OBJECT(audioresampler_), "signal-handoffs", FALSE, NULL);
-    }
-}
-
-int MediaPlayerPrivate::AddDolbyPP() {
-    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, audioresampler_);
-    ADK_LOG_INFO(LOGTAG " adding audioresampler to pipeline\n");
-    if (!gst_bin_add(GST_BIN(pipeline_), audioresampler_)) {
-        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add audioresampler to pipeline\n");
-        ADK_LOG_ERROR(LOGTAG "couldn't add audioresampler to pipeline\n");
-        return -1;
-    } else {
-        ADK_LOG_INFO(LOGTAG " added audioresampler to pipeline\n");
-        bin_ele_stacks_.pipeline_stack.push(audioresampler_);
-        plugin_vector_.push_back(audioresampler_);
-        ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
-            bin_ele_stacks_.pipeline_stack.size());
-    }
-
-    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, datdownmix_);
-    ADK_LOG_INFO(LOGTAG " adding datdownmix to pipeline\n");
-    if (!gst_bin_add(GST_BIN(pipeline_), datdownmix_)) {
-        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add datdownmix to pipeline\n");
-        ADK_LOG_ERROR(LOGTAG "couldn't add datdownmix to pipeline\n");
-        return -1;
-    } else {
-        ADK_LOG_INFO(LOGTAG " added datdownmix to pipeline\n");
-        bin_ele_stacks_.pipeline_stack.push(datdownmix_);
-        plugin_vector_.push_back(datdownmix_);
-        ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
-            bin_ele_stacks_.pipeline_stack.size());
-    }
-
-    GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT, dap_);
-    ADK_LOG_INFO(LOGTAG " adding dap to pipeline\n");
-    if (!gst_bin_add(GST_BIN(pipeline_), dap_)) {
-        GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add dap to pipeline\n");
-        ADK_LOG_ERROR(LOGTAG "couldn't add dap to pipeline\n");
-        return -1;
-    } else {
-        ADK_LOG_INFO(LOGTAG " added dap to pipeline\n");
-        bin_ele_stacks_.pipeline_stack.push(dap_);
-        plugin_vector_.push_back(dap_);
-        ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
-            bin_ele_stacks_.pipeline_stack.size());
-    }
-
-    return 0;
-}
-#endif
-
 void MediaPlayerPrivate::setSnakeTopoProps(GstElement *element, uint32_t topo_id) {
     gboolean topo_supported = FALSE;
     for (auto it = dsp_topos_.begin(); it != dsp_topos_.end(); it++) {
@@ -4725,15 +4736,22 @@ void MediaPlayerPrivate::setSnakeTopoProps(GstElement *element, uint32_t topo_id
 bool MediaPlayerPrivate::MakePPPlugins() {
     ADK_LOG_INFO(LOGTAG "MakePPPlugins: Read the PP topology\n");
 #ifdef MELOD_DOLBY_PP_PLUGINS
-    oar_ = gst_element_factory_make("oar", "oar");
-    if (!oar_) {
-        GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby OAR not found! Atmos processing is disabled");
-        ADK_LOG_WARNING(LOGTAG "Dolby OAR not found! Atmos processing is disabled");
-        oar_ = gst_element_factory_make("identity", "oar_passthrough");
-        g_object_set(G_OBJECT(oar_), "signal-handoffs", FALSE, NULL);
+    ADK_LOG_INFO(LOGTAG "player flags are %d\n", player_flags_);
+    if ((player_flags_ & MediaPlayer::Flags::EnableLiveSource) &&
+        !(player_flags_ & MediaPlayer::Flags::DisableDecoder)) {
+        ADK_LOG_INFO("OAR will be created only for LiveSource kind of players\n");
+        oar_ = gst_element_factory_make("oar", "oar");
+        if (!oar_) {
+            GST_CAT_WARNING(GST_CAT_DEFAULT, "Dolby OAR not found! Atmos processing is disabled");
+            ADK_LOG_WARNING(LOGTAG "Dolby OAR not found! Atmos processing is disabled");
+            oar_ = gst_element_factory_make("identity", "oar_passthrough");
+            g_object_set(G_OBJECT(oar_), "signal-handoffs", FALSE, NULL);
+        } else {
+            g_object_set(G_OBJECT(oar_), "speaker-bitfield", 1039, NULL);
+            PluginNameToElement.insert({adk::mediaplayerlib::kOar, oar_});
+        }
     } else {
-        g_object_set(G_OBJECT(oar_), "speaker-bitfield", 1039, NULL);
-        PluginNameToElement.insert({adk::mediaplayerlib::kOar, oar_});
+        ADK_LOG_INFO("OAR will be not created for Non-LiveSource kind of players\n");
     }
 #endif
     for (auto j = codec_topology_.CodecPluginVector.begin();
@@ -4806,10 +4824,6 @@ bool MediaPlayerPrivate::MakePPPlugins() {
             }
         }
     }
-#ifdef MELOD_DOLBY_PP_PLUGINS
-    InitDolbyPP();
-
-#endif
     return true;
 }
 
@@ -6406,8 +6420,11 @@ void MediaPlayerPrivate::UpdatePipelineDelay() {
     g_assert(pa_sink != nullptr);
 
     pipeline_delay = WalkPipeline(pa_sink, "");
-    pipeline_delay += std::ceil(pipeline_delay * LATENCY_MARGIN);
-
+    if(delay_fields.margin_high_needed){
+        pipeline_delay += std::ceil(pipeline_delay * LATENCY_MARGIN_HIGH);
+    } else {
+        pipeline_delay += std::ceil(pipeline_delay * LATENCY_MARGIN);
+    }
     if (pipeline_delay != delay_fields.gst_pipeline_delay) {
         ADK_LOG_INFO(LOGTAG " Pipeline latency (changed): %" PRIu64, pipeline_delay);
         delay_fields.gst_pipeline_delay = pipeline_delay;

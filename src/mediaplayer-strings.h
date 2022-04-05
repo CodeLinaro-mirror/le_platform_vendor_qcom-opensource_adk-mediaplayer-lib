@@ -40,6 +40,7 @@ const char kPulseDirectSink[] = "pulsedirectsink";
 // Miscellaneous plugins
 const char kIecParser[] = "iec61937parser";
 const char kPcmDetector[] = "pcmdetector";
+const char kPcmDetectorPassThrough[] ="pcmdetector_passthrough";
 const char kIdentitySrc[] = "identity_src";
 const char kIdentitySink[] = "identity_sink";
 const char kCapsFilter[] = "capsfilter";
