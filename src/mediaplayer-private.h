@@ -1170,6 +1170,8 @@ struct MelodBassManagementProps {
     uint16_t corner_freq_bass_stage2; //bmgt_par_auto_setup_t.stage2_freq
     int32_t lfe_gain; //bmgt_par_lfe_sub_gain_t.lfe_gain
     int32_t sub_gain; //bmgt_par_lfe_sub_gain_t.sub_gain
+    int32_t input_gain; //bmgt_par_io_gain_param_t.input_gain
+    int32_t output_gain; //bmgt_par_io_gain_param_t.output_gain
 };
 
 struct MelodDRCProps {
@@ -2077,6 +2079,26 @@ class MediaPlayerPrivate {
         GVariant *parameters, gpointer user_data);
     void UpdateProperty(std::string name);
 #endif
+
+    //map {name used in dbus interface of pp: vtable of pp,
+    //        name used during factory make of pp gstreamer element, DTable of pp}
+    std::unordered_map<std::string, std::tuple<const sd_bus_vtable *, std::string, DTable>>
+        dbus_info_for_pp;
+    void InitDbusPPInfo();
+    void DbusMPLInit();
+    static int pp_get_property(sd_bus *bus, const char *path, const char *interface,
+        const char *property, sd_bus_message *reply, void *userdata, sd_bus_error *error);
+    void GetDapSpeakerPresenceMask(void *value, int *r);
+    void GetDapVirtualizerProp(std::string property, void *value, int *r);
+    void GetDapHeightFilterEn(void *value, int *r);
+    void GetDapVolumeLevelerProp(std::string property, void *value, int *r);
+    void GetDapVmcal(void *value, int *r);
+    void GetDapIntelligentEquilizerProp(std::string property, void *value, int *r);
+    void GetDapDialogEnhancerProp(std::string property, void *value, int *r);
+    void GetDapMediaIntelligenceProp(std::string property, void *value, int *r);
+    void GetDapBassEnhancerProp(std::string property, void *value, int *r);
+    void GetDapAudioRegulatorProp(std::string property, void *value, int *r);
+    void GetDapVlampEnProp(void *value, int *r);
 };
 }  // namespace adk
 
