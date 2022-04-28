@@ -338,6 +338,8 @@ gboolean MediaPlayerPrivate::BusCallback(
                 (debug) ? debug : "none");
             ADK_LOG_ERROR(LOGTAG " %s, ERROR from element %s: %s", __func__,
                 GST_OBJECT_NAME(msg->src), error->message);
+            ADK_LOG_ERROR(LOGTAG "%s, Error Domain is %s and Error code is %d",
+                g_quark_to_string(error->domain), error->code);
             ADK_LOG_ERROR(LOGTAG " %s, ERROR Debugging info: %s", __func__,
                 (debug) ? debug : "none");
             if (priv->is_live_src_) {
@@ -347,6 +349,7 @@ gboolean MediaPlayerPrivate::BusCallback(
                         "Disconnected: Connection terminated")) {
                     GST_CAT_DEBUG(
                         GST_CAT_DEFAULT, "Disconnected: Connection terminated");
+                    ADK_LOG_DEBUG(LOGTAG " Disconnected: Connection terminated");
                     format_changed = TRUE;
                 } else if (!g_strcmp0(
                                error->message, "Disconnected: Entity killed")) {
@@ -359,6 +362,7 @@ gboolean MediaPlayerPrivate::BusCallback(
                                "Failed to connect stream: Timeout")) {
                     GST_CAT_DEBUG(
                         GST_CAT_DEFAULT, "Failed to connect stream: Timeout");
+                    ADK_LOG_DEBUG(LOGTAG "Failed to connect stream: Timeout");
                     /* Try to reopen the device if exists */
                     format_changed = TRUE;
                 } else if (g_error_matches(error, GST_LIBRARY_ERROR,
@@ -373,7 +377,7 @@ gboolean MediaPlayerPrivate::BusCallback(
                      * in a dead lock and audio will be mute.
                      */
                     GST_CAT_ERROR(GST_CAT_DEFAULT, "%s", error->message);
-                    ADK_LOG_ERROR(LOGTAG "ERROR:%s", error->message);
+                    ADK_LOG_ERROR(LOGTAG "%s: ERROR:%s", __func__, error->message);
                     ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
                     GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
                     priv->pipeline_mutex_.unlock();
@@ -381,6 +385,7 @@ gboolean MediaPlayerPrivate::BusCallback(
                 } else if (g_error_matches(error, GST_STREAM_ERROR,
                                GST_STREAM_ERROR_DECODE)) {
                     GST_CAT_ERROR(GST_CAT_DEFAULT, "%s", error->message);
+                    ADK_LOG_ERROR(LOGTAG "%s: %s", __func__, error->message);
 
                     if (priv->cur_stream_type_ == GST_STREAM_TYPE_ENCODED) {
 #ifdef MELOD_DOLBY_PP_PLUGINS
@@ -389,8 +394,9 @@ gboolean MediaPlayerPrivate::BusCallback(
                                 || (priv->cur_codec_type_
                                     == GST_CODEC_TYPE_DDP)) {
                                 GST_CAT_ERROR(GST_CAT_DEFAULT,
-                                    "Error from DD/DDP decoder. "
-                                    "[ENCODED->UNKNOWN]");
+                                    "Error from DD/DDP decoder, [ENCODED->UNKNOWN]");
+                                ADK_LOG_ERROR(LOGTAG
+                                    "Error from DD/DDP decoder, [ENCODED->UNKNOWN]");
 
                                 /* Check for encoded audio in dolby stream
                                  * detector */
@@ -404,11 +410,10 @@ gboolean MediaPlayerPrivate::BusCallback(
                             == priv->livesrc_decoders_.dtsxdec) {
                             if (priv->cur_codec_type_ == GST_CODEC_TYPE_DTSX) {
                                 GST_CAT_ERROR(GST_CAT_DEFAULT,
-                                    "Error from DTSX decoder. "
-                                    "[ENCODED->UNKNOWN]");
+                                    "Error from DTSX decoder, [ENCODED->UNKNOWN]");
+                                ADK_LOG_ERROR(LOGTAG "Error from DTSX decoder,[ENCODED->UNKNOWN]");
 
-                                /* Check for encoded audio in dolby stream
-                                 * detector */
+                                /* Check for encoded audio in dolby stream detector */
                                 g_object_set(G_OBJECT(priv->livesrc_parsers_.stream_detect),
                                     property, TRUE, NULL);
 
@@ -420,8 +425,8 @@ gboolean MediaPlayerPrivate::BusCallback(
                             /* TODO: for MAT/THD, we are seeing unexpected
                              * errors which we are analyzing */
                             GST_CAT_ERROR(GST_CAT_DEFAULT,
-                                "Current codec and decoder error doesn't "
-                                "match");
+                                "Current codec and decoder error doesn't match");
+                            ADK_LOG_ERROR(LOGTAG "Current codec and decoder error doesn't match");
 
                             /* Raise Unknown stream type signal */
                             priv->stream_type_changed(GST_STREAM_TYPE_ERROR,
@@ -434,8 +439,8 @@ gboolean MediaPlayerPrivate::BusCallback(
                             if (priv->cur_codec_type_
                                 == GST_CODEC_TYPE_DTSX) {
                                 GST_CAT_ERROR(GST_CAT_DEFAULT,
-                                    "Error from DTSX decoder. "
-                                    "[PCM->UNKNOWN]");
+                                    "Error from DTSX decoder [PCM->UNKNOWN]");
+                                ADK_LOG_ERROR(LOGTAG "Error from DTSX decoder [PCM->UNKNOWN]");
 
                                 /* Check for valid DTS audio in pcm stream
                                      * detector */
@@ -449,8 +454,8 @@ gboolean MediaPlayerPrivate::BusCallback(
                             }
                         } else {
                             GST_CAT_ERROR(GST_CAT_DEFAULT,
-                                "Current codec and decoder error doesn't "
-                                "match");
+                                "Current codec and decoder error doesn't match");
+                            ADK_LOG_ERROR(LOGTAG "Current codec and decoder error doesn't match");
 
                             /* Raise Unknown stream type signal */
                             priv->stream_type_changed(GST_STREAM_TYPE_ERROR,
@@ -459,6 +464,7 @@ gboolean MediaPlayerPrivate::BusCallback(
                     }
 
                     GST_CAT_DEBUG(GST_CAT_DEFAULT, "Restarting Pipeline..");
+                    ADK_LOG_DEBUG(LOGTAG "%s: Restarting Pipeline..", __func__);
                     gst_element_set_state(
                         GST_ELEMENT(priv->pipeline_), GST_STATE_NULL);
                     gst_element_set_state(
@@ -466,9 +472,17 @@ gboolean MediaPlayerPrivate::BusCallback(
 
                     return TRUE;
 
+                } else if (g_error_matches(error, GST_CORE_ERROR,
+                               GST_CORE_ERROR_MISSING_PLUGIN)) {
+                    ADK_LOG_ERROR(LOGTAG "%s: Current stream is not supported", __func__);
+                    ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                    priv->pipeline_mutex_.unlock();
                 } else {
                     GST_CAT_ERROR(GST_CAT_DEFAULT, "Pipeline set to NULL");
                     GST_CAT_ERROR(GST_CAT_DEFAULT, "error %s from %s",
+                        error->message, GST_OBJECT_NAME(msg->src));
+                    ADK_LOG_ERROR(LOGTAG "Pipeline set to NULL, error %s from %s",
                         error->message, GST_OBJECT_NAME(msg->src));
                 }
 #if 0
@@ -562,14 +576,14 @@ gboolean MediaPlayerPrivate::BusCallback(
                     switch (new_state) {
                         case GST_STATE_PLAYING:
                             priv->StateChanged(MediaPlayer::State::Playing);
-                            ADK_LOG_ERROR(LOGTAG "GST_STATE_PLAYING \n");
+                            ADK_LOG_DEBUG(LOGTAG "GST_STATE_PLAYING \n");
 
                             if (priv->is_live_src_)
                                 /*TBD handle streamtype change in
                                     livesource usecase */
-
-                            case GST_STATE_PAUSED:
-                                priv->StateChanged(MediaPlayer::State::Paused);
+                            break;
+                        case GST_STATE_PAUSED:
+                            priv->StateChanged(MediaPlayer::State::Paused);
                             break;
 
                         case GST_STATE_NULL:
