@@ -339,7 +339,7 @@ gboolean MediaPlayerPrivate::BusCallback(
             ADK_LOG_ERROR(LOGTAG " %s, ERROR from element %s: %s", __func__,
                 GST_OBJECT_NAME(msg->src), error->message);
             ADK_LOG_ERROR(LOGTAG "%s, Error Domain is %s and Error code is %d",
-                g_quark_to_string(error->domain), error->code);
+                __func__, g_quark_to_string(error->domain), error->code);
             ADK_LOG_ERROR(LOGTAG " %s, ERROR Debugging info: %s", __func__,
                 (debug) ? debug : "none");
             if (priv->is_live_src_) {
@@ -576,11 +576,12 @@ gboolean MediaPlayerPrivate::BusCallback(
                     switch (new_state) {
                         case GST_STATE_PLAYING:
                             priv->StateChanged(MediaPlayer::State::Playing);
-                            ADK_LOG_DEBUG(LOGTAG "GST_STATE_PLAYING \n");
+                            ADK_LOG_DEBUG(LOGTAG "GST_STATE_PLAYING");
 
-                            if (priv->is_live_src_)
+                            if (priv->is_live_src_) {
                                 /*TBD handle streamtype change in
                                     livesource usecase */
+                            }
                             break;
                         case GST_STATE_PAUSED:
                             priv->StateChanged(MediaPlayer::State::Paused);
