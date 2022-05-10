@@ -25,6 +25,40 @@
  * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
  * OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ *
+ * Changes from Qualcomm Innovation Center are provided under the following license:
+ *
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted (subject to the limitations in the
+ * disclaimer below) provided that the following conditions are met:
+ *
+ *     * Redistributions of source code must retain the above copyright
+ *       notice, this list of conditions and the following disclaimer.
+ *
+ *     * Redistributions in binary form must reproduce the above
+ *       copyright notice, this list of conditions and the following
+ *      disclaimer in the documentation and/or other materials provided
+ *       with the distribution.
+ *
+ *     * Neither the name of Qualcomm Innovation Center, Inc. nor the names of its
+ *       contributors may be used to endorse or promote products derived
+ *       from this software without specific prior written permission.
+ *
+ * NO EXPRESS OR IMPLIED LICENSES TO ANY PARTY'S PATENT RIGHTS ARE
+ * GRANTED BY THIS LICENSE. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT
+ * HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED
+ * WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+ * IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ * ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+ * GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
+ * IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+ * OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
+ * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
 #include <cinttypes>
@@ -84,7 +118,11 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"RegulatorTimbrePreservation", std::make_tuple(GstElemPropType::kPointer, "audio-regulator", Types::kVoidptr, std::bind(&MediaPlayerPrivate::RegulatorTimbrePreservation, this, _1))},
         {"VlampEn", std::make_tuple(GstElemPropType::kDirect, "volume-leveler", Types::kBool, std::bind(&MediaPlayerPrivate::DapVlampEn, this, _1))},
         {"EndpointName", std::make_tuple(GstElemPropType::kDirect, "xml-endpoint", Types::kStr, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "EndpointName", _1))},
-        {"MediaIntelligenceEnable", std::make_tuple(GstElemPropType::kDirect, "disable-mi-process", Types::kBool, nullptr)}};
+        {"MediaIntelligenceEnable", std::make_tuple(GstElemPropType::kDirect, "disable-mi-process", Types::kBool, nullptr)},
+        {"VirtDedCenterEnable", std::make_tuple(GstElemPropType::kPointer, "virtualizer", Types::kBool, std::bind(&MediaPlayerPrivate::DapStaticPropUpdate, this, "VirtDedCenterEnable", _1))},
+        {"ProcessChannelGains", std::make_tuple(GstElemPropType::kPointer, "process-channel-gains", Types::kVoidptr, std::bind(&MediaPlayerPrivate::ProcessChannelGainsSet, this, _1))},
+        {"ActiveMixEnable", std::make_tuple(GstElemPropType::kDirect, "active_mix_enable", Types::kBool, nullptr)},
+        {"DlbMusicAppEn", std::make_tuple(GstElemPropType::kDirect,"", Types::kBool, std::bind(&MediaPlayerPrivate::SetDlbMusicAppEn, this, _1))}};
 
     PPTable adsppostproc_prop_match {
         {"Strength", std::make_tuple(GstElemPropType::kDirect, "EffectParams", Types::kInt32, std::bind(&MediaPlayerPrivate::SetAudioSphereStrength, this, _1))},
@@ -242,7 +280,7 @@ void MediaPlayerPrivate::InitPPPropMatchTables() {
         {"Strength", std::make_tuple(GstElemPropType::kDirect, "", Types::kInt32, std::bind(&MediaPlayerPrivate::SetAudioSphereStrength, this, _1))},
     };
 
-    PPTable oar_prop_match = {{"MaxBlockSize", std::make_tuple(GstElemPropType::kDirect, "max-block-size", Types::kUint32, nullptr)}, {"ProcessingBlockSize", std::make_tuple(GstElemPropType::kDirect, "processing-block-size", Types::kUint32, nullptr)}, {"SpeakerBitfield", std::make_tuple(GstElemPropType::kDirect, "speaker-bitfield", Types::kUint32, nullptr)}, {"MaxObjects", std::make_tuple(GstElemPropType::kDirect, "max-objects", Types::kUint32, nullptr)}, {"MaxObjectsWithSize", std::make_tuple(GstElemPropType::kDirect, "max-objects-with-size", Types::kUint32, nullptr)}, {"MaxNumOamdPayloads", std::make_tuple(GstElemPropType::kDirect, "max-num-oamd-payloads", Types::kUint32, nullptr)}, {"MinPeriodMdUpdate", std::make_tuple(GstElemPropType::kDirect, "min-period-md-update", Types::kUint32, nullptr)}, {"BLimiterEnable", std::make_tuple(GstElemPropType::kDirect, "b-limiter-enable", Types::kUint32, nullptr)}, {"BassExtractionMode", std::make_tuple(GstElemPropType::kDirect, "bass-extraction-mode", Types::kInt32, nullptr)}, {"OutbufferType", std::make_tuple(GstElemPropType::kDirect, "outbuffer-type", Types::kUint32, nullptr)}, {"NbElements", std::make_tuple(GstElemPropType::kDirect, "nb-elements", Types::kUint32, nullptr)}, {"Usecase", std::make_tuple(GstElemPropType::kDirect, "usecase", Types::kUint32, nullptr)}, {"OamdEncodeEnable", std::make_tuple(GstElemPropType::kDirect, "oamd-encode-enable", Types::kBool, nullptr)}, {"Upmixenable", std::make_tuple(GstElemPropType::kDirect, "upmixenable", Types::kBool, nullptr)}, {"HeightLrOnWallEnable", std::make_tuple(GstElemPropType::kDirect, "height-lr-on-wall-enable", Types::kBool, nullptr)}, {"EnableLatencySync", std::make_tuple(GstElemPropType::kDirect, "enable-latency-sync", Types::kBool, nullptr)}};
+    PPTable oar_prop_match = {{"MaxBlockSize", std::make_tuple(GstElemPropType::kDirect, "max-block-size", Types::kUint32, nullptr)}, {"ProcessingBlockSize", std::make_tuple(GstElemPropType::kDirect, "processing-block-size", Types::kUint32, nullptr)}, {"SpeakerBitfield", std::make_tuple(GstElemPropType::kDirect, "speaker-bitfield", Types::kUint32, nullptr)}, {"MaxObjects", std::make_tuple(GstElemPropType::kDirect, "max-objects", Types::kUint32, nullptr)}, {"MaxObjectsWithSize", std::make_tuple(GstElemPropType::kDirect, "max-objects-with-size", Types::kUint32, nullptr)}, {"MaxNumOamdPayloads", std::make_tuple(GstElemPropType::kDirect, "max-num-oamd-payloads", Types::kUint32, nullptr)}, {"MinPeriodMdUpdate", std::make_tuple(GstElemPropType::kDirect, "min-period-md-update", Types::kUint32, nullptr)}, {"BLimiterEnable", std::make_tuple(GstElemPropType::kDirect, "b-limiter-enable", Types::kUint32, nullptr)}, {"BassExtractionMode", std::make_tuple(GstElemPropType::kDirect, "bass-extraction-mode", Types::kInt32, nullptr)}, {"OutbufferType", std::make_tuple(GstElemPropType::kDirect, "outbuffer-type", Types::kUint32, nullptr)}, {"NbElements", std::make_tuple(GstElemPropType::kDirect, "nb-elements", Types::kUint32, nullptr)}, {"Usecase", std::make_tuple(GstElemPropType::kDirect, "usecase", Types::kUint32, nullptr)}, {"OamdEncodeEnable", std::make_tuple(GstElemPropType::kDirect, "oamd-encode-enable", Types::kBool, nullptr)}, {"Upmixenable", std::make_tuple(GstElemPropType::kDirect, "upmixenable", Types::kBool, nullptr)}, {"HeightLrOnWallEnable", std::make_tuple(GstElemPropType::kDirect, "height-lr-on-wall-enable", Types::kBool, nullptr)}, {"EnableLatencySync", std::make_tuple(GstElemPropType::kDirect, "enable-latency-sync", Types::kBool, nullptr)},{"BEnableTapers", std::make_tuple(GstElemPropType::kDirect, "b-enable-tapers", Types::kBool, nullptr)},{"BEnableLwrwDistribution", std::make_tuple(GstElemPropType::kDirect, "b-enable-lwrw-distribution", Types::kBool, nullptr)}};
 #endif
     pp_prop_match = {
 #ifdef BASEMACHINE_qcs40x
@@ -316,7 +354,13 @@ static uint64_t delayFunctionThd([[maybe_unused]] GstElement* element) {
     guint latency = 0;
     g_object_get(G_OBJECT(element), "latency", &latency, nullptr);
 
-    guint chosen = std::max(latency, 62878u);
+    guint chosen;
+    if (latency == 0) { // For thdec, latency is reported as 0 if it is in bypass mode
+        ADK_LOG_DEBUG("THD is in bypass mode");
+        chosen = latency;
+    } else {
+        chosen = std::max(latency, 62878u);
+    }
     ADK_LOG_DEBUG("THD latency: got %uus, using %uus", latency, chosen);
     return chosen;
 }
@@ -463,6 +507,7 @@ void MediaPlayerPrivate::DapPropInitialize() {
     dap_props.static_params.rear_height_angle = 0;
     dap_props.static_params.surr_angle = 30;
     dap_props.static_params.rear_surr_angle = 0;
+    dap_props.static_params.virt_dedicated_center_enable = false;
     dap_props.dynamic_params.mode = DATMOS_DAP_OFF;
 
     dap_props.dynamic_params.b_height_filter = true;
@@ -505,7 +550,13 @@ void MediaPlayerPrivate::DapPropInitialize() {
     dap_props.dynamic_params.post_gain = QAP_DAP_CPDP_POSTGAIN_DEFAULT;
     dap_props.dynamic_params.system_gain = QAP_DAP_CPDP_SYSTEM_GAIN_DEFAULT;
     dap_props.dynamic_params.volume_cal_boost = QAP_DAP_CPDP_CALIBRATION_BOOST_DEFAULT;
-
+    dap_props.dynamic_params.ch_gains_front = 0;
+    dap_props.dynamic_params.ch_gains_center = 0;
+    dap_props.dynamic_params.ch_gains_lfe = 0;
+    dap_props.dynamic_params.ch_gains_surround = 0;
+    dap_props.dynamic_params.ch_gains_height = 0;
+    dap_props.dynamic_params.ch_gains_rear_surround = 0;
+    dap_props.dynamic_params.ch_gains_rear_height = 0;
     dap_props.dynamic_params.mi_vol_leveler_en = 0;
     dap_props.dynamic_params.mi_ieq_en = 0;
     dap_props.dynamic_params.mi_dialog_enhancer_en = 0;
@@ -514,6 +565,7 @@ void MediaPlayerPrivate::DapPropInitialize() {
     dap_props.dynamic_params.audio_regulator_relaxation_amount = QAP_DAP_CPDP_REGULATOR_RELAXATION_AMOUNT_DEFAULT;
     dap_props.dynamic_params.audio_regulator_speaker_dist_en = 0;
     dap_props.dynamic_params.audio_regulator_timbre_preservation = QAP_DAP_CPDP_REGULATOR_TP_AMOUNT_DEFAULT;
+    dap_props.dynamic_params.active_mix_enable = 0;
 }
 
 void MediaPlayerPrivate::MelodPropInitialize() {
@@ -995,6 +1047,26 @@ void MediaPlayerPrivate::InitDbusPPInfo() {
             nullptr,
             nullptr)
         },
+        {"VirtDedCenterEnable",
+            std::make_tuple("virtualizer", Types::kBool,
+            std::bind(&MediaPlayerPrivate::GetDapVirtualizerProp, this, "VirtDedCenterEnable", _1, _2),
+            nullptr)
+        },
+        {"ProcessChannelGains",
+            std::make_tuple("process-channel-gains", Types::kStr,
+            std::bind(&MediaPlayerPrivate::GetDapProcessChannelGainsProp, this, _1, _2),
+            nullptr)
+        },
+        {"ActiveMixEnable",
+            std::make_tuple("active_mix_enable", Types::kBool,
+            nullptr,
+            nullptr)
+        },
+        {"DlbMusicAppEn",
+            std::make_tuple("", Types::kBool,
+            std::bind(&MediaPlayerPrivate::GetDapDlbMusicAppEn, this, _1, _2),
+            nullptr)
+        },
     };
 
     //sd-bus vtables for properties that adk-mediaplayer-lib is exposing on Dbus
@@ -1093,6 +1165,14 @@ void MediaPlayerPrivate::InitDbusPPInfo() {
     SD_BUS_PROPERTY("EndpointName", "s",
         MediaPlayerPrivate::pp_get_property, 0, 0),
     SD_BUS_PROPERTY("MediaIntelligenceEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("VirtDedCenterEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("ProcessChannelGains", "s",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("ActiveMixEnable", "b",
+        MediaPlayerPrivate::pp_get_property, 0, 0),
+    SD_BUS_PROPERTY("DlbMusicAppEn", "b",
         MediaPlayerPrivate::pp_get_property, 0, 0),
     SD_BUS_VTABLE_END};
 

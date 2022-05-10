@@ -25,6 +25,40 @@
  * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
  * OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ *
+ * Changes from Qualcomm Innovation Center are provided under the following license:
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted (subject to the limitations in the
+ * disclaimer below) provided that the following conditions are met:
+ *
+ *  * Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ *
+ *  * Redistributions in binary form must reproduce the above
+ *    copyright notice, this list of conditions and the following
+ *    disclaimer in the documentation and/or other materials provided
+ *    with the distribution.
+ *
+ *  * Neither the name of Qualcomm Innovation Center, Inc. nor the names of its
+ *    contributors may be used to endorse or promote products derived
+ *    from this software without specific prior written permission.
+ *
+ * NO EXPRESS OR IMPLIED LICENSES TO ANY PARTY'S PATENT RIGHTS ARE
+ * GRANTED BY THIS LICENSE. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT
+ * HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED
+ * WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+ * IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ * ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+ * GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
+ * IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+ * OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
+ * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ *
  */
 
 #include "mediaplayer-private.h"
@@ -2689,27 +2723,6 @@ bool MediaPlayerPrivate::AddMelodBinToPipeline() {
     }
     return true;
 }
-void MediaPlayerPrivate::UpdateVolumeLeveler(){
-    ADK_LOG_INFO(LOGTAG " %s: Updating the volume leveler for doly regular graph\n",  __func__);
-    volume_leveler_t vol_leveler = {0};
-
-    vol_leveler.volume_leveler_enable = true;
-    vol_leveler.is_valid_vol_lev_en = 1;
-    vol_leveler.volume_leveler_amount = 7;
-    vol_leveler.is_valid_vol_lev_amt = 1;
-
-    g_object_set(G_OBJECT(dap_), "volume-leveler", &vol_leveler, NULL);
-
-    //checking the value set
-    volume_leveler_t *vol = NULL;
-    g_object_get(G_OBJECT(dap_), "volume-leveler", &vol, NULL);
-    if (!vol)
-        ADK_LOG_INFO(LOGTAG " %s could not extract value", __func__);
-    else{
-        ADK_LOG_INFO(LOGTAG " %s value of volume leveler amount after updating is : %d\n", __func__, vol->volume_leveler_amount);
-        ADK_LOG_INFO(LOGTAG " %s value of volume leveler enable after updating is : %d\n", __func__, vol->volume_leveler_enable);
-    }
-}
 
 bool MediaPlayerPrivate::RelaunchPipeline(){
     ADK_LOG_DEBUG(LOGTAG " Realaunching the pipeline for the property to come in effect\n");
@@ -2822,7 +2835,6 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
                 is_melodbin_required = true;
             }
             disable_drc_ = true;
-            UpdateVolumeLeveler();
             if(dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP){
                 ADK_LOG_DEBUG(LOGTAG " DOLBY GRAPH is Regular\n");
                 auto it =  plugin_vector_.begin();
@@ -3105,6 +3117,12 @@ int MediaPlayerPrivate::CreateDecoders() {
 #ifdef MELOD_DOLBY_PP_PLUGINS
     livesrc_decoders_.ddpdec = gst_element_factory_make("ddpdec", "ddp_decoder");
     if (livesrc_decoders_.ddpdec) {
+        g_object_set(
+            G_OBJECT(livesrc_decoders_.ddpdec),
+            "enable-blockbased-decoding", true, NULL);
+        g_object_set(
+            G_OBJECT(livesrc_decoders_.ddpdec),
+            "enable-outbuf-flushing", true, NULL);
         if (!disable_ddp_force_timeslice_decoding_)
             g_object_set(
                 G_OBJECT(livesrc_decoders_.ddpdec),
@@ -3393,7 +3411,6 @@ GstPadProbeReturn  MediaPlayerPrivate::MelodFlushProbeCallback(
 
 GstPadProbeReturn MediaPlayerPrivate::MelodBinPadProbeCallback(
     GstPad *pad, GstPadProbeInfo *info, gpointer user_data){
-    ADK_LOG_DEBUG(LOGTAG " IN Func %s\n", __func__);
     auto priv = static_cast<MediaPlayerPrivate *>(user_data);
 
     GstEvent *event = NULL;
@@ -3426,8 +3443,9 @@ GstPadProbeReturn MediaPlayerPrivate::MelodBinPadProbeCallback(
         case GST_EVENT_CAPS:
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "melod_postproc_bin pad is blocked now");
             ADK_LOG_INFO(LOGTAG "melod_postproc_bin  pad is blocked now");
-            ADK_LOG_DEBUG(LOGTAG " The channel count before updation is %d\n", priv->channel_count_);
-            ADK_LOG_DEBUG(LOGTAG " The channel mask before updation is %0x\n", priv->channel_mask_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The channel count before updation is %d\n", __func__, priv->channel_count_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The channel mask before updation is %0x\n", __func__, priv->channel_mask_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The sample rate before updation is %d\n", __func__, priv->sample_rate_);
 
             /* Parsing the caps */
             gst_event_parse_caps(event, &caps);
@@ -3447,9 +3465,9 @@ GstPadProbeReturn MediaPlayerPrivate::MelodBinPadProbeCallback(
             gst_structure_get (s, "channel-mask", GST_TYPE_BITMASK, &mask, NULL);
             ADK_LOG_INFO(LOGTAG " channel mask from caps is  %0x\n", mask);
             priv->channel_mask_ = mask;
-            ADK_LOG_DEBUG(LOGTAG " The channel mask  after updation is %0x\n", priv->channel_mask_);
-
-            ADK_LOG_DEBUG(LOGTAG " The channel count after updation is %d\n", priv->channel_count_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The channel mask  after updation is %0x\n", __func__, priv->channel_mask_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The sample rate after updation is %d\n", __func__, priv->sample_rate_);
+            ADK_LOG_DEBUG(LOGTAG "%s: The channel count after updation is %d\n", __func__, priv->channel_count_);
             priv->MelodLink();
             ADK_LOG_DEBUG(LOGTAG " Unblocking melobin pad probe\n");
             gst_element_sync_state_with_parent(priv->melod_postproc_bin_);
@@ -3471,6 +3489,7 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
     const gchar *ele_name;
     const gchar *decoder_name;
     GstStateChangeReturn state;
+    gboolean drop = FALSE;
 
     if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_DATA(info))
         == GST_EVENT_CUSTOM_DOWNSTREAM) {
@@ -3693,13 +3712,13 @@ GstPadProbeReturn MediaPlayerPrivate::StreamDetectPadProbeCallback(
         ADK_LOG_INFO(LOGTAG " size of PP plugin vector after removal is %d\n", priv->plugin_vector_.size());
     }
     priv->cur_codec_type_ = priv->new_codec_type_;
-    if (!decoder) {
-        GST_CAT_DEBUG(GST_CAT_DEFAULT,
-            "Cannot decode the received content. Decoder not available");
-        ADK_LOG_INFO(LOGTAG
-            "Cannot decode received content. Decoder not available");
-        ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
-        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+
+    g_object_get(G_OBJECT(decoder), "drop", &drop, NULL);
+    if (drop || !decoder) {
+        ADK_LOG_INFO(LOGTAG "%s: The required decoder element is not present,"
+            "unlocking pipeline mutex", __func__);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: The required decoder element is not present,"
+            "unlocking pipeline mutex", __func__);
         priv->pipeline_mutex_.unlock();
         return GST_PAD_PROBE_DROP;
     }
@@ -3960,6 +3979,15 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
             if(priv->cur_pcm_decoded_stream_type_ == GST_STREAM_TYPE_DTS_CD){
                 GST_CAT_DEBUG(GST_CAT_DEFAULT, "DTS CD type detected");
                 ADK_LOG_INFO(LOGTAG "DTS CD type detected");
+                gboolean drop = FALSE;
+                g_object_get(G_OBJECT(priv->livesrc_decoders_.dtsxdec), "drop", &drop, NULL);
+                if (drop) {
+                    ADK_LOG_INFO(LOGTAG "%s: DTSX decoder is disabled,"
+                        "unlocking pipeline mutex", __func__);
+                    GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                    priv->pipeline_mutex_.unlock();
+                    return GST_PAD_PROBE_DROP;
+                }
                 priv->cur_codec_type_ = GST_CODEC_TYPE_DTS_CD;
                 priv->cur_stream_type_ = GST_STREAM_TYPE_DTS_CD;
                 priv->current_codec_ = "x-dts";
@@ -3997,7 +4025,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                     priv->pipeline_mutex_.unlock();
                     return GST_PAD_PROBE_DROP;
                 } else {
-                    ADK_LOG_INFO(LOGTAG "linked stream parser to dtsxdeocder\n");
+                    ADK_LOG_INFO(LOGTAG "linked pcm stream parser to dtsxdeocder\n");
                 }
 
                 ADK_LOG_INFO(LOGTAG " PP is to be applied now\n");
@@ -4367,10 +4395,12 @@ int MediaPlayerPrivate::EnableAudioconvertForDapPostprocessing(GstElement *eleme
             return -1;
         }
 
-        /* change format to S32LE to force dolby_audio_convert */
+        /* change format to F32LE to force dolby_audio_convert,
+         * Same as dolby reference Implementation.
+         */
         GValue format = G_VALUE_INIT;
         g_value_init(&format, G_TYPE_STRING);
-        g_value_set_string(&format, "S32LE");
+        g_value_set_string(&format, "F32LE");
         gst_caps_set_value(new_caps, "format", &format);
 
         if (cur_codec_type_ == GST_CODEC_TYPE_AAC) {
@@ -4589,6 +4619,62 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
     return 0;
 }
 #endif
+
+/*
+ * This function will help to create pipeline for Dolby Graphs
+ * for Linear PCM streams.
+ */
+
+void MediaPlayerPrivate::InitDolbyLPcmRelated(){
+    ADK_LOG_DEBUG(LOGTAG "%s Enter\n", __func__);
+
+    switch(dolby_graph_) {
+        case GST_GRAPH_TYPE_DAP_ONLY: {
+            if(is_doldy_direct_decoding_enabled_)
+               ADK_LOG_INFO(LOGTAG "Pcm Direct Decode graph is selected");
+            else
+               ADK_LOG_INFO(LOGTAG "Pcm Regular graph is selected");
+        }
+        break;
+        case GST_GRAPH_TYPE_DAP_OAR: {
+            ADK_LOG_INFO(LOGTAG "Pcm Extended graph is selected");
+            ADK_LOG_DEBUG(LOGTAG " Adding OAR to pipeline\n");
+            if (!gst_bin_add(GST_BIN(pipeline_), oar_)) {
+                ADK_LOG_ERROR(LOGTAG " OAR is not added to pipeline\n");
+                return;
+            } else {
+                ADK_LOG_INFO(LOGTAG " added oar to pipeline\n");
+                bin_ele_stacks_.pipeline_stack.push(oar_);
+                ADK_LOG_INFO(LOGTAG " size of bin vector:%d\n",
+                bin_ele_stacks_.pipeline_stack.size());
+            }
+            auto it =  plugin_vector_.begin();
+            ADK_LOG_DEBUG(LOGTAG "Before inserting OAR\n");
+            for(it=plugin_vector_.begin(); it != plugin_vector_.end(); it++){
+                gchar *n;
+                g_object_get(G_OBJECT(*it), "name", &n, NULL);
+                g_print("%s\t", n);
+            }
+            g_print("\n");
+            it = std::find(plugin_vector_.begin(), plugin_vector_.end(), dap_);
+            plugin_vector_.insert(it+1, oar_);
+            ADK_LOG_DEBUG(LOGTAG "After inserting OAR\n");
+            it = plugin_vector_.begin();
+            for(it = plugin_vector_.begin(); it != plugin_vector_.end(); it++){
+                gchar *n;
+                g_object_get(G_OBJECT(*it), "name", &n, NULL);
+                g_print("%s\t", n);
+            }
+            g_print("\n");
+        }
+        break;
+        default:
+            ADK_LOG_INFO(LOGTAG "%s: Invalid Graph type %d\n", __func__, dolby_graph_);
+        break;
+    }
+    ADK_LOG_DEBUG(LOGTAG "Exit %s\n", __func__);
+}
+
 int MediaPlayerPrivate::LinkSink(GstElement *element) {
     GstElement *sink;
     GstElement *temp;
@@ -4609,20 +4695,28 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
         ADK_LOG_INFO(LOGTAG " %s: SetDefaultPPElements successfull\n", __func__);
     }
 
+    ADK_LOG_INFO(LOGTAG "%s: dolby_graph_ :%d, speaker mask :%d\n",
+        __func__, dolby_graph_, spkr_mask_);
+
     pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "dap");
     if(pp_element){
         is_dap_enabled_ = true;
         disable_drc_ = true;
-        ADK_LOG_INFO(LOGTAG " %s:%d DRC disabled:%d\n", __func__,  __LINE__, disable_drc_);
-        dap_props.static_params.speakers = spkr_mask_;
-        dap_props.static_params.is_speakers_updated = false;
-        dlb_dap_update_static (&dap_props, dap_, dolby_graph_);
+        InitDolbyRelated();
         if(EnableAudioconvertForDapPostprocessing(element) < 0){
             ADK_LOG_ERROR(LOGTAG "Could not enable audioconvert before DAP post processing in the pipeline\n");
             return -1;
         }
+
+        if (!is_doldy_direct_decoding_enabled_){
+            ADK_LOG_INFO(LOGTAG " Dolby direct decoding is not enabled\n");
+            ResetDirectDecodingConfigure();
+        }
+
+        InitDolbyLPcmRelated();
     }
 #endif
+
     pp_element = gst_bin_get_by_name(GST_BIN(pipeline_), "audioresampler");
     if (pp_element) {
         g_object_set(G_OBJECT(pp_element), "mode", 1, NULL);
@@ -4647,7 +4741,15 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
         }
         temp = plugin_vector_.back();
     }
+
     if(is_dap_enabled_){
+        ADK_LOG_INFO(LOGTAG "%s: dolby_graph_ :%d and is_doldy_direct_decoding_enabled_ %d\n",
+            __func__, dolby_graph_, is_doldy_direct_decoding_enabled_);
+        if(is_doldy_direct_decoding_enabled_ && dolby_graph_ == GST_GRAPH_TYPE_DAP_ONLY) {
+            ADK_LOG_INFO(LOGTAG " Dolby direct decoding is enabled\n");
+            DirectDecodingConfigure(&spkr_mask_);
+        }
+
         ADK_LOG_DEBUG(LOGTAG " DAP post processing is enabled for PCM stream\n");
         if(LinkDap(plugin_vector_.back()) < 0){
             ADK_LOG_ERROR(LOGTAG "Couldn't  add and link DAP\n");
@@ -5595,6 +5697,62 @@ void MediaPlayerPrivate::BassEnhancerCutoffFreq(void *value) {
         ADK_LOG_INFO("%s, " LOGTAG " %s value extracted after set is : %d", app_name_.c_str(), __func__, bass->bass_enhancer_cutoff_freq);
 }
 
+void MediaPlayerPrivate::ProcessChannelGainsSet(void *value) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    std::string channel_data(static_cast<char *>(value));
+    if(!channel_data.empty()){
+        std::vector<int> chn_gains;
+        int i =0, val=0;
+        std::stringstream chn_stream(channel_data);
+        std::string item;
+        while (std::getline(chn_stream, item, ',')) {
+            if (i >= 7) {
+                ADK_LOG_INFO("%s, " LOGTAG " %s,Input elements cannot be more than 7"
+                    " excluding extra i/p", app_name_.c_str(), __func__);
+                break;
+            }
+            try {
+                val = stoi(item);
+            }
+            catch(std::invalid_argument){
+                ADK_LOG_ERROR("%s, " LOGTAG " %s, Invalid input=%s",
+                    app_name_.c_str(), __func__,item.c_str());
+                return;
+            }
+            if((val < -480) || (val > 192)) {
+                ADK_LOG_ERROR("%s, " LOGTAG " %s,Input chn_gains should be in range"
+                    " -480 to 192 at %d",app_name_.c_str(), __func__,i);
+                return;
+            }
+            chn_gains.push_back(val);
+            ADK_LOG_INFO("%s, " LOGTAG " %s,Input chn_gains = %d at %d",
+                app_name_.c_str(), __func__,chn_gains[i],i);
+            i++;
+        }
+
+        if(i<7) {
+            ADK_LOG_INFO("%s, " LOGTAG " %s,Input elements should not be less than 7"
+                "Setting not provided i/p gain as 0", app_name_.c_str(), __func__);
+            val = 0;
+            while(i<7) {
+                chn_gains.push_back(val);
+                i++;
+            }
+        }
+        dap_props.dynamic_params.ch_gains_front = chn_gains[0];
+        dap_props.dynamic_params.ch_gains_center = chn_gains[1];
+        dap_props.dynamic_params.ch_gains_lfe = chn_gains[2];
+        dap_props.dynamic_params.ch_gains_surround = chn_gains[3];
+        dap_props.dynamic_params.ch_gains_height = chn_gains[4];
+        dap_props.dynamic_params.ch_gains_rear_surround = chn_gains[5];
+        dap_props.dynamic_params.ch_gains_rear_height = chn_gains[6];
+        DlbDapUpdateChannelGains();
+    } else {
+        ADK_LOG_INFO("%s, " LOGTAG " %s No channel gains are not provided",
+            app_name_.c_str(), __func__);
+    }
+}
+
 void MediaPlayerPrivate::BassEnhancerBoostSet(void *value) {
     ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
     bass_enhancer_t bass_enhancer = {0};
@@ -5949,6 +6107,28 @@ void MediaPlayerPrivate::VolumeModelerCalibrationVmCal(void *value) {
         app_name_.c_str(), __func__, volume_modeler_calibration, val_get);
 }
 
+void MediaPlayerPrivate::GetDapDlbMusicAppEn(void *value, int *r){
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    *(static_cast<bool *>(value)) = dlb_dap_music_profile_;
+}
+
+void MediaPlayerPrivate::SetDlbMusicAppEn(void *value){
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    uint8_t dap_mode;
+    dlb_dap_music_profile_ = *static_cast<int32_t *>(value);
+    if(dlb_dap_music_profile_ ) {
+        ADK_LOG_INFO("%s, " LOGTAG " %s  music_profile flag = %d, Mode is set to Music",
+            app_name_.c_str(), __func__,dlb_dap_music_profile_);
+        dap_mode = DATMOS_DAP_MUSIC;
+        SetDapMode(&dap_mode);
+    } else {
+        dap_mode = dap_props.dynamic_params.mode;
+        ADK_LOG_INFO("%s, " LOGTAG " %s  music_profile flag = %d, Mode set to %d",
+            app_name_.c_str(), __func__,dlb_dap_music_profile_,dap_mode);
+        SetDapMode(&dap_mode);
+    }
+}
+
 void MediaPlayerPrivate::SetDapMode(void *value) {
     uint8_t val = *static_cast<uint8_t *>(value);
     ADK_LOG_INFO("%s, " LOGTAG " %s, mode value is : %d", app_name_.c_str(), __func__, val);
@@ -5963,9 +6143,15 @@ void MediaPlayerPrivate::SetDapMode(void *value) {
             ADK_LOG_ERROR("%s, " LOGTAG " %s, dap is not present", app_name_.c_str(), __func__);
             return;
         }
-        dap_props.dynamic_params.mode = mode;
-        g_object_set(G_OBJECT(dap), "dap-profile", mode, NULL);
+        if(dlb_dap_music_profile_) {
+            ADK_LOG_INFO("Since music profile flag is set, Forcing Mode to %d" LOGTAG " %s ",
+                DATMOS_DAP_MUSIC, __func__);
+            mode = DATMOS_DAP_MUSIC;
+        } else {
+            dap_props.dynamic_params.mode = mode;
+        }
 
+        g_object_set(G_OBJECT(dap), "dap-profile", mode, NULL);
         if (!dap_props.static_params.xml_file_success) {
             volume_leveler_t volume = {0};
             int volume_modeler_calibration;
@@ -6134,6 +6320,8 @@ void MediaPlayerPrivate::SetDapMode(void *value) {
             reg.regulator_timbre_preservation = QAP_DAP_CPDP_REGULATOR_TP_AMOUNT_DEFAULT;
             reg.is_valid_regulator_timbre_preservation = 1;
             g_object_set(G_OBJECT(dap), "audio-regulator", &reg, NULL);
+            /* Update ITL/OTL values */
+            UpdateItlOtl();
         }
         UpdateVolumeRelatedPropsOnDapModeUpdate(mode);
     }
@@ -6169,6 +6357,10 @@ void MediaPlayerPrivate::DapStaticPropUpdate(std::string key, void *value) {
         dap_props.static_params.rear_height_angle = *(static_cast<uint8_t *>(value));
         ADK_LOG_INFO("%s, " LOGTAG " %s, value is - %d", app_name_.c_str(),
             __func__, dap_props.static_params.rear_height_angle);
+    } else if (key == "VirtDedCenterEnable") {
+        dap_props.static_params.virt_dedicated_center_enable = *(static_cast<int32_t *>(value));
+        ADK_LOG_INFO("%s, " LOGTAG " %s, value is - %d", app_name_.c_str(),
+            __func__, dap_props.static_params.virt_dedicated_center_enable);
     } else if (key == "RearSurroundSpeaker") {
         dap_props.static_params.rear_surr_angle = *(static_cast<uint8_t *>(value));
         ADK_LOG_INFO("%s, " LOGTAG " %s, value is - %d", app_name_.c_str(),
@@ -7639,7 +7831,7 @@ uint64_t set_dap_output_speaker_mask ( gst_dolby_graph_type_t  graph_type , uint
         or set to default 5.1.2 channel mask
        For dec->dap graph, speaker-mask should be regular*/
 
-    if ( GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP == graph_type || GST_GRAPH_TYPE_DOLBY_DEC_DAP == graph_type  )
+    if (  GST_GRAPH_TYPE_DAP_ONLY == graph_type ||  GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP == graph_type || GST_GRAPH_TYPE_DOLBY_DEC_DAP == graph_type  )
     {
             GST_CAT_DEBUG(GST_CAT_DEFAULT," Validating speaker-mask for DAP in regular graph ... ");
 
@@ -7650,7 +7842,7 @@ uint64_t set_dap_output_speaker_mask ( gst_dolby_graph_type_t  graph_type , uint
             spkr_mask = AR_SPEAKER_512_MASK;
         }
 
-    } else if ( GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR == graph_type )
+    } else if ( graph_type == GST_GRAPH_TYPE_DAP_OAR || GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR == graph_type )
     {
           /* For Extended speaker-mask:
         1. Remove extended speakers from mask
@@ -7818,9 +8010,14 @@ uint64_t MediaPlayerPrivate::dlb_dap_update_static (struct dap_dbus_handle *u, G
                 GST_CAT_DEBUG(GST_CAT_DEFAULT, "xml file successfully parsed\n");
                 ADK_LOG_DEBUG("%s, " LOGTAG " %s xml file successfully parsed",
                     app_name_.c_str(), __func__);
-                /* DAP profile needs to be set after the XML file is parsed */
-                g_object_set(G_OBJECT(dap), "dap-profile", u->dynamic_params.mode, NULL );
-                UpdateVolumeRelatedPropsOnDapModeUpdate(u->dynamic_params.mode);
+                if(dlb_dap_music_profile_) {
+                    g_object_set(G_OBJECT(dap), "dap-profile", DATMOS_DAP_MUSIC, NULL );
+                    UpdateVolumeRelatedPropsOnDapModeUpdate(DATMOS_DAP_MUSIC);
+                } else {
+                    /* DAP profile needs to be set after the XML file is parsed */
+                    g_object_set(G_OBJECT(dap), "dap-profile", u->dynamic_params.mode, NULL );
+                    UpdateVolumeRelatedPropsOnDapModeUpdate(u->dynamic_params.mode);
+                }
             }
         }
         if (!u->static_params.xml_file_success) {
@@ -7847,7 +8044,7 @@ uint64_t MediaPlayerPrivate::dlb_dap_update_static (struct dap_dbus_handle *u, G
      * static and set only when DAP is initialized. */
 
     /* update virtualisation angles only for regular graph and if virtualisation  mode is set as SPEAKER mode */
-    if ( GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP == dolby_graph && DATMOS_VIRT_SPEAKER == u->static_params.virt_mode )
+    if ((GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP == dolby_graph || (GST_GRAPH_TYPE_DAP_ONLY == dolby_graph)) && DATMOS_VIRT_SPEAKER == u->static_params.virt_mode )
         dap_update_virtualisation_mode( output_spkr_mask,u);
 
     dap_params.height_filter_mode = get_dap_height_filter_mode(u->static_params.speakers, u->static_params.virt_mode,
@@ -7877,11 +8074,15 @@ uint64_t MediaPlayerPrivate::dlb_dap_update_static (struct dap_dbus_handle *u, G
     dap_params.virtualizer.virtualizer_rear_height_speaker_angle = u->static_params.rear_height_angle;
     dap_params.virtualizer.is_valid_virtualizer_rear_height_speaker_angle = 1;
 
+    dap_params.virtualizer.virtualizer_dedicated_center_enable = u->static_params.virt_dedicated_center_enable;
+    dap_params.virtualizer.is_valid_virtualizer_dedicated_center_enable = 1;
+
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "\t{ virtualizer height speaker_angle = %d", dap_params.virtualizer.virtualizer_height_speaker_angle);
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "\t  virtualizer front speaker angle = %d", dap_params.virtualizer.virtualizer_front_speaker_angle);
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "\t  virtualizer surround speaker angle= %d", dap_params.virtualizer.virtualizer_surround_speaker_angle);
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "\t  virtualizer rear surround speaker angle = %d", dap_params.virtualizer.virtualizer_rear_surround_speaker_angle);
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "\t  virtualizer rear height speaker angle = %d }", dap_params.virtualizer.virtualizer_rear_height_speaker_angle);
+    GST_CAT_DEBUG(GST_CAT_DEFAULT, "\t  virtualizer dedicated center enable = %d }", dap_params.virtualizer.virtualizer_dedicated_center_enable);
     g_object_set(G_OBJECT(dap), "virtualizer", &dap_params.virtualizer, NULL );
 
     /* Bass extraction */
@@ -7900,12 +8101,146 @@ uint64_t MediaPlayerPrivate::dlb_dap_update_static (struct dap_dbus_handle *u, G
     return output_spkr_mask;
 }
 
+unsigned int dlb_dap_get_processing_mode(const unsigned long speakers, const int virtualization_mode)
+{
+    dlb_dap_channel_format_t fmt;
+    int virtualization_enabled = (virtualization_mode != DATMOS_VIRT_DISABLED);
+
+    /* Flag indicating surrounds speakers presence in output confiuguration */
+    int surr_speakers_present = (speakers & AR_SPEAKER_LS_RS_MASK);
+    /* Flag indicating surrounds speakers presence in output configuration */
+    int rear_surr_speakers_present = (speakers & AR_SPEAKER_LRS_RRS_MASK);
+    /* Flag indicating height speakers presence in output configuration */
+    int height_speakers_present = (speakers & AR_SPEAKER_HEIGHTS_MASK);
+    /* Flag indicating output configuration is stereo */
+    int stereo = (speakers == AR_SPEAKER_L_R_MASK);
+
+    dlb_dap_get_channel_format_ar_mask(speakers, &fmt);
+    /* Enable headphone virtualization */
+    if (virtualization_mode == DATMOS_VIRT_HEADPHONE)
+    {
+        return DAP_CPDP_PROCESS_2_HEADPHONE_HEIGHT;
+    }
+
+    /* Virtualization enabled for configurations with surrounds */
+    if (virtualization_enabled && surr_speakers_present)
+    {
+        if (rear_surr_speakers_present)
+        {
+            /* The only available virtualization mode for configuraion with rear
+               surrounds is 7.1.4.  This means that downmix is needed for
+               configuration like 7.1.2. */
+            return DAP_CPDP_PROCESS_7_1_4;
+        }
+        else
+        {
+            return (fmt.height_channel_num == 2 || fmt.height_channel_num == 1)
+                       ? DAP_CPDP_PROCESS_5_1_2
+                       : DAP_CPDP_PROCESS_5_1_4;
+        }
+    }
+    /* Virtualization enabled for configurations with no surrounds. */
+    else if (virtualization_enabled)
+    {
+        return DAP_CPDP_PROCESS_5_1_2;
+    }
+    /* Virtualization disabled all together. */
+    else
+    {
+        if (height_speakers_present)
+        {
+            if (rear_surr_speakers_present)
+                return (fmt.height_channel_num == 2 ||
+                           fmt.height_channel_num == 1)
+                           ? DAP_CPDP_PROCESS_7_1_2
+                           : DAP_CPDP_PROCESS_7_1_4;
+            else
+                return (fmt.height_channel_num == 2 ||
+                           fmt.height_channel_num == 1)
+                           ? DAP_CPDP_PROCESS_5_1_2
+                           : DAP_CPDP_PROCESS_5_1_4;
+        }
+        else
+        {
+            return rear_surr_speakers_present
+                       ? DAP_CPDP_PROCESS_7_1
+                       : stereo ? DAP_CPDP_PROCESS_2 : DAP_CPDP_PROCESS_5_1;
+        }
+    }
+
+    /* We should never get here. */
+    ADK_LOG_ERROR(LOGTAG "%s, get_dap_processing_mode: something went terribly wrong.", __func__);
+    return (unsigned)(-1);
+}
+
+void  MediaPlayerPrivate::DlbDapUpdateChannelGains()
+{
+    process_ch_gain_t process_chn_gains = {0};
+    int chn_gains[QAP_DAP_MAX_NUM_PROCESS_CHANNELS] =  { 0 };
+    int processing_mode = dlb_dap_get_processing_mode(dap_props.static_params.speakers, dap_props.static_params.virt_mode);
+
+    int channel = 0;
+    dlb_dap_channel_gain_settings ch_gains;
+    ch_gains.front = dap_props.dynamic_params.ch_gains_front;
+    ch_gains.center = dap_props.dynamic_params.ch_gains_center;
+    ch_gains.lfe = dap_props.dynamic_params.ch_gains_lfe;
+    ch_gains.surround = dap_props.dynamic_params.ch_gains_surround;
+    ch_gains.height = dap_props.dynamic_params.ch_gains_height;
+    ch_gains.rear_surround = dap_props.dynamic_params.ch_gains_rear_surround;
+    ch_gains.rear_height = dap_props.dynamic_params.ch_gains_rear_height;
+
+    chn_gains[channel++] = ch_gains.front;
+    chn_gains[channel++] = ch_gains.front;
+    if (processing_mode != DAP_CPDP_PROCESS_2)
+    {
+        chn_gains[channel++] = ch_gains.center;
+        chn_gains[channel++] = ch_gains.lfe;
+        chn_gains[channel++] = ch_gains.surround;
+        chn_gains[channel++] = ch_gains.surround;
+    }
+    if (processing_mode == DAP_CPDP_PROCESS_5_1_2)
+    {
+        chn_gains[channel++] = ch_gains.height;
+        chn_gains[channel++] = ch_gains.height;
+    }
+    if (processing_mode == DAP_CPDP_PROCESS_5_1_4)
+    {
+        chn_gains[channel++] = ch_gains.height;
+        chn_gains[channel++] = ch_gains.height;
+        chn_gains[channel++] = ch_gains.rear_height;
+        chn_gains[channel++] = ch_gains.rear_height;
+    }
+    if (processing_mode == DAP_CPDP_PROCESS_7_1 ||
+            processing_mode == DAP_CPDP_PROCESS_7_1_2 ||
+            processing_mode == DAP_CPDP_PROCESS_7_1_4)
+    {
+        chn_gains[channel++] = ch_gains.rear_surround;
+        chn_gains[channel++] = ch_gains.rear_surround;
+    }
+    if (processing_mode == DAP_CPDP_PROCESS_7_1_2)
+    {
+        chn_gains[channel++] = ch_gains.height;
+        chn_gains[channel++] = ch_gains.height;
+    }
+    if(processing_mode == DAP_CPDP_PROCESS_7_1_4)
+    {
+        chn_gains[channel++] = ch_gains.height;
+        chn_gains[channel++] = ch_gains.height;
+        chn_gains[channel++] = ch_gains.rear_height;
+        chn_gains[channel++] = ch_gains.rear_height;
+    }
+
+    memcpy(process_chn_gains.process_ch_gain, chn_gains, sizeof(process_chn_gains.process_ch_gain));
+    process_chn_gains.is_valid_process_ch_gain = TRUE;
+    g_object_set(G_OBJECT(dap_), "process-channel-gains", &process_chn_gains, NULL);
+}
+
 void MediaPlayerPrivate::dlb_dap_update_dynamic (struct dap_dbus_handle *u, GstElement *dap)
 {
     if (NULL == dap) {
         ADK_LOG_ERROR("%s dap element is not present", __func__);
         return;
-	}
+    }
 
     dap_params_t dap_params;
     int idx = 0;
@@ -7918,11 +8253,16 @@ void MediaPlayerPrivate::dlb_dap_update_dynamic (struct dap_dbus_handle *u, GstE
     int volume_modeler_calibration ;
     int32_t height_filter_mode;
     memset(&dap_params, 0, sizeof(dap_params_t));
-
-    g_object_set(G_OBJECT(dap), "dap-profile", u->dynamic_params.mode, NULL );
-    GST_CAT_DEBUG(GST_CAT_DEFAULT,"dlb_dap_update_dynamic: dap-profile property set to %d", u->dynamic_params.mode);
-    UpdateVolumeRelatedPropsOnDapModeUpdate(u->dynamic_params.mode);
-
+    if(dlb_dap_music_profile_) {
+        g_object_set(G_OBJECT(dap), "dap-profile", DATMOS_DAP_MUSIC, NULL );
+        GST_CAT_DEBUG(GST_CAT_DEFAULT,"dlb_dap_update_dynamic: dap-profile property"
+            "set to %d", DATMOS_DAP_MUSIC);
+        UpdateVolumeRelatedPropsOnDapModeUpdate(DATMOS_DAP_MUSIC);
+    } else {
+        g_object_set(G_OBJECT(dap), "dap-profile", u->dynamic_params.mode, NULL );
+        GST_CAT_DEBUG(GST_CAT_DEFAULT,"dlb_dap_update_dynamic: dap-profile property set to %d", u->dynamic_params.mode);
+        UpdateVolumeRelatedPropsOnDapModeUpdate(u->dynamic_params.mode);
+    }
     volume_modeler_calibration = (int) (u->dynamic_params.vmcal
                                                  * (1 << QAP_DAP_CPDP_VOLUME_MODELER_CALIBRATION_FRAC_BITS));
     g_object_set(G_OBJECT(dap), "volume-modeler-calibration", volume_modeler_calibration, NULL);
@@ -7990,6 +8330,8 @@ void MediaPlayerPrivate::dlb_dap_update_dynamic (struct dap_dbus_handle *u, GstE
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "dlb_dap_update_dynamic: volume_leveler_out_target = %d", u->dynamic_params.volume_leveler_out_target);
     g_object_set(G_OBJECT(dap), "volume-leveler", &dap_params.volume, NULL );
 
+    /* Update ITL/OTL values */
+    UpdateItlOtl();
     dap_params.intelligent_equalizer.ieq_bands_set.num_bands = ieq_nb_bands;
     for (idx = 0; idx < (int) ieq_nb_bands; idx++) {
         dap_params.intelligent_equalizer.ieq_bands_set.band_centers[idx] = ieq_band_centers[idx];
@@ -8031,6 +8373,13 @@ void MediaPlayerPrivate::dlb_dap_update_dynamic (struct dap_dbus_handle *u, GstE
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "dlb_dap_update_dynamic: bass_enhancement_cutoff_freq = %u", u->dynamic_params.bass_enhancement_cutoff_freq);
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "dlb_dap_update_dynamic: bass_enhancement_width = %u", u->dynamic_params.bass_enhancement_width);
     g_object_set(G_OBJECT(dap), "bass-enhancer", &dap_params.bass_enhancer, NULL );
+
+    /* Update channel gains settings */
+    DlbDapUpdateChannelGains();
+
+    ADK_LOG_INFO(LOGTAG "active-mix-enable %d", u->dynamic_params.active_mix_enable);
+    dap_params.active_mix_enable = u->dynamic_params.active_mix_enable;
+    g_object_set(G_OBJECT(dap), "active-mix-enable", dap_params.active_mix_enable, NULL);
 }
 
 /*validate speaker-mask for Extended Graph */
@@ -8216,6 +8565,56 @@ uint64_t set_oar_speaker_bitfield ( gst_dolby_graph_type_t  graph_type , uint64_
 
 }
 
+/* Update ITL, based on current content type(PCM :Multichannel,Stereo/Mono and DOLBY)
+   and OTl based on profile selected, itl , vlamp */
+void MediaPlayerPrivate::UpdateItlOtl() {
+    int itl, otl, postprocessing, multichannel;
+    int32_t mode;
+    volume_leveler_t volume = {0};
+    bass_enhancer_t *bass = NULL;
+    volume_leveler_t *vol = NULL;
+    media_intelligence_t *media = NULL;
+    dialog_enhancer_t *dia = NULL;
+    gboolean volume_modeler;
+    ADK_LOG_INFO(LOGTAG "In %s channel_count_ = %d cur_stream_type_= %d",
+        __func__,channel_count_,cur_stream_type_);
+    multichannel = channel_count_ > 2 ? TRUE : FALSE;
+    itl = (cur_stream_type_ == GST_STREAM_TYPE_PCM) ?
+        multichannel ?
+        DAP_VL_ITL_MULTICHANNEL_PCM :
+        DAP_VL_ITL_STEREO_PCM :
+        DAP_VL_ITL_DOLBY;
+    ADK_LOG_INFO(LOGTAG "In %s itl = %d",__func__,itl);
+
+    g_object_get(G_OBJECT(dap_), "bass-enhancer", &bass, NULL);
+    g_object_get(G_OBJECT(dap_), "media-intelligence", &media, NULL);
+    g_object_get(G_OBJECT(dap_), "volume-leveler", &vol, NULL);
+    g_object_get(G_OBJECT(dap_), "volume-modeler-enable", &volume_modeler, NULL);
+    g_object_get(G_OBJECT(dap_), "dialog-enhancer", &dia, NULL);
+    postprocessing = ( bass->bass_enhancer_enable || dia->dialog_enhancer_enable
+                        || media->mi_dialog_enhancer_en
+                        || vol->volume_leveler_enable
+                        || volume_modeler ) ? 1 : 0;
+
+    ADK_LOG_INFO(LOGTAG "In %s postprocessing = %d",__func__,postprocessing);
+    g_object_get(G_OBJECT(dap_), "dap-profile", mode, NULL);
+    ADK_LOG_INFO(LOGTAG "In %s  mode = %d",__func__, mode);
+    /* Volume Leveler Output Target Level */
+    otl = (mode == DATMOS_DAP_OFF) ?
+        itl : dap_props.dynamic_params.b_vlamp ?
+                  postprocessing ?
+                  DAP_VL_OTL :
+                  itl :
+                  DAP_VL_OTL_DOLBY_NO_AMP;
+    ADK_LOG_INFO(LOGTAG "In %s  otl = %d",__func__,otl);
+    dap_props.dynamic_params.volume_leveler_in_target = itl;
+    volume.volume_leveler_in_target = itl;
+    volume.is_valid_vol_lev_in_target = 1;
+    dap_props.dynamic_params.volume_leveler_out_target = otl;
+    volume.volume_leveler_out_target = otl;
+    volume.is_valid_vol_lev_out_target = 1;
+    g_object_set(G_OBJECT(dap_), "volume-leveler", &volume, NULL);
+}
 
 void MediaPlayerPrivate::InitDolbyRelated(){
     g_print("CHECK Enter %s", __func__);
@@ -8224,10 +8623,16 @@ void MediaPlayerPrivate::InitDolbyRelated(){
     if (!is_doldy_direct_decoding_enabled_) {
         if (-1 == validate_extended_graph_spkr_mask(spkr_mask_)){
             ADK_LOG_INFO(LOGTAG "identified graph is regular\n");
-            dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP;
+            if(cur_stream_type_ == GST_STREAM_TYPE_PCM)
+               dolby_graph_ = GST_GRAPH_TYPE_DAP_ONLY;
+            else
+               dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP;
         } else {
             ADK_LOG_INFO(LOGTAG "identified graph is extended\n");
-            dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR;
+            if(cur_stream_type_ == GST_STREAM_TYPE_PCM)
+                dolby_graph_ = GST_GRAPH_TYPE_DAP_OAR;
+            else
+                dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR;
         }
     }
     dap_props.static_params.speakers = spkr_mask_;
@@ -8247,15 +8652,21 @@ void MediaPlayerPrivate::InitDolbyRelated(){
     g_print("IN DolBY:- dolby_graph_ :%d\n", dolby_graph_);
     g_print("IN DolBY:- spkr_mask_ :%llu\n", spkr_mask_);
     g_print("IN Dolby:- dap_props.static_params.virt_mode :%d\n", dap_props.static_params.virt_mode);
+
+     if( dolby_graph_ != GST_GRAPH_TYPE_DAP_ONLY ) {
      guint64 speaker_bitfield= set_oar_speaker_bitfield(dolby_graph_,spkr_mask_,dap_props.static_params.virt_mode );
     ADK_LOG_DEBUG(LOGTAG " IN DolBY:- oar speaker bitfield set to %llu\n",speaker_bitfield);
      GST_CAT_DEBUG(GST_CAT_DEFAULT," oar speaker bitfield set to %lld",speaker_bitfield);
      g_object_set(G_OBJECT(oar_), "speaker-bitfield", speaker_bitfield, NULL);
+     }
      /* Set property only for extended graph.
         these properties are required to beset when
         the playback is channel based content */
-     if ( dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR ) {
-        g_object_set(G_OBJECT(oar_), "oamd-encode-enable", true,"upmixenable",true,NULL);
+     if ( dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR || dolby_graph_ == GST_GRAPH_TYPE_DAP_OAR) {
+        g_object_set(G_OBJECT(oar_), "oamd-encode-enable", true,
+                                     "upmixenable",true,
+                                     "b-enable-tapers",true,
+                                     "b-enable-lwrw-distribution",true,NULL);
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "OAR: oamd-encode-enable and upmixenable set to true" );
         g_print("OAR: oamd-encode-enable and upmixenable set to true" );
      } else {
@@ -8263,6 +8674,8 @@ void MediaPlayerPrivate::InitDolbyRelated(){
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "OAR: oamd-encode-enable and upmixenable set to false" );
         g_print("OAR: oamd-encode-enable and upmixenable set to false" );
      }
+     /* Update ITL/OTL values */
+     UpdateItlOtl();
      g_print("CHECK Exit %s", __func__);
 }
 
@@ -8334,19 +8747,21 @@ void MediaPlayerPrivate::ResetDirectDecodingConfigure() {
     }
 
     /* re-configure decoders */
-    if (livesrc_decoders_.thdec) {
-        GST_CAT_DEBUG(GST_CAT_DEFAULT, " reseting thdec ");
-        ADK_LOG_INFO(LOGTAG " reseting thdec\n");
-        g_object_set(G_OBJECT(livesrc_decoders_.thdec), "direct-decode-enable", FALSE,
-           "channel-config", 0, "lfe", 1, NULL);
-    }
+    if(cur_stream_type_ != GST_STREAM_TYPE_PCM) {
+        if (livesrc_decoders_.thdec) {
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, " reseting thdec ");
+            ADK_LOG_INFO(LOGTAG " reseting thdec\n");
+            g_object_set(G_OBJECT(livesrc_decoders_.thdec), "direct-decode-enable", FALSE,
+               "channel-config", 0, "lfe", 1, NULL);
+        }
 
-    if (livesrc_decoders_.ddpdec) {
-        GST_CAT_DEBUG(GST_CAT_DEFAULT, "reseting ddpdec ");
-        ADK_LOG_INFO(LOGTAG " reseting ddpdec\n");
-        g_object_set(G_OBJECT(livesrc_decoders_.ddpdec), "direct-decode-enable", FALSE,
-           "joc-enable", TRUE, "running-mode", 3, "channel-config", -1, "lfe", 1, NULL);
-    }
+        if (livesrc_decoders_.ddpdec) {
+            GST_CAT_DEBUG(GST_CAT_DEFAULT, "reseting ddpdec ");
+            ADK_LOG_INFO(LOGTAG " reseting ddpdec\n");
+            g_object_set(G_OBJECT(livesrc_decoders_.ddpdec), "direct-decode-enable", FALSE,
+               "joc-enable", TRUE, "running-mode", 3, "channel-config", -1, "lfe", 1, NULL);
+        }
+   }
 }
 
 
@@ -8366,6 +8781,13 @@ void MediaPlayerPrivate::DirectDecodingConfigure(uint64_t *ch_mask) {
     }
     element = gst_bin_get_by_name(GST_BIN(pipeline_), "datdownmix");
     direct_decoding_config_t direct_dec_params = {0};
+
+    if(cur_stream_type_ == GST_STREAM_TYPE_PCM) {
+        g_object_set(G_OBJECT(element), "bypass", direct_dec_params.dmx_bypass, "speakers",
+            direct_dec_params.dmx_config, "matpcmmode", TRUE, "pcm-input-stream", TRUE, NULL);
+        return;
+    }
+
     if (livesrc_decoders_.ddpdec) {
         GST_CAT_DEBUG(GST_CAT_DEFAULT, "Setting DDP for direct-decoding mode");
         ADK_LOG_INFO(LOGTAG " Setting DDP for direct-decoding mode\n");
@@ -8580,7 +9002,12 @@ void MediaPlayerPrivate::SetIDECDolbyDirectDecodingEn(void *value, int *r){
     if((*(static_cast<int32_t *>(value)))  >= 1){
         is_doldy_direct_decoding_enabled_ = true;
         ADK_LOG_DEBUG(LOGTAG " %s:%d Dolby direct decoding is enabled\n", __func__, __LINE__);
-        dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR;
+        if(cur_stream_type_ == GST_STREAM_TYPE_PCM) {
+            dolby_graph_ = GST_GRAPH_TYPE_DAP_ONLY;
+            spkr_mask_ = 1039;
+        }
+        else
+            dolby_graph_ = GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR;
     } else {
         ADK_LOG_DEBUG(LOGTAG " Dolby direct decoding is not enabled\n");
         is_doldy_direct_decoding_enabled_ = false;
@@ -9266,6 +9693,8 @@ void MediaPlayerPrivate::GetDapVirtualizerProp(std::string property, void *value
             *(static_cast<uint32_t *>(value)) = virtualizer->virtualizer_height_speaker_angle;
         } else if (property == "RearHeightSpeakerAngle") {
             *(static_cast<uint32_t *>(value)) = virtualizer->virtualizer_rear_height_speaker_angle;
+        } else if (property == "VirtDedCenterEnable") {
+            *(static_cast<bool *>(value)) = virtualizer->virtualizer_dedicated_center_enable;
         }
     }
 }
@@ -9379,6 +9808,24 @@ void MediaPlayerPrivate::GetDapMediaIntelligenceProp(std::string property, void 
         } else if (property == "SurroundCompressorEnable") {
             *(static_cast<int32_t *>(value)) = media->mi_surround_boost_en;
         }
+    }
+}
+
+void MediaPlayerPrivate::GetDapProcessChannelGainsProp(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG "%s", app_name_.c_str(), __func__);
+    std::string str;
+    process_ch_gain_t *process_channel_gain = NULL;
+    g_object_get(G_OBJECT(dap_), "process-channel-gains", &process_channel_gain, NULL);
+    if (!process_channel_gain) {
+        ADK_LOG_ERROR(LOGTAG "%s, could not retrieve process-channel-gains gst property of dap",
+            __func__);
+        *r = -1;
+    } else {
+        for (int i: process_channel_gain->process_ch_gain) {
+            str += std::to_string(process_channel_gain->process_ch_gain[i]);
+            str += ",";
+        }
+        *(static_cast<std::string *>(value)) = str;
     }
 }
 

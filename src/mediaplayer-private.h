@@ -25,7 +25,41 @@
  * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
  * OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- */
+ *
+ * Changes from Qualcomm Innovation Center are provided under the following license:
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted (subject to the limitations in the
+ * disclaimer below) provided that the following conditions are met:
+ *
+ *  * Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ *
+ *  * Redistributions in binary form must reproduce the above
+ *    copyright notice, this list of conditions and the following
+ *    disclaimer in the documentation and/or other materials provided
+ *    with the distribution.
+ *
+ *  * Neither the name of Qualcomm Innovation Center, Inc. nor the names of its
+ *    contributors may be used to endorse or promote products derived
+ *    from this software without specific prior written permission.
+ *
+ * NO EXPRESS OR IMPLIED LICENSES TO ANY PARTY'S PATENT RIGHTS ARE
+ * GRANTED BY THIS LICENSE. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT
+ * HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED
+ * WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+ * IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ * ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+ * GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
+ * IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+ * OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
+ * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ *
+*/
 
 #ifndef _MEDIAPLAYERPRIVATE__H
 #define _MEDIAPLAYERPRIVATE__H
@@ -110,7 +144,9 @@ typedef enum {
     GST_GRAPH_TYPE_DOLBY_DEC_DAP,
     GST_GRAPH_TYPE_DOLBY_DEC_ONLY,
     GST_GRAPH_TYPE_DOLBY_DEC_OAR_DAP, /*regular graph */
-    GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR  /*extended graph */
+    GST_GRAPH_TYPE_DOLBY_DEC_DAP_OAR,  /*extended graph */
+    GST_GRAPH_TYPE_DAP_ONLY,
+    GST_GRAPH_TYPE_DAP_OAR,
 } gst_dolby_graph_type_t;
 
 typedef enum {
@@ -291,6 +327,24 @@ struct PPTopology {
 #define QAP_DAP_CPDP_VOLUME_LEVELER_OUT_TARGET_DEFAULT (-320)
 #define QAP_DAP_LEVELER_IN_TARGET_DOLBY -496
 #define QAP_DAP_LEVELER_OUT_TARGET_DOLBY_NO_AMP -496
+
+#define DAP_CPDP_PROCESS_1                          (0)
+#define DAP_CPDP_PROCESS_2                          (1)
+#define DAP_CPDP_PROCESS_2_LTRT                     (2)
+#define DAP_CPDP_PROCESS_5_1                        (3)
+#define DAP_CPDP_PROCESS_7_1                        (5)
+#define DAP_CPDP_PROCESS_5_1_2                      (6)
+#define DAP_CPDP_PROCESS_7_1_2                      (7)
+#define DAP_CPDP_PROCESS_2_HEADPHONE                (8)
+#define DAP_CPDP_PROCESS_2_HEADPHONE_HEIGHT         (9)
+#define DAP_CPDP_PROCESS_5_1_4                     (12)
+#define DAP_CPDP_PROCESS_7_1_4                     (13)
+
+#define DAP_VL_ITL_MULTICHANNEL_PCM (-432)
+#define DAP_VL_ITL_STEREO_PCM       (-320)
+#define DAP_VL_ITL_DOLBY            (-496)
+#define DAP_VL_OTL                  (-320)
+#define DAP_VL_OTL_DOLBY_NO_AMP     (-496)
 
 /**
  * @name Speaker pair index definitions
@@ -899,6 +953,17 @@ typedef enum datmos_dap_virt_mode_e {
     DATMOS_VIRT_HEADPHONE
 } datmos_dap_virt_mode;
 
+typedef struct dlb_dap_channel_gain_settings_s
+{
+    int front;
+    int center;
+    int lfe;
+    int surround;
+    int height;
+    int rear_surround;
+    int rear_height;
+}dlb_dap_channel_gain_settings;
+
 /**
  * @brief Static parameter structure
  */
@@ -941,6 +1006,7 @@ typedef struct dpf_param_static_datmos_dap_s {
     int endpoint_name_set;
     bool endpoint_name_success;
     bool is_static_params_updated;
+    bool virt_dedicated_center_enable;
 } dpf_param_static_datmos_dap;
 
 /**
@@ -971,6 +1037,20 @@ typedef struct dpf_param_dynamic_datmos_dap_s {
     int pregain;
     int post_gain;
     int system_gain;
+    /** Front channels gains. */
+    int ch_gains_front;
+    /** Center channel gain.*/
+    int ch_gains_center;
+    /** LFE channel gain.*/
+    int ch_gains_lfe;
+    /**  Surround channels gains. */
+    int ch_gains_surround;
+    /** Height channels gains. */
+    int ch_gains_height;
+    /** Rear surround channels gains. */
+    int ch_gains_rear_surround;
+    /** Rear height channels gains. */
+    int ch_gains_rear_height;
     int b_dialog_enhancer;
     int dialog_enhancer_amount;
     int dialog_enhancer_ducking;
@@ -996,6 +1076,7 @@ typedef struct dpf_param_dynamic_datmos_dap_s {
     int bass_enhancement_boost;
     int bass_enhancement_cutoff_freq;
     int bass_enhancement_width;
+    bool active_mix_enable;
 } dpf_param_dynamic_datmos_dap;
 
 /**
@@ -1045,6 +1126,9 @@ typedef struct dap_param {
     /* intelligent equilizer */
     intelligent_equalizer_t intelligent_equalizer;
 
+    /* Channel Gains settings */
+    dlb_dap_channel_gain_settings channel_gains;
+
     /* volume max boost level */
     int32_t volmax_boost;
 
@@ -1089,6 +1173,9 @@ typedef struct dap_param {
 
     /* set bass extraction lfe gain*/
     int32_t bass_extraction_lfe_gain;
+
+    /* Active mixing enable/disable. */
+    int active_mix_enable;
 
     /* check flags for each props */
 
@@ -1414,6 +1501,8 @@ class MediaPlayerPrivate {
     bool is_decoder_dap_enabled_ =  false;
     bool decode_only_ = false;
     bool is_mat_tuning_mode_enabled = false;
+    // enable flag to force dap mode to music
+    bool dlb_dap_music_profile_ = 0;
 
     // Gst Elements
     std::thread thread_;
@@ -1865,6 +1954,9 @@ class MediaPlayerPrivate {
     uint64_t dlb_dap_update_static (struct dap_dbus_handle *u, GstElement *dap, gst_dolby_graph_type_t dolby_graph);
     void dlb_dap_update_dynamic (struct dap_dbus_handle *u, GstElement *dap);
     void InitDolbyRelated();
+    void InitDolbyLPcmRelated();
+    void UpdateItlOtl();
+    void DlbDapUpdateChannelGains();
     void UpdateVolumeRelatedPropsOnDapModeUpdate(int32_t mode);
     void ModifyDrcReferenceLevel(int melod_drc_vol);
 #endif
@@ -1907,6 +1999,8 @@ class MediaPlayerPrivate {
     void HeightFilterEn(void *value);
     void VolumeModelerCalibrationVmCal(void *value);
     void SetDapMode(void *value);
+    void SetDlbMusicAppEn(void *value);
+    void ProcessChannelGainsSet(void *value);
     void DapStaticPropUpdate(std::string key, void *value_p);
     void SoundxInMode(void *value);
     void SoundxOutMode(void *value);
@@ -2101,6 +2195,8 @@ class MediaPlayerPrivate {
     void GetDapBassEnhancerProp(std::string property, void *value, int *r);
     void GetDapAudioRegulatorProp(std::string property, void *value, int *r);
     void GetDapVlampEnProp(void *value, int *r);
+    void GetDapDlbMusicAppEn(void *value, int *r);
+    void GetDapProcessChannelGainsProp(void *value, int *r);
 };
 }  // namespace adk
 
