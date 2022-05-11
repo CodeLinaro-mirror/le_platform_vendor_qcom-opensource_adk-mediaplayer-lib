@@ -1765,7 +1765,7 @@ int MediaPlayerPrivate::CreateSourceBin(setup_info_t info) {
 
         GST_DEBUG_OBJECT(pipeline_, "adding %" GST_PTR_FORMAT,
             livesrc_parsers_.capsfilter);
-        ADK_LOG_INFO(LOGTAG, " adding capsfilter to pipeline");
+        ADK_LOG_INFO(LOGTAG " adding capsfilter to pipeline");
         if (!gst_bin_add(GST_BIN(pipeline_), livesrc_parsers_.capsfilter)) {
             GST_CAT_ERROR(GST_CAT_DEFAULT, "couldn't add capsfilter to pipeline\n");
             ADK_LOG_ERROR(LOGTAG "couldn't add capsfilter to pipeline\n");
@@ -3020,6 +3020,9 @@ int MediaPlayerPrivate::InitElements() {
     g_object_set(G_OBJECT(filesink_), "location", "/data/dump.wav", NULL);
 
     SetupDelayProbe(pulsedirectsink_);
+    /* to handle flush events at the sink element caused due to any
+      upstream events in the pipeline */
+    SetupSinkFlushProbe(pulsedirectsink_);
 
     if (NULL == pulsesrc_ || NULL == pulsesink_ || NULL == pulsedirectsrc_
         || NULL == pulsedirectsink_) {
@@ -4208,6 +4211,18 @@ void MediaPlayerPrivate::SetupDelayProbe(GstElement *element) {
     ADK_LOG_DEBUG(LOGTAG " Installed delay probe #%lx", id);
 }
 
+// register pad probe callback at sink element to handle flush events
+void MediaPlayerPrivate::SetupSinkFlushProbe(GstElement *element) {
+    ADK_LOG_DEBUG(LOGTAG " Installing Flush probe on %s",
+        gst_element_get_name(element));
+    GstPad *pad = gst_element_get_static_pad(element, "sink");
+    gulong id = gst_pad_add_probe(pad,
+        (GstPadProbeType)(GST_PAD_PROBE_TYPE_EVENT_FLUSH),
+        SinkFlushPadProbeCallback, this, NULL);
+    gst_object_unref(pad);
+    ADK_LOG_DEBUG(LOGTAG "Installed Flush probe #%lx", id);
+}
+
 void MediaPlayerPrivate::UpdateLatencyMargin(int sample_rate){
     bool is_device_hdmi = false;
     const gchar *current_device_name = NULL;
@@ -4223,6 +4238,18 @@ void MediaPlayerPrivate::UpdateLatencyMargin(int sample_rate){
     } else {
         ADK_LOG_INFO(LOGTAG "High latency margin is not needed\n");
     }
+}
+
+/* pad probe callback to handle flush events received at the sink
+      element due to any upstream events in the pipeline */
+GstPadProbeReturn MediaPlayerPrivate::SinkFlushPadProbeCallback([[maybe_unused]] GstPad *pad,
+    [[maybe_unused]] GstPadProbeInfo *info, [[maybe_unused]] gpointer user_data) {
+    ADK_LOG_INFO(LOGTAG "Received FLUSH event on Sink");
+    if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_DATA(info)) == GST_EVENT_FLUSH_START)
+        ADK_LOG_INFO(LOGTAG "Received FLUSH_START");
+    if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_DATA(info)) == GST_EVENT_FLUSH_STOP)
+        ADK_LOG_INFO(LOGTAG "Received FLUSH_STOP");
+    return GST_PAD_PROBE_DROP;
 }
 
 GstPadProbeReturn MediaPlayerPrivate::DelayPadProbeCallback(

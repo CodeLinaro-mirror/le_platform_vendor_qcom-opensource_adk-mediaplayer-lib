@@ -1769,6 +1769,12 @@ class MediaPlayerPrivate {
     static GstPadProbeReturn DelayPadProbeCallback(
         GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
     void UpdateLatencyMargin(int sample_rate);
+    // function to register pad probe callback at sink element to handle flush events
+    void SetupSinkFlushProbe(GstElement *element);
+    /* pad probe callback to handle flush events caused at the sink
+      element due to any upstream events */
+    static GstPadProbeReturn SinkFlushPadProbeCallback(
+        GstPad *pad, GstPadProbeInfo *info, gpointer user_data);
 
     static void ElementSetupCb(GstElement *pipeline, GstElement *element, gpointer user_data);
     static void DecodebinPadAddedCb(GstElement *element, GstPad *pad, gpointer data);
