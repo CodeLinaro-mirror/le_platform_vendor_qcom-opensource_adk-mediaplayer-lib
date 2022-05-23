@@ -4281,10 +4281,15 @@ GstPadProbeReturn MediaPlayerPrivate::DelayPadProbeCallback(
                 priv->UpdateLatencyMargin(sample_rate);
                 ADK_LOG_DEBUG(LOGTAG " margin_high_needed=%d, sample_rate=%d ",priv->delay_fields.margin_high_needed, sample_rate);
             }
-            ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex on %s event",
-                __func__, GST_EVENT_TYPE_NAME(GST_PAD_PROBE_INFO_DATA(info)));
-            GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
-            priv->pipeline_mutex_.unlock();
+
+            //Unlock pipeline mutex on caps event if TTPoffset computation is disabled,
+            //which is currently in bt-manager Aptx AD case only.
+            //For other cases, pipeline mutex is unlocked after TTPoffset calculation.
+            if (!priv->enable_ttpoffset_computation_) {
+                ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                priv->pipeline_mutex_.unlock();
+            }
         } else if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_DATA(info)) == GST_EVENT_CUSTOM_DOWNSTREAM) {
             GstEvent *event = gst_pad_probe_info_get_event(info);
             if (!event) {
@@ -4317,6 +4322,9 @@ GstPadProbeReturn MediaPlayerPrivate::DelayPadProbeCallback(
         ADK_LOG_DEBUG(LOGTAG " Delay reported by Pipeline+Source: %" PRIu64, total_delay);
         uint64_t ttp_offset = priv->ComputeTTPOffset(total_delay, false);
         ADK_LOG_DEBUG(LOGTAG " Final TTP offset: %" PRIu64, ttp_offset);
+        ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+        priv->pipeline_mutex_.unlock();
     }
 
     return GST_PAD_PROBE_OK;
