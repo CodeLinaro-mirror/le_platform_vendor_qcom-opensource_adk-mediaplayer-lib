@@ -6189,32 +6189,48 @@ void MediaPlayerPrivate::SetDapMode(void *value) {
                     break;
 
                 case DATMOS_DAP_MUSIC:
-                    ADK_LOG_INFO("%s, " LOGTAG " %s, DAP params set to MUSIC mode", app_name_.c_str(), __func__);
                     dap_props.dynamic_params.surround_boost = 0;
-                    dap_props.dynamic_params.volume_leveler_en = 1;
-                    volume.volume_leveler_enable = 1;
-                    volume.is_valid_vol_lev_en = 1;
                     dap_props.dynamic_params.volume_leveler_amount = 0;
                     volume.volume_leveler_amount = 0;
                     volume.is_valid_vol_lev_amt = 1;
-                    dap_props.dynamic_params.b_volume_modeler = 1;
                     dap_props.dynamic_params.vmcal = 0.0;
-                    dap_props.dynamic_params.intelligent_equalizer_en = 1;
-                    dap_props.dynamic_params.intelligent_equalizer_amount = 6;
-                    ieq.ieq_en = 1;
-                    ieq.is_valid_ieq_en = 1;
-                    ieq.ieq_set = 6;
-                    ieq.is_valid_ieq_set = 1;
                     dap_props.dynamic_params.b_dialog_enhancer = 0;
-                    dap_props.dynamic_params.dialog_enhancer_amount = 0;
                     dap_props.dynamic_params.dialog_enhancer_ducking = 0;
                     de_var.dialog_enhancer_enable = 0;
                     de_var.is_valid_de_en = 1;
-                    de_var.dialog_enhance_amt = 0;
-                    de_var.is_valid_de_amt = 1;
                     de_var.dialog_enhance_ducking_amt = 0;
                     de_var.is_valid_de_ducking = 1;
                     dap_props.dynamic_params.vol_max_boost = QAP_DAP_CPDP_VOLMAX_BOOST_MIN;
+                    if (current_stream_format_== STREAM_FORMAT_DD_ATMOS
+                        || current_stream_format_== STREAM_FORMAT_DDP_ATMOS
+                        || current_stream_format_== STREAM_FORMAT_MAT_ATMOS
+                        || current_stream_format_== STREAM_FORMAT_THD_ATMOS ) {
+                        ADK_LOG_INFO("%s, " LOGTAG " %s, DAP params set to MUSIC_ATMOS mode",
+                            app_name_.c_str(), __func__);
+                        dap_props.dynamic_params.volume_leveler_en = 0;
+                        volume.volume_leveler_enable = 0;
+                        volume.is_valid_vol_lev_en = 1;
+                        dap_props.dynamic_params.b_volume_modeler = 0;
+                        dap_props.dynamic_params.intelligent_equalizer_en = 0;
+                        ieq.ieq_en = 0;
+                        ieq.is_valid_ieq_en = 1;
+                    } else {
+                        ADK_LOG_INFO("%s, " LOGTAG " %s, DAP params set to MUSIC other mode",
+                            app_name_.c_str(), __func__);
+                        dap_props.dynamic_params.volume_leveler_en = 1;
+                        volume.volume_leveler_enable = 1;
+                        volume.is_valid_vol_lev_en = 1;
+                        dap_props.dynamic_params.b_volume_modeler = 1;
+                        dap_props.dynamic_params.intelligent_equalizer_en = 1;
+                        dap_props.dynamic_params.intelligent_equalizer_amount = 6;
+                        dap_props.dynamic_params.dialog_enhancer_amount = 0;
+                        ieq.ieq_en = 1;
+                        ieq.is_valid_ieq_en = 1;
+                        ieq.ieq_set = 6;
+                        ieq.is_valid_ieq_set = 1;
+                        de_var.dialog_enhance_amt = 0;
+                        de_var.is_valid_de_amt = 1;
+                    }
                     break;
 
                 case DATMOS_DAP_NIGHT:
@@ -6320,10 +6336,12 @@ void MediaPlayerPrivate::SetDapMode(void *value) {
             reg.regulator_timbre_preservation = QAP_DAP_CPDP_REGULATOR_TP_AMOUNT_DEFAULT;
             reg.is_valid_regulator_timbre_preservation = 1;
             g_object_set(G_OBJECT(dap), "audio-regulator", &reg, NULL);
-            /* Update ITL/OTL values */
-            UpdateItlOtl();
+            dap_props.dynamic_params.active_mix_enable = 0;
+            g_object_set(G_OBJECT(dap), "active_mix_enable",dap_props.dynamic_params.active_mix_enable, NULL);
         }
         UpdateVolumeRelatedPropsOnDapModeUpdate(mode);
+        /* Update ITL/OTL values */
+        UpdateItlOtl();
     }
     return;
 }
