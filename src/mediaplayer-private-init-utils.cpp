@@ -757,6 +757,15 @@ void MediaPlayerPrivate::SetPropertiesFromDB() {
             adk::mediaplayerlib::kDtsDisableImax, dtsdecprops_.dts_disable_imax_);
     }
 
+    // Get disable-dtscd flag
+    if (config_->Read(&disable_dtscd_, adk::mediaplayerlib::kDisableDtsCd)) {
+        ADK_LOG_INFO(LOGTAG " Read disable-dtscd key - %s from DB, value is : %d",
+            adk::mediaplayerlib::kDisableDtsCd, disable_dtscd_);
+    } else {
+        ADK_LOG_ERROR(LOGTAG " Unable to read disable-dtscd key - %s from DB, value is : %d",
+            adk::mediaplayerlib::kDisableDtsCd, disable_dtscd_);
+    }
+
     int value_int;
     // Get ddp decoder delay
     if (config_->Read(&value_int, adk::mediaplayerlib::kDdpDelay)) {
