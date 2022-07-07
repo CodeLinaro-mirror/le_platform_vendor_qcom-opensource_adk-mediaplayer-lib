@@ -204,6 +204,9 @@ MediaPlayerPrivate::~MediaPlayerPrivate() {
         gst_object_unref(GST_OBJECT(pipeline_));
 
     ClearMetadata();
+
+    if (sink_props_)
+        gst_structure_free(sink_props_);
 }
 
 void MediaPlayerPrivate::WakeLockToggle(
@@ -1556,6 +1559,7 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
     format = info.sample_spec_.format_;
     // format_ = format.c_str();
     format_ucase = g_ascii_strup(format.c_str(), format.length());
+    std::unique_ptr<const gchar, gcharFree> format_ucase_ptr {format_ucase};
     ADK_LOG_INFO(LOGTAG " Format from sample is: %s\n", format.c_str());
     ADK_LOG_INFO(LOGTAG " Format after conversion: %s\n", format_ucase);
     source_format_ = format_ucase;
@@ -2865,6 +2869,7 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
                     gchar *n;
                     g_object_get(G_OBJECT(*it), "name", &n, NULL);
                     g_print("%s\t", n);
+                    g_free(n);
                 }
                 g_print("\n");
                 it = plugin_vector_.begin();
@@ -2875,6 +2880,7 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
                     gchar *n;
                     g_object_get(G_OBJECT(*itr), "name", &n, NULL);
                     g_print("%s\t", n);
+                    g_free(n);
                 }
                 g_print("\n");
             } else if(dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP) {
@@ -3882,6 +3888,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
     GstStructure *s = NULL;
     const gchar *name = NULL;
     const gchar *plugin_name = NULL;
+    std::unique_ptr<const gchar, gcharFree> plugin_name_ptr;
     GstCaps *caps = NULL;
     GstEventType event_type;
     const GValue *val = NULL;
@@ -4107,6 +4114,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 if(priv->plugin_vector_.size() > 0){
                     for (auto it = priv->plugin_vector_.begin(); it != priv->plugin_vector_.end(); ++it) {
                         g_object_get(*it, "name", &plugin_name, NULL);
+                        plugin_name_ptr.reset(plugin_name);
                         state = gst_element_set_state(*it, GST_STATE_PLAYING);
                         if (state == GST_STATE_CHANGE_FAILURE) {
                             ADK_LOG_ERROR(LOGTAG " %s Setting to playing state failed \n", plugin_name);
@@ -4206,7 +4214,9 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
 }
 
 void MediaPlayerPrivate::SetupDelayProbe(GstElement *element) {
-    ADK_LOG_DEBUG(LOGTAG " Installing delay probe on %s", gst_element_get_name(element));
+    gchar *elem_name = gst_element_get_name(element);
+    ADK_LOG_DEBUG(LOGTAG " Installing delay probe on %s", elem_name);
+    g_free(elem_name);
     GstPad *pad = gst_element_get_static_pad(element, "sink");
     gulong id = gst_pad_add_probe(pad,
         (GstPadProbeType)(GST_PAD_PROBE_TYPE_DATA_DOWNSTREAM),
@@ -4218,8 +4228,9 @@ void MediaPlayerPrivate::SetupDelayProbe(GstElement *element) {
 
 // register pad probe callback at sink element to handle flush events
 void MediaPlayerPrivate::SetupSinkFlushProbe(GstElement *element) {
-    ADK_LOG_DEBUG(LOGTAG " Installing Flush probe on %s",
-        gst_element_get_name(element));
+    gchar *elem_name = gst_element_get_name(element);
+    ADK_LOG_DEBUG(LOGTAG " Installing Flush probe on %s", elem_name);
+    g_free(elem_name);
     GstPad *pad = gst_element_get_static_pad(element, "sink");
     gulong id = gst_pad_add_probe(pad,
         (GstPadProbeType)(GST_PAD_PROBE_TYPE_EVENT_FLUSH),
@@ -4232,6 +4243,7 @@ void MediaPlayerPrivate::UpdateLatencyMargin(int sample_rate){
     bool is_device_hdmi = false;
     const gchar *current_device_name = NULL;
     g_object_get(G_OBJECT(pulsedirectsrc_), "device", &current_device_name, NULL);
+    std::unique_ptr<const gchar, gcharFree> current_device_name_ptr {current_device_name};
     ADK_LOG_INFO(LOGTAG "In fun %s: current device name is %s", __func__, current_device_name);
     if (static_cast<std::string>(current_device_name).find("hdmi") != std::string::npos) {
         ADK_LOG_INFO(LOGTAG "The device is hdmi\n");
@@ -4440,8 +4452,10 @@ int MediaPlayerPrivate::EnableAudioconvertForDapPostprocessing(GstElement *eleme
     if (dolby_audio_convert_ && dolby_caps_filter_) {
         GST_DEBUG_OBJECT(pipeline_, "Enabling audio_convert before DAP postprocessing");
         ADK_LOG_DEBUG(LOGTAG "Enabling audio_convert before DAP postprocessing");
-        GST_DEBUG_OBJECT(pipeline_, "incoming caps: %s", gst_caps_to_string(caps_));
-        ADK_LOG_DEBUG(LOGTAG "incoming caps: %s", gst_caps_to_string(caps_));
+        gchar *caps_str_ = gst_caps_to_string(caps_);
+        GST_DEBUG_OBJECT(pipeline_, "incoming caps: %s", caps_str_);
+        ADK_LOG_DEBUG(LOGTAG "incoming caps: %s", caps_str_);
+        g_free(caps_str_);
 
         GstCaps *new_caps = gst_caps_copy(caps_);
         if (!new_caps) {
@@ -4454,6 +4468,7 @@ int MediaPlayerPrivate::EnableAudioconvertForDapPostprocessing(GstElement *eleme
         g_value_init(&format, G_TYPE_STRING);
         g_value_set_string(&format, "S32LE");
         gst_caps_set_value(new_caps, "format", &format);
+        g_value_unset (&format);
 
         if (cur_codec_type_ == GST_CODEC_TYPE_AAC) {
             if (channel_count_ == 6) {
@@ -4466,8 +4481,10 @@ int MediaPlayerPrivate::EnableAudioconvertForDapPostprocessing(GstElement *eleme
                 return 0;
             }
         }
-        GST_DEBUG_OBJECT(pipeline_, "updated caps: %s", gst_caps_to_string(new_caps));
-        ADK_LOG_DEBUG(LOGTAG "Updated compatible caps:%s", gst_caps_to_string(new_caps));
+        gchar *new_caps_str = gst_caps_to_string(new_caps);
+        GST_DEBUG_OBJECT(pipeline_, "updated caps: %s", new_caps_str);
+        ADK_LOG_DEBUG(LOGTAG "Updated compatible caps:%s", new_caps_str);
+        g_free(new_caps_str);
         g_object_set(G_OBJECT(dolby_caps_filter_), "caps", new_caps, NULL);
         gst_caps_unref(new_caps);
 
@@ -4557,8 +4574,9 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
     GstCaps *i_caps_bm;
     GstElement *sink;
     GstElement *temp;
-    gchar *name;
-    gchar *name2;
+    const gchar *name;
+    const gchar *name2;
+    std::unique_ptr<const gchar, gcharFree> name2_ptr;
     GstPad *pad;
 
     g_object_get(G_OBJECT(element), "name", &name, NULL);
@@ -4606,6 +4624,7 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
                 NULL);
             /* Set caps */
             g_object_set(G_OBJECT(melod_capsfilter_bm_), "caps", i_caps_bm, NULL);
+            gst_caps_unref(i_caps_bm);
             GValue v = G_VALUE_INIT;
             g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
             g_object_set_property(G_OBJECT(melod_audioconvert_bm_), "mix-matrix", &v);
@@ -4669,6 +4688,7 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
         temp = element;
     }
     g_object_get(G_OBJECT(temp), "name", &name2, NULL);
+    name2_ptr.reset(name2);
     ADK_LOG_INFO(LOGTAG " linking..%s->sink\n", name2);
     GST_DEBUG_OBJECT(pipeline_, "linking..%s->sink", name2);
 
@@ -4760,12 +4780,15 @@ GstPadProbeReturn MediaPlayerPrivate::MelodBMSinkPadProbeCallback(
 int MediaPlayerPrivate::LinkSink(GstElement *element) {
     GstElement *sink;
     GstElement *temp;
-    gchar *name = NULL;
-    gchar *pp_name = NULL;
+    const gchar *name = NULL;
+    const gchar *pp_name = NULL;
+    std::unique_ptr<const gchar, gcharFree> name_ptr;
+    std::unique_ptr<const gchar, gcharFree> pp_name_ptr;
     GstStateChangeReturn state;
     GstElement *pp_element = NULL;
 
     g_object_get(G_OBJECT(element), "name", &name, NULL);
+    name_ptr.reset(name);
 #ifdef MELOD_DOLBY_PP_PLUGINS
     ADK_LOG_INFO(LOGTAG " %s:%d DRC disabled:%d\n", __func__,  __LINE__, disable_drc_);
     if (!SetDefaultPPElements()) {
@@ -4797,8 +4820,10 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
     }
 #ifdef MELOD_DOLBY_PP_PLUGINS
     g_object_get(G_OBJECT(element), "name", &name, NULL);
+    name_ptr.reset(name);
     if(plugin_vector_.size() > 0){
         g_object_get(G_OBJECT(plugin_vector_[0]), "name", &pp_name, NULL);
+        pp_name_ptr.reset(pp_name);
         GST_DEBUG_OBJECT(pipeline_, "linking..%s -> %s", name, pp_name);
         ADK_LOG_INFO(LOGTAG " linking..%s-> %s", name, pp_name);
         if (!gst_element_link(element, plugin_vector_[0])) {
