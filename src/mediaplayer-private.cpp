@@ -4657,11 +4657,19 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
                 ADK_LOG_DEBUG(LOGTAG "linked bm_capsfilter to melod bassmanagement\n");
             }
             temp = melod_bassmanagement_;
+
+            //Add Melod BM sink pad probe.
             pad = gst_element_get_static_pad(melod_bassmanagement_, "sink");
-            gst_pad_add_probe(pad,
+            melod_bm_sink_pad_probe_id = gst_pad_add_probe(pad,
                 (GstPadProbeType)(GST_PAD_PROBE_TYPE_BLOCK | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM),
                 MelodBMSinkPadProbeCallback, this, NULL);
             gst_object_unref(pad);
+
+            if(melod_bm_sink_pad_probe_id) {
+                ADK_LOG_INFO(LOGTAG "%s: Melod BM sink pad probe added successfully", __func__);
+            } else {
+                ADK_LOG_INFO(LOGTAG "%s: Melod BM sink pad probe failed to add", __func__);
+            }
             MelodBMInit();
         }
     } else {
@@ -5219,6 +5227,17 @@ cleanup:
         it = plugin_vector_.erase(it);
     }
     ADK_LOG_INFO(LOGTAG " size of PP plugin vector after removal is %d\n", plugin_vector_.size());
+
+    //Remove Melod BM sink pad probe if added while linking dap and melod.
+    if(melod_bm_sink_pad_probe_id) {
+        GstPad *pad;
+        pad = gst_element_get_static_pad(melod_bassmanagement_, "sink");
+        gst_pad_remove_probe(pad, melod_bm_sink_pad_probe_id);
+        ADK_LOG_INFO(LOGTAG "%s: removed Melod BM sink pad probe", __func__);
+        gst_object_unref(pad);
+        //resetting Melod BM sink pad probe id.
+        melod_bm_sink_pad_probe_id = 0;
+    }
 
     if (RemoveElementsFromBin(GST_ELEMENT(pipeline_), bin_ele_stacks_.pipeline_stack) < 0) {
         ADK_LOG_ERROR(LOGTAG "All the elements can't be removed from pipeline");
