@@ -3053,6 +3053,11 @@ int MediaPlayerPrivate::InitElements() {
         ADK_LOG_WARNING(LOGTAG "Couldn't create PCM stream parser!!! Valve plugin will be created\n");
         livesrc_parsers_.pcm_stream_detect = gst_element_factory_make("valve", "pcmdetector_passthrough");
         g_object_set(G_OBJECT(livesrc_parsers_.pcm_stream_detect), "drop", TRUE, NULL);
+    } else {
+        if (disable_dtscd_)
+            g_object_set(G_OBJECT(livesrc_parsers_.pcm_stream_detect), "disable-dtscd", TRUE, NULL);
+        else
+            g_object_set(G_OBJECT(livesrc_parsers_.pcm_stream_detect), "disable-dtscd", FALSE, NULL);
     }
 
     if (NULL == livesrc_parsers_.stream_detect) {
