@@ -662,6 +662,11 @@ gboolean MediaPlayerPrivate::BusCallback(
                 priv->dual_mono_info_.is_current_stream_dual_mono = TRUE;
             }
 #endif /* DUALMONO_ENABLED */
+            if (gst_message_has_name (msg, "AAC_stream_switch")) {
+                ADK_LOG_INFO(LOGTAG "%s: AAC_stream_switch", __func__);
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: AAC_stream_switch", __func__);
+                priv->RestartOnAACStreamSwitch();
+            }
             if(gst_message_has_name (msg, "drift")) {
                  const GstStructure *s;
                  s = gst_message_get_structure(msg);
@@ -8915,6 +8920,32 @@ void MediaPlayerPrivate::IDECDecRestart(void *value, int *r) {
     }
     return;
 }
+
+void MediaPlayerPrivate::RestartOnAACStreamSwitch() {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+
+    if(cur_stream_type_ !=GST_STREAM_TYPE_ENCODED) {
+        ADK_LOG_ERROR(LOGTAG " %s, current stream type is not encoded, returning", __func__);
+        return;
+    }
+
+    if(cur_codec_type_ != GST_CODEC_TYPE_AAC) {
+        ADK_LOG_ERROR(LOGTAG " %s, current code type is not AAC, returning", __func__);
+        return;
+    }
+
+    ADK_LOG_DEBUG(LOGTAG " %s, relaunching the pipeline", __func__);
+    DeviceRemoved();
+#ifdef DUALMONO_ENABLED
+    /* Reset the is_current_stream_dual_mono variable*/
+    dual_mono_info_.is_current_stream_dual_mono = FALSE;
+#endif /* DUALMONO_ENABLED */
+    if(!SetSource(player_info_)){
+        ADK_LOG_ERROR(LOGTAG " %s, Unable to relaunch pipeline", __func__);
+    }
+    return;
+}
+
 void MediaPlayerPrivate::RegisterMessageSignalCallback(std::function<void(MediaPlayer::MessageSignal msg_signal, bool status, std::string detected_format)> onMessageSignalCb) {
     onMessageSignalCb_ = onMessageSignalCb;
 }
