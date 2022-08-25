@@ -1641,6 +1641,7 @@ void MediaPlayerPrivate::DRCHelper(std::string key, void *value_p, bool update_f
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %d \n", payload_ptr->refLevel);
             g_object_set(G_OBJECT(melod_drc_), "mode", payload_ptr, NULL);
             g_object_get(G_OBJECT(melod_drc_), "name", &name, NULL);
+            name_ptr.reset(name);
             g_free(payload_ptr);
         } else {
             ADK_LOG_ERROR(LOGTAG " Payload_ptr is null");
