@@ -2022,6 +2022,7 @@ class MediaPlayerPrivate {
     void GetIDECEnforcePCM(void *value, int *r);
     void SetIDECEnforcePCM(void *value, int *r);
     void IDECDecRestart(void *value, int *r);
+    void RestartOnAACStreamSwitch();
     void IDECDSDPath(void *value, int *r);
     void SetUnknownPCMSampleCount (void *value, int *r);
 #ifdef MELOD_DOLBY_PP_PLUGINS
