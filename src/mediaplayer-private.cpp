@@ -4250,9 +4250,11 @@ void MediaPlayerPrivate::UpdateLatencyMargin(int sample_rate){
     g_object_get(G_OBJECT(pulsedirectsrc_), "device", &current_device_name, NULL);
     std::unique_ptr<const gchar, gcharFree> current_device_name_ptr {current_device_name};
     ADK_LOG_INFO(LOGTAG "In fun %s: current device name is %s", __func__, current_device_name);
-    if (static_cast<std::string>(current_device_name).find("hdmi") != std::string::npos) {
-        ADK_LOG_INFO(LOGTAG "The device is hdmi\n");
-        is_device_hdmi = true;
+    if(current_device_name) {
+        if (static_cast<std::string>(current_device_name).find("hdmi") != std::string::npos) {
+            ADK_LOG_INFO(LOGTAG "The device is hdmi\n");
+            is_device_hdmi = true;
+        }
     }
     if(source_format_ == "S32LE" && sample_rate >= 176000 && current_stream_format_ == STREAM_FORMAT_PCM && is_device_hdmi) {
         ADK_LOG_INFO(LOGTAG "High latency margin needed\n");
