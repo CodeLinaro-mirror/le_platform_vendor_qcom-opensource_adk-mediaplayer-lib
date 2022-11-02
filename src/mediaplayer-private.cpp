@@ -4477,7 +4477,8 @@ int MediaPlayerPrivate::EnableAudioconvertForDapPostprocessing(GstElement *eleme
         gst_caps_set_value(new_caps, "format", &format);
         g_value_unset (&format);
 
-        if (cur_codec_type_ == GST_CODEC_TYPE_AAC) {
+        // Limit the below channel re-mapping only to the AAC codec type
+        if ((cur_stream_type_ == GST_STREAM_TYPE_ENCODED) && (cur_codec_type_ == GST_CODEC_TYPE_AAC)) {
             if (channel_count_ == 6) {
                 guint64 channel_mask = 0xc0f;
                 gst_caps_set_simple(new_caps, "channel-mask", GST_TYPE_BITMASK, channel_mask, NULL);
