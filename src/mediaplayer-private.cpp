@@ -3075,6 +3075,11 @@ int MediaPlayerPrivate::InitElements() {
         ADK_LOG_WARNING(LOGTAG " encoded stream parser not found!!! Valve plugin will be created\n");
         livesrc_parsers_.stream_detect = gst_element_factory_make("valve", "iec61937parser_passthrough");
         g_object_set(G_OBJECT(livesrc_parsers_.stream_detect), "drop", TRUE, NULL);
+    } else {
+        if (disable_dtscd_)
+            g_object_set(G_OBJECT(livesrc_parsers_.stream_detect), "disable-dtscd", TRUE, NULL);
+        else
+            g_object_set(G_OBJECT(livesrc_parsers_.stream_detect), "disable-dtscd", FALSE, NULL);
     }
 
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "TTP ENABLED : %d", is_ttp_enabled_);
