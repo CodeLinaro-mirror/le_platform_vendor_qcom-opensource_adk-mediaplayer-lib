@@ -408,6 +408,9 @@ gboolean MediaPlayerPrivate::BusCallback(
                                 /* Raise Unknown stream type signal */
                                 priv->stream_type_changed(GST_STREAM_TYPE_ERROR,
                                     priv->cur_codec_type_);
+                                ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                                GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                                priv->pipeline_mutex_.unlock();
                             }
                         } else if (GST_ELEMENT_CAST(msg->src)
                             == priv->livesrc_decoders_.dtsxdec) {
