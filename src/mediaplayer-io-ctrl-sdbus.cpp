@@ -1641,6 +1641,7 @@ void MediaPlayerPrivate::DRCHelper(std::string key, void *value_p, bool update_f
             GST_CAT_DEBUG(GST_CAT_DEFAULT, "value %d \n", payload_ptr->refLevel);
             g_object_set(G_OBJECT(melod_drc_), "mode", payload_ptr, NULL);
             g_object_get(G_OBJECT(melod_drc_), "name", &name, NULL);
+            name_ptr.reset(name);
             g_free(payload_ptr);
         } else {
             ADK_LOG_ERROR(LOGTAG " Payload_ptr is null");
@@ -3579,12 +3580,33 @@ void MediaPlayerPrivate::CreateMelodPostprocBin() {
     std::string key, channel_str;
     int i = 0;
     audiomanager_config_ = adk::config::Config::Create("/data/adk.audiomanager.db");
+    if(audiomanager_config_ == nullptr) {
+        ADK_LOG_ERROR("%s, Unable to load DB file, retrying", __func__);
+        for (int i=0; i<10; i++) {
+            audiomanager_config_ = adk::config::Config::Create("/data/adk.audiomanager.db");
+            if (audiomanager_config_ == nullptr) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            } else {
+                ADK_LOG_INFO("%s, able to load DB file", __func__);
+                break;
+            }
+        }
+    }
     if(audiomanager_config_){
-        audiomanager_config_->Read(&hw_channel_count_, "audio.manager.zone1.profile_1.ch_cnt");
-        for (int i = 0; (i < hw_channel_count_) && (i < 12); i++) {
-            key = "audio.manager.zone1.profile_1.ch_list." + std::to_string(i) + ".ch_label";
-            audiomanager_config_->Read(&channel_str, key);
-            channel_string_.push_back(channel_str);
+        if (audiomanager_config_->Read(&hw_channel_count_, "audio.manager.zone1.profile_1.ch_cnt")) {
+            for (int i = 0; (i < hw_channel_count_) && (i < 12); i++) {
+                key = "audio.manager.zone1.profile_1.ch_list." + std::to_string(i) + ".ch_label";
+                audiomanager_config_->Read(&channel_str, key);
+                channel_string_.push_back(channel_str);
+            }
+        } else {
+            ADK_LOG_WARNING(LOGTAG "Reading database has failed, so falling back to default 5.1.2(8 channels)\n");
+            hw_channel_count_ = 8;
+            // array of default channels
+            std::string default_channels[] = {"front-left", "front-right", "front-center", "lfe",
+                "side-left", "side-right", "top-front-left", "top-front-right"};
+            // Assign vector with a string array
+            channel_string_.assign(default_channels, default_channels + sizeof(default_channels)/sizeof(default_channels[0]));
         }
     } else {
         ADK_LOG_WARNING(LOGTAG "Reading database has failed, so falling back to default 5.1.2(8 channels)\n");

@@ -204,6 +204,9 @@ MediaPlayerPrivate::~MediaPlayerPrivate() {
         gst_object_unref(GST_OBJECT(pipeline_));
 
     ClearMetadata();
+
+    if (sink_props_)
+        gst_structure_free(sink_props_);
 }
 
 void MediaPlayerPrivate::WakeLockToggle(
@@ -405,6 +408,9 @@ gboolean MediaPlayerPrivate::BusCallback(
                                 /* Raise Unknown stream type signal */
                                 priv->stream_type_changed(GST_STREAM_TYPE_ERROR,
                                     priv->cur_codec_type_);
+                                ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                                GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                                priv->pipeline_mutex_.unlock();
                             }
                         } else if (GST_ELEMENT_CAST(msg->src)
                             == priv->livesrc_decoders_.dtsxdec) {
@@ -662,6 +668,11 @@ gboolean MediaPlayerPrivate::BusCallback(
                 priv->dual_mono_info_.is_current_stream_dual_mono = TRUE;
             }
 #endif /* DUALMONO_ENABLED */
+            if (gst_message_has_name (msg, "AAC_stream_switch")) {
+                ADK_LOG_INFO(LOGTAG "%s: AAC_stream_switch", __func__);
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: AAC_stream_switch", __func__);
+                priv->RestartOnAACStreamSwitch();
+            }
             if(gst_message_has_name (msg, "drift")) {
                  const GstStructure *s;
                  s = gst_message_get_structure(msg);
@@ -1556,6 +1567,7 @@ GstCaps *MediaPlayerPrivate::GetGstCaps(PASourceDeviceInfo_t info) {
     format = info.sample_spec_.format_;
     // format_ = format.c_str();
     format_ucase = g_ascii_strup(format.c_str(), format.length());
+    std::unique_ptr<const gchar, gcharFree> format_ucase_ptr {format_ucase};
     ADK_LOG_INFO(LOGTAG " Format from sample is: %s\n", format.c_str());
     ADK_LOG_INFO(LOGTAG " Format after conversion: %s\n", format_ucase);
     source_format_ = format_ucase;
@@ -2865,6 +2877,7 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
                     gchar *n;
                     g_object_get(G_OBJECT(*it), "name", &n, NULL);
                     g_print("%s\t", n);
+                    g_free(n);
                 }
                 g_print("\n");
                 it = plugin_vector_.begin();
@@ -2875,6 +2888,7 @@ int MediaPlayerPrivate::CreateDolbyPPBin(GstElement *element) {
                     gchar *n;
                     g_object_get(G_OBJECT(*itr), "name", &n, NULL);
                     g_print("%s\t", n);
+                    g_free(n);
                 }
                 g_print("\n");
             } else if(dolby_graph_ == GST_GRAPH_TYPE_DOLBY_DEC_DAP) {
@@ -3064,6 +3078,11 @@ int MediaPlayerPrivate::InitElements() {
         ADK_LOG_WARNING(LOGTAG " encoded stream parser not found!!! Valve plugin will be created\n");
         livesrc_parsers_.stream_detect = gst_element_factory_make("valve", "iec61937parser_passthrough");
         g_object_set(G_OBJECT(livesrc_parsers_.stream_detect), "drop", TRUE, NULL);
+    } else {
+        if (disable_dtscd_)
+            g_object_set(G_OBJECT(livesrc_parsers_.stream_detect), "disable-dtscd", TRUE, NULL);
+        else
+            g_object_set(G_OBJECT(livesrc_parsers_.stream_detect), "disable-dtscd", FALSE, NULL);
     }
 
     GST_CAT_DEBUG(GST_CAT_DEFAULT, "TTP ENABLED : %d", is_ttp_enabled_);
@@ -3882,6 +3901,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
     GstStructure *s = NULL;
     const gchar *name = NULL;
     const gchar *plugin_name = NULL;
+    std::unique_ptr<const gchar, gcharFree> plugin_name_ptr;
     GstCaps *caps = NULL;
     GstEventType event_type;
     const GValue *val = NULL;
@@ -4107,6 +4127,7 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
                 if(priv->plugin_vector_.size() > 0){
                     for (auto it = priv->plugin_vector_.begin(); it != priv->plugin_vector_.end(); ++it) {
                         g_object_get(*it, "name", &plugin_name, NULL);
+                        plugin_name_ptr.reset(plugin_name);
                         state = gst_element_set_state(*it, GST_STATE_PLAYING);
                         if (state == GST_STATE_CHANGE_FAILURE) {
                             ADK_LOG_ERROR(LOGTAG " %s Setting to playing state failed \n", plugin_name);
@@ -4206,7 +4227,9 @@ GstPadProbeReturn MediaPlayerPrivate::PCMStreamDetectPadProbeCallback(
 }
 
 void MediaPlayerPrivate::SetupDelayProbe(GstElement *element) {
-    ADK_LOG_DEBUG(LOGTAG " Installing delay probe on %s", gst_element_get_name(element));
+    gchar *elem_name = gst_element_get_name(element);
+    ADK_LOG_DEBUG(LOGTAG " Installing delay probe on %s", elem_name);
+    g_free(elem_name);
     GstPad *pad = gst_element_get_static_pad(element, "sink");
     gulong id = gst_pad_add_probe(pad,
         (GstPadProbeType)(GST_PAD_PROBE_TYPE_DATA_DOWNSTREAM),
@@ -4218,8 +4241,9 @@ void MediaPlayerPrivate::SetupDelayProbe(GstElement *element) {
 
 // register pad probe callback at sink element to handle flush events
 void MediaPlayerPrivate::SetupSinkFlushProbe(GstElement *element) {
-    ADK_LOG_DEBUG(LOGTAG " Installing Flush probe on %s",
-        gst_element_get_name(element));
+    gchar *elem_name = gst_element_get_name(element);
+    ADK_LOG_DEBUG(LOGTAG " Installing Flush probe on %s", elem_name);
+    g_free(elem_name);
     GstPad *pad = gst_element_get_static_pad(element, "sink");
     gulong id = gst_pad_add_probe(pad,
         (GstPadProbeType)(GST_PAD_PROBE_TYPE_EVENT_FLUSH),
@@ -4232,10 +4256,13 @@ void MediaPlayerPrivate::UpdateLatencyMargin(int sample_rate){
     bool is_device_hdmi = false;
     const gchar *current_device_name = NULL;
     g_object_get(G_OBJECT(pulsedirectsrc_), "device", &current_device_name, NULL);
+    std::unique_ptr<const gchar, gcharFree> current_device_name_ptr {current_device_name};
     ADK_LOG_INFO(LOGTAG "In fun %s: current device name is %s", __func__, current_device_name);
-    if (static_cast<std::string>(current_device_name).find("hdmi") != std::string::npos) {
-        ADK_LOG_INFO(LOGTAG "The device is hdmi\n");
-        is_device_hdmi = true;
+    if(current_device_name) {
+        if (static_cast<std::string>(current_device_name).find("hdmi") != std::string::npos) {
+            ADK_LOG_INFO(LOGTAG "The device is hdmi\n");
+            is_device_hdmi = true;
+        }
     }
     if(source_format_ == "S32LE" && sample_rate >= 176000 && current_stream_format_ == STREAM_FORMAT_PCM && is_device_hdmi) {
         ADK_LOG_INFO(LOGTAG "High latency margin needed\n");
@@ -4286,10 +4313,15 @@ GstPadProbeReturn MediaPlayerPrivate::DelayPadProbeCallback(
                 priv->UpdateLatencyMargin(sample_rate);
                 ADK_LOG_DEBUG(LOGTAG " margin_high_needed=%d, sample_rate=%d ",priv->delay_fields.margin_high_needed, sample_rate);
             }
-            ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex on %s event",
-                __func__, GST_EVENT_TYPE_NAME(GST_PAD_PROBE_INFO_DATA(info)));
-            GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
-            priv->pipeline_mutex_.unlock();
+
+            //Unlock pipeline mutex on caps event if TTPoffset computation is disabled,
+            //which is currently in bt-manager Aptx AD case only.
+            //For other cases, pipeline mutex is unlocked after TTPoffset calculation.
+            if (!priv->enable_ttpoffset_computation_) {
+                ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+                GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+                priv->pipeline_mutex_.unlock();
+            }
         } else if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_DATA(info)) == GST_EVENT_CUSTOM_DOWNSTREAM) {
             GstEvent *event = gst_pad_probe_info_get_event(info);
             if (!event) {
@@ -4322,6 +4354,9 @@ GstPadProbeReturn MediaPlayerPrivate::DelayPadProbeCallback(
         ADK_LOG_DEBUG(LOGTAG " Delay reported by Pipeline+Source: %" PRIu64, total_delay);
         uint64_t ttp_offset = priv->ComputeTTPOffset(total_delay, false);
         ADK_LOG_DEBUG(LOGTAG " Final TTP offset: %" PRIu64, ttp_offset);
+        ADK_LOG_INFO(LOGTAG "%s: unlocking pipeline mutex", __func__);
+        GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s: unlocking pipeline mutex", __func__);
+        priv->pipeline_mutex_.unlock();
     }
 
     return GST_PAD_PROBE_OK;
@@ -4432,8 +4467,10 @@ int MediaPlayerPrivate::EnableAudioconvertForDapPostprocessing(GstElement *eleme
     if (dolby_audio_convert_ && dolby_caps_filter_) {
         GST_DEBUG_OBJECT(pipeline_, "Enabling audio_convert before DAP postprocessing");
         ADK_LOG_DEBUG(LOGTAG "Enabling audio_convert before DAP postprocessing");
-        GST_DEBUG_OBJECT(pipeline_, "incoming caps: %s", gst_caps_to_string(caps_));
-        ADK_LOG_DEBUG(LOGTAG "incoming caps: %s", gst_caps_to_string(caps_));
+        gchar *caps_str_ = gst_caps_to_string(caps_);
+        GST_DEBUG_OBJECT(pipeline_, "incoming caps: %s", caps_str_);
+        ADK_LOG_DEBUG(LOGTAG "incoming caps: %s", caps_str_);
+        g_free(caps_str_);
 
         GstCaps *new_caps = gst_caps_copy(caps_);
         if (!new_caps) {
@@ -4446,8 +4483,10 @@ int MediaPlayerPrivate::EnableAudioconvertForDapPostprocessing(GstElement *eleme
         g_value_init(&format, G_TYPE_STRING);
         g_value_set_string(&format, "S32LE");
         gst_caps_set_value(new_caps, "format", &format);
+        g_value_unset (&format);
 
-        if (cur_codec_type_ == GST_CODEC_TYPE_AAC) {
+        // Limit the below channel re-mapping only to the AAC codec type
+        if ((cur_stream_type_ == GST_STREAM_TYPE_ENCODED) && (cur_codec_type_ == GST_CODEC_TYPE_AAC)) {
             if (channel_count_ == 6) {
                 guint64 channel_mask = 0xc0f;
                 gst_caps_set_simple(new_caps, "channel-mask", GST_TYPE_BITMASK, channel_mask, NULL);
@@ -4458,8 +4497,10 @@ int MediaPlayerPrivate::EnableAudioconvertForDapPostprocessing(GstElement *eleme
                 return 0;
             }
         }
-        GST_DEBUG_OBJECT(pipeline_, "updated caps: %s", gst_caps_to_string(new_caps));
-        ADK_LOG_DEBUG(LOGTAG "Updated compatible caps:%s", gst_caps_to_string(new_caps));
+        gchar *new_caps_str = gst_caps_to_string(new_caps);
+        GST_DEBUG_OBJECT(pipeline_, "updated caps: %s", new_caps_str);
+        ADK_LOG_DEBUG(LOGTAG "Updated compatible caps:%s", new_caps_str);
+        g_free(new_caps_str);
         g_object_set(G_OBJECT(dolby_caps_filter_), "caps", new_caps, NULL);
         gst_caps_unref(new_caps);
 
@@ -4549,8 +4590,9 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
     GstCaps *i_caps_bm;
     GstElement *sink;
     GstElement *temp;
-    gchar *name;
-    gchar *name2;
+    const gchar *name;
+    const gchar *name2;
+    std::unique_ptr<const gchar, gcharFree> name2_ptr;
     GstPad *pad;
 
     g_object_get(G_OBJECT(element), "name", &name, NULL);
@@ -4598,6 +4640,7 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
                 NULL);
             /* Set caps */
             g_object_set(G_OBJECT(melod_capsfilter_bm_), "caps", i_caps_bm, NULL);
+            gst_caps_unref(i_caps_bm);
             GValue v = G_VALUE_INIT;
             g_value_init(&v, GST_TYPE_ARRAY);  // empty matrix gives (truncated) identity matrix for "mix-matrix"
             g_object_set_property(G_OBJECT(melod_audioconvert_bm_), "mix-matrix", &v);
@@ -4649,11 +4692,19 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
                 ADK_LOG_DEBUG(LOGTAG "linked bm_capsfilter to melod bassmanagement\n");
             }
             temp = melod_bassmanagement_;
+
+            //Add Melod BM sink pad probe.
             pad = gst_element_get_static_pad(melod_bassmanagement_, "sink");
-            gst_pad_add_probe(pad,
+            melod_bm_sink_pad_probe_id = gst_pad_add_probe(pad,
                 (GstPadProbeType)(GST_PAD_PROBE_TYPE_BLOCK | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM),
                 MelodBMSinkPadProbeCallback, this, NULL);
             gst_object_unref(pad);
+
+            if(melod_bm_sink_pad_probe_id) {
+                ADK_LOG_INFO(LOGTAG "%s: Melod BM sink pad probe added successfully", __func__);
+            } else {
+                ADK_LOG_INFO(LOGTAG "%s: Melod BM sink pad probe failed to add", __func__);
+            }
             MelodBMInit();
         }
     } else {
@@ -4661,6 +4712,7 @@ int MediaPlayerPrivate::LinkDap(GstElement *element){
         temp = element;
     }
     g_object_get(G_OBJECT(temp), "name", &name2, NULL);
+    name2_ptr.reset(name2);
     ADK_LOG_INFO(LOGTAG " linking..%s->sink\n", name2);
     GST_DEBUG_OBJECT(pipeline_, "linking..%s->sink", name2);
 
@@ -4752,12 +4804,15 @@ GstPadProbeReturn MediaPlayerPrivate::MelodBMSinkPadProbeCallback(
 int MediaPlayerPrivate::LinkSink(GstElement *element) {
     GstElement *sink;
     GstElement *temp;
-    gchar *name = NULL;
-    gchar *pp_name = NULL;
+    const gchar *name = NULL;
+    const gchar *pp_name = NULL;
+    std::unique_ptr<const gchar, gcharFree> name_ptr;
+    std::unique_ptr<const gchar, gcharFree> pp_name_ptr;
     GstStateChangeReturn state;
     GstElement *pp_element = NULL;
 
     g_object_get(G_OBJECT(element), "name", &name, NULL);
+    name_ptr.reset(name);
 #ifdef MELOD_DOLBY_PP_PLUGINS
     ADK_LOG_INFO(LOGTAG " %s:%d DRC disabled:%d\n", __func__,  __LINE__, disable_drc_);
     if (!SetDefaultPPElements()) {
@@ -4789,8 +4844,10 @@ int MediaPlayerPrivate::LinkSink(GstElement *element) {
     }
 #ifdef MELOD_DOLBY_PP_PLUGINS
     g_object_get(G_OBJECT(element), "name", &name, NULL);
+    name_ptr.reset(name);
     if(plugin_vector_.size() > 0){
         g_object_get(G_OBJECT(plugin_vector_[0]), "name", &pp_name, NULL);
+        pp_name_ptr.reset(pp_name);
         GST_DEBUG_OBJECT(pipeline_, "linking..%s -> %s", name, pp_name);
         ADK_LOG_INFO(LOGTAG " linking..%s-> %s", name, pp_name);
         if (!gst_element_link(element, plugin_vector_[0])) {
@@ -5211,6 +5268,17 @@ cleanup:
         it = plugin_vector_.erase(it);
     }
     ADK_LOG_INFO(LOGTAG " size of PP plugin vector after removal is %d\n", plugin_vector_.size());
+
+    //Remove Melod BM sink pad probe if added while linking dap and melod.
+    if(melod_bm_sink_pad_probe_id) {
+        GstPad *pad;
+        pad = gst_element_get_static_pad(melod_bassmanagement_, "sink");
+        gst_pad_remove_probe(pad, melod_bm_sink_pad_probe_id);
+        ADK_LOG_INFO(LOGTAG "%s: removed Melod BM sink pad probe", __func__);
+        gst_object_unref(pad);
+        //resetting Melod BM sink pad probe id.
+        melod_bm_sink_pad_probe_id = 0;
+    }
 
     if (RemoveElementsFromBin(GST_ELEMENT(pipeline_), bin_ele_stacks_.pipeline_stack) < 0) {
         ADK_LOG_ERROR(LOGTAG "All the elements can't be removed from pipeline");
@@ -8907,6 +8975,32 @@ void MediaPlayerPrivate::IDECDecRestart(void *value, int *r) {
     }
     return;
 }
+
+void MediaPlayerPrivate::RestartOnAACStreamSwitch() {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+
+    if(cur_stream_type_ !=GST_STREAM_TYPE_ENCODED) {
+        ADK_LOG_ERROR(LOGTAG " %s, current stream type is not encoded, returning", __func__);
+        return;
+    }
+
+    if(cur_codec_type_ != GST_CODEC_TYPE_AAC) {
+        ADK_LOG_ERROR(LOGTAG " %s, current code type is not AAC, returning", __func__);
+        return;
+    }
+
+    ADK_LOG_DEBUG(LOGTAG " %s, relaunching the pipeline", __func__);
+    DeviceRemoved();
+#ifdef DUALMONO_ENABLED
+    /* Reset the is_current_stream_dual_mono variable*/
+    dual_mono_info_.is_current_stream_dual_mono = FALSE;
+#endif /* DUALMONO_ENABLED */
+    if(!SetSource(player_info_)){
+        ADK_LOG_ERROR(LOGTAG " %s, Unable to relaunch pipeline", __func__);
+    }
+    return;
+}
+
 void MediaPlayerPrivate::RegisterMessageSignalCallback(std::function<void(MediaPlayer::MessageSignal msg_signal, bool status, std::string detected_format)> onMessageSignalCb) {
     onMessageSignalCb_ = onMessageSignalCb;
 }

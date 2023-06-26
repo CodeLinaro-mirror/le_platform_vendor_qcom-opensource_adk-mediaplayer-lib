@@ -1378,6 +1378,10 @@ class MediaPlayerPrivate {
     GstElement *melod_capsfilter_bm_ = NULL;
     // flag to check presence of bm in db/config tool for live source path
     bool is_melod_bm_present_ = false;
+
+    //melod BM sink pad probe id
+    gulong melod_bm_sink_pad_probe_id = 0;
+
     // dont add DRC in melodBin when "Regular dolby graph" being used.
     bool disable_drc_ = false;
 #endif
@@ -2018,6 +2022,7 @@ class MediaPlayerPrivate {
     void GetIDECEnforcePCM(void *value, int *r);
     void SetIDECEnforcePCM(void *value, int *r);
     void IDECDecRestart(void *value, int *r);
+    void RestartOnAACStreamSwitch();
     void IDECDSDPath(void *value, int *r);
     void SetUnknownPCMSampleCount (void *value, int *r);
 #ifdef MELOD_DOLBY_PP_PLUGINS
