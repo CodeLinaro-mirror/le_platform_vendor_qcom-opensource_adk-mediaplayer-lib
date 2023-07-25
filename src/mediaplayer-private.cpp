@@ -5256,6 +5256,10 @@ void MediaPlayerPrivate::DeviceRemoved() {
     ADK_LOG_INFO(LOGTAG " %s - pipeline state set to NULL ret(%d)", __func__, stateChangeRet);
     device_status_ = GST_DEVICE_INACTIVE;
     current_stream_format_ = STREAM_FORMAT_UNKNOWN;
+#ifdef DUALMONO_ENABLED
+    /* Reset the is_current_stream_dual_mono variable*/
+    dual_mono_info_.is_current_stream_dual_mono = FALSE;
+#endif /* DUALMONO_ENABLED */
     StateChanged(MediaPlayer::State::Stopped);
     ADK_LOG_INFO(LOGTAG
         "Pipeline is set to NULL state...removing elements from pipeline\n");
@@ -8991,10 +8995,6 @@ void MediaPlayerPrivate::RestartOnAACStreamSwitch() {
 
     ADK_LOG_DEBUG(LOGTAG " %s, relaunching the pipeline", __func__);
     DeviceRemoved();
-#ifdef DUALMONO_ENABLED
-    /* Reset the is_current_stream_dual_mono variable*/
-    dual_mono_info_.is_current_stream_dual_mono = FALSE;
-#endif /* DUALMONO_ENABLED */
     if(!SetSource(player_info_)){
         ADK_LOG_ERROR(LOGTAG " %s, Unable to relaunch pipeline", __func__);
     }
