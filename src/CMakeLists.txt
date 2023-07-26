@@ -25,7 +25,7 @@ include_directories(${CMAKE_SOURCE_DIR}/include)
 if("${BASEMACHINE}" MATCHES "qcs40x")
 	message("-- Building adk-mediaplayer-lib for QCS40x (Vipertooth)")
 
-	pkg_check_modules(SYSTEMD REQUIRED libsystemdq)
+	pkg_check_modules(SYSTEMD REQUIRED libsystemd)
 	set(DBUS_SOURCES mediaplayer-io-ctrl-sdbus.cpp)
 
 	link_directories(${GST_LIBRARY_DIRS} ${SYSTEMD_LIBRARY_DIRS} ${ADK_CONFIG_LIBRARY_DIRS})

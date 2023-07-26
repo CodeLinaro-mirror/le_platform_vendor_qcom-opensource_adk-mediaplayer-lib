@@ -27,7 +27,7 @@
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include <systemdq/sd-bus.h>
+#include <systemd/sd-bus.h>
 #include "mediaplayer-test.h"
 
 class MPRISTest : public ::testing::Test {

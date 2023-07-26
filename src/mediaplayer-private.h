@@ -75,7 +75,7 @@
 
 
 #ifdef BASEMACHINE_qcs40x
-#include <systemdq/sd-bus.h>
+#include <systemd/sd-bus.h>
 #endif
 
 #ifdef BASEMACHINE_IPQx
