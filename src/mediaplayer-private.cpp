@@ -9123,6 +9123,8 @@ gboolean MediaPlayerPrivate::create_dual_mono_bin (MediaPlayerPrivate *priv)
 
     comp_holder->input_selector = gst_element_factory_make("input-selector", "input_selector");
     g_assert(comp_holder->input_selector);
+    g_object_set(G_OBJECT(comp_holder->input_selector), "drop-backwards", TRUE, NULL);
+    g_object_set(G_OBJECT(comp_holder->input_selector), "drop-same-alongwith-backwards", TRUE, NULL);
 
     comp_holder->audio_converter = gst_element_factory_make("audioconvert", "audio_converter");
     g_assert(comp_holder->audio_converter);
