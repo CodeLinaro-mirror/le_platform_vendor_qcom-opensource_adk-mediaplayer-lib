@@ -133,7 +133,7 @@ constexpr const char dbus_type_to_str<Args...>::value[];
 #define GST_MAX_BUFFERS_SET_ON_MULTI_QUEUE 5
 /* Specifies the number of channels of output for a Dual Mono Stream */
 #define GST_DUAL_MONO_CHANNEL_OUTPUT 2
-#define GST_DUAL_MONO_WAIT_TIME (2 * GST_SECOND)
+#define GST_DUAL_MONO_WAIT_TIME (2 * G_TIME_SPAN_SECOND)
 /* Specifies the channel count for which the Dual Mono Feature is supported */
 #define DUAL_MONO_CHANNEL_CONF_SUPPORT 2
 #endif /* DUALMONO_ENABLED */
