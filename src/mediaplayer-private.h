@@ -66,6 +66,7 @@
 #include <glib-unix.h>
 #include <gst/app/gstappsrc.h>
 #include <gst/audio/audio-channels.h>
+#include <gst/gstdebugutils.h>
 #include <gst/gst.h>
 #include <stdint.h>
 #include <semaphore.h>
@@ -2019,6 +2020,9 @@ class MediaPlayerPrivate {
     std::string get_current_stream_format();
     void stream_type_changed(gst_stream_type_t new_stream_type, gst_codec_type_t codec_type);
     void GetDetectedFormat(void *value, int *r);
+    gboolean pipeline_graph_enable_ = FALSE;
+    void GetPipelineGraphEnable(void *value, int *r);
+    void SetPipelineGraphEnable(void *value, int *r);
     void GetIDECEnforcePCM(void *value, int *r);
     void SetIDECEnforcePCM(void *value, int *r);
     void IDECDecRestart(void *value, int *r);

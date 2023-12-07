@@ -656,6 +656,11 @@ void MediaPlayerPrivate::InitDecPropMatchTables() {
             std::bind(&MediaPlayerPrivate::GetDetectedFormat, this, _1, _2),
             nullptr)
         },
+        {"PipelineGraphEnable",
+            std::make_tuple("PipelineGraphEnable", Types::kBool,
+            std::bind(&MediaPlayerPrivate::GetPipelineGraphEnable, this, _1, _2),
+            std::bind(&MediaPlayerPrivate::SetPipelineGraphEnable, this, _1, _2))
+        },
         {"SamplingRate",
             std::make_tuple("SamplingRate", Types::kUint32,
             std::bind(&MediaPlayerPrivate::GetIDECSamplingRate, this, _1, _2),
