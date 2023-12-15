@@ -588,6 +588,13 @@ gboolean MediaPlayerPrivate::BusCallback(
                                 /*TBD handle streamtype change in
                                     livesource usecase */
                             }
+
+                            if (priv->pipeline_graph_enable_) {
+                                ADK_LOG_INFO("%s, pipeline graph is enabled", __func__);
+                                GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s, pipeline graph is enabled", __func__);
+                                static char *pipeline_graph_filename = "LSS_PIPELINE_PLAYING";
+                                GST_DEBUG_BIN_TO_DOT_FILE_WITH_TS(GST_BIN(priv->pipeline_), GST_DEBUG_GRAPH_SHOW_ALL, pipeline_graph_filename);
+                            }
                             break;
                         case GST_STATE_PAUSED:
                             priv->StateChanged(MediaPlayer::State::Paused);
@@ -621,11 +628,17 @@ gboolean MediaPlayerPrivate::BusCallback(
                 gst_message_parse_state_changed(
                     msg, &old_state, &new_state, &pending_state);
                 if (new_state == GST_STATE_PLAYING) {
-                    ADK_LOG_INFO("%s pulsedirectsink in playing\n", __func__);
+                    ADK_LOG_INFO("%s, pulsedirectsink in playing\n", __func__);
                     if (priv->is_live_src_) {
                         /* stream type change in livesource usecase */
                         priv->stream_type_changed(priv->cur_stream_type_,
                                 priv->cur_codec_type_);
+                        if (priv->pipeline_graph_enable_) {
+                            ADK_LOG_INFO("%s, pipeline graph is enabled", __func__);
+                            GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s, pipeline graph is enabled", __func__);
+                            static char *pipeline_graph_filename_pdsink = "LSS_PULSEDIRECTSINK_PLAYING";
+                            GST_DEBUG_BIN_TO_DOT_FILE_WITH_TS(GST_BIN(priv->pipeline_), GST_DEBUG_GRAPH_SHOW_ALL, pipeline_graph_filename_pdsink);
+                        }
                     }
                 }
             }
@@ -7474,6 +7487,21 @@ void MediaPlayerPrivate::GetDetectedFormat(void *value, int *r) {
     ADK_LOG_INFO("%s, " LOGTAG " %s detected format is : %s", app_name_.c_str(),
         __func__, detected_format.c_str());
     *static_cast<std::string *>(value) = detected_format;
+}
+
+void MediaPlayerPrivate::GetPipelineGraphEnable(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s, value is : %d", app_name_.c_str(), __func__,
+        pipeline_graph_enable_);
+    *(static_cast<bool *>(value)) = pipeline_graph_enable_;
+    return;
+}
+
+void MediaPlayerPrivate::SetPipelineGraphEnable(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    pipeline_graph_enable_ = *(static_cast<bool *>(value));
+    ADK_LOG_INFO("%s, " LOGTAG " %s, value is : %d", app_name_.c_str(), __func__,
+        pipeline_graph_enable_);
+    return;
 }
 
 #ifdef MELOD_DOLBY_PP_PLUGINS
