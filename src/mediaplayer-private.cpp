@@ -588,6 +588,13 @@ gboolean MediaPlayerPrivate::BusCallback(
                                 /*TBD handle streamtype change in
                                     livesource usecase */
                             }
+
+                            if (priv->pipeline_graph_enable_) {
+                                ADK_LOG_INFO("%s, pipeline graph is enabled", __func__);
+                                GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s, pipeline graph is enabled", __func__);
+                                static char *pipeline_graph_filename = "LSS_PIPELINE_PLAYING";
+                                GST_DEBUG_BIN_TO_DOT_FILE_WITH_TS(GST_BIN(priv->pipeline_), GST_DEBUG_GRAPH_SHOW_ALL, pipeline_graph_filename);
+                            }
                             break;
                         case GST_STATE_PAUSED:
                             priv->StateChanged(MediaPlayer::State::Paused);
@@ -621,11 +628,17 @@ gboolean MediaPlayerPrivate::BusCallback(
                 gst_message_parse_state_changed(
                     msg, &old_state, &new_state, &pending_state);
                 if (new_state == GST_STATE_PLAYING) {
-                    ADK_LOG_INFO("%s pulsedirectsink in playing\n", __func__);
+                    ADK_LOG_INFO("%s, pulsedirectsink in playing\n", __func__);
                     if (priv->is_live_src_) {
                         /* stream type change in livesource usecase */
                         priv->stream_type_changed(priv->cur_stream_type_,
                                 priv->cur_codec_type_);
+                        if (priv->pipeline_graph_enable_) {
+                            ADK_LOG_INFO("%s, pipeline graph is enabled", __func__);
+                            GST_CAT_DEBUG(GST_CAT_DEFAULT, "%s, pipeline graph is enabled", __func__);
+                            static char *pipeline_graph_filename_pdsink = "LSS_PULSEDIRECTSINK_PLAYING";
+                            GST_DEBUG_BIN_TO_DOT_FILE_WITH_TS(GST_BIN(priv->pipeline_), GST_DEBUG_GRAPH_SHOW_ALL, pipeline_graph_filename_pdsink);
+                        }
                     }
                 }
             }
@@ -5256,6 +5269,10 @@ void MediaPlayerPrivate::DeviceRemoved() {
     ADK_LOG_INFO(LOGTAG " %s - pipeline state set to NULL ret(%d)", __func__, stateChangeRet);
     device_status_ = GST_DEVICE_INACTIVE;
     current_stream_format_ = STREAM_FORMAT_UNKNOWN;
+#ifdef DUALMONO_ENABLED
+    /* Reset the is_current_stream_dual_mono variable*/
+    dual_mono_info_.is_current_stream_dual_mono = FALSE;
+#endif /* DUALMONO_ENABLED */
     StateChanged(MediaPlayer::State::Stopped);
     ADK_LOG_INFO(LOGTAG
         "Pipeline is set to NULL state...removing elements from pipeline\n");
@@ -7472,6 +7489,21 @@ void MediaPlayerPrivate::GetDetectedFormat(void *value, int *r) {
     *static_cast<std::string *>(value) = detected_format;
 }
 
+void MediaPlayerPrivate::GetPipelineGraphEnable(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s, value is : %d", app_name_.c_str(), __func__,
+        pipeline_graph_enable_);
+    *(static_cast<bool *>(value)) = pipeline_graph_enable_;
+    return;
+}
+
+void MediaPlayerPrivate::SetPipelineGraphEnable(void *value, int *r) {
+    ADK_LOG_INFO("%s, " LOGTAG " %s", app_name_.c_str(), __func__);
+    pipeline_graph_enable_ = *(static_cast<bool *>(value));
+    ADK_LOG_INFO("%s, " LOGTAG " %s, value is : %d", app_name_.c_str(), __func__,
+        pipeline_graph_enable_);
+    return;
+}
+
 #ifdef MELOD_DOLBY_PP_PLUGINS
 void MediaPlayerPrivate::GetDtsxProblindparma(void *value, int *r) {
     ADK_LOG_INFO("%s, " LOGTAG " %s, value is : %d", app_name_.c_str(), __func__,
@@ -8991,10 +9023,6 @@ void MediaPlayerPrivate::RestartOnAACStreamSwitch() {
 
     ADK_LOG_DEBUG(LOGTAG " %s, relaunching the pipeline", __func__);
     DeviceRemoved();
-#ifdef DUALMONO_ENABLED
-    /* Reset the is_current_stream_dual_mono variable*/
-    dual_mono_info_.is_current_stream_dual_mono = FALSE;
-#endif /* DUALMONO_ENABLED */
     if(!SetSource(player_info_)){
         ADK_LOG_ERROR(LOGTAG " %s, Unable to relaunch pipeline", __func__);
     }
@@ -9123,6 +9151,8 @@ gboolean MediaPlayerPrivate::create_dual_mono_bin (MediaPlayerPrivate *priv)
 
     comp_holder->input_selector = gst_element_factory_make("input-selector", "input_selector");
     g_assert(comp_holder->input_selector);
+    g_object_set(G_OBJECT(comp_holder->input_selector), "drop-backwards", TRUE, NULL);
+    g_object_set(G_OBJECT(comp_holder->input_selector), "drop-same-alongwith-backwards", TRUE, NULL);
 
     comp_holder->audio_converter = gst_element_factory_make("audioconvert", "audio_converter");
     g_assert(comp_holder->audio_converter);

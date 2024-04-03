@@ -66,6 +66,7 @@
 #include <glib-unix.h>
 #include <gst/app/gstappsrc.h>
 #include <gst/audio/audio-channels.h>
+#include <gst/gstdebugutils.h>
 #include <gst/gst.h>
 #include <stdint.h>
 #include <semaphore.h>
@@ -133,7 +134,7 @@ constexpr const char dbus_type_to_str<Args...>::value[];
 #define GST_MAX_BUFFERS_SET_ON_MULTI_QUEUE 5
 /* Specifies the number of channels of output for a Dual Mono Stream */
 #define GST_DUAL_MONO_CHANNEL_OUTPUT 2
-#define GST_DUAL_MONO_WAIT_TIME (2 * GST_SECOND)
+#define GST_DUAL_MONO_WAIT_TIME (2 * G_TIME_SPAN_SECOND)
 /* Specifies the channel count for which the Dual Mono Feature is supported */
 #define DUAL_MONO_CHANNEL_CONF_SUPPORT 2
 #endif /* DUALMONO_ENABLED */
@@ -2019,6 +2020,9 @@ class MediaPlayerPrivate {
     std::string get_current_stream_format();
     void stream_type_changed(gst_stream_type_t new_stream_type, gst_codec_type_t codec_type);
     void GetDetectedFormat(void *value, int *r);
+    gboolean pipeline_graph_enable_ = FALSE;
+    void GetPipelineGraphEnable(void *value, int *r);
+    void SetPipelineGraphEnable(void *value, int *r);
     void GetIDECEnforcePCM(void *value, int *r);
     void SetIDECEnforcePCM(void *value, int *r);
     void IDECDecRestart(void *value, int *r);
